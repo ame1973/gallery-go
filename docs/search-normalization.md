@@ -1,9 +1,10 @@
 # Shared search text profile
 
 GalleryGo has a versioned text-processing primitive for future server and local
-search. **It is not a search API, an index, or an offline-search feature.** A
-normalized string or token is never an authorization grant. Future search queries
-must filter candidate resources with the same fresh visibility rules as other reads.
+search. **It is not a search API, a populated search index, or an offline-search
+feature.** A normalized string or token is never an authorization grant. Future search
+queries must filter candidate resources with the same fresh visibility rules as other
+reads.
 
 ## Profile `gallerygo-search-v2-u15`
 
@@ -71,8 +72,8 @@ candidate projection, not the shared word/Han token list used above.
 
 An anchor hit is not a literal hit: candidates can be false positives and the
 complete normalized literal must be checked with `ContainsNormalized`. One- and
-two-character CJK literals do not rely on trigrams. This mechanism does not maintain
-or migrate an index, enforce authorization or revision freshness, define the complete
+two-character CJK literals do not rely on trigrams. The encoder alone does not keep
+an index current, enforce authorization or revision freshness, define the complete
 query/ranking/filter contract, establish online/offline equivalence, or guarantee
 performance for broad/adversarial queries. Do not limit before all necessary
 verification or present a timed-out partial scan as a complete result.
@@ -83,6 +84,28 @@ temporary SQLite data. Setup creates about 400 MiB of normalized text outside th
 query deadline. The fixture checks all coarse matches before finding one literal;
 it does not exercise authorization, index maintenance, ranking, pagination, API,
 network, NAS latency or the product P95 target.
+
+## Media filename projection storage
+
+Migration `0033` creates empty, private media-document and contentless FTS tables;
+it does not backfill existing media. `internal/search.IndexMediaTx` reads the current
+filename and version from SQLite, checks the stored postings profile, and writes the
+bounded projection in the caller's transaction. It performs no source-file I/O and
+is not a reader authorization check. Insert, update and delete triggers maintain the
+FTS postings in the same transaction; conflicting `INSERT OR REPLACE` and changes to
+an existing document's identity are rejected. Automatically allocated document IDs
+are not reused after committed deletions. Explicitly reusing a deleted document ID
+through raw SQL is unsupported; callers must use the transaction helper rather than
+supplying IDs. Callers must roll back on failure and invoke the writer after their
+final media mutation in that transaction.
+
+The scanner and metadata mutation paths do **not** yet invoke this writer. A media
+update can therefore leave a stale document, and old media can have no document at
+all. Checking a stored version alone cannot prove a result set is complete. A future
+integration needs bounded resumable backfill, complete transactional maintenance,
+profile rebuilds, fresh SQL authorization and an explicit completeness protocol
+before any search endpoint can use this storage. It must never silently treat a
+missing or stale projection as a complete result.
 
 ## Conformance and changes
 
