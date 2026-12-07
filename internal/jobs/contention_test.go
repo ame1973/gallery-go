@@ -25,6 +25,11 @@ func TestRunnerRetriesWriterContentionDuringTransactionBoundHeartbeats(t *testin
 func testRunnerRetriesWriterContention(t *testing.T, startDelay time.Duration) {
 	t.Helper()
 	q := runtimeFixture(t)
+	// This test targets writer contention, not wall-clock discontinuities. Advance
+	// its wall epoch with real monotonic time so a host clock jump does not mask
+	// the 3s lease renewal being exercised across the 6s publication.
+	epoch := time.Now()
+	q.now = func() time.Time { return epoch.Add(time.Since(epoch)) }
 	q.policy.Concurrency = 1
 	job := enqueued(t, q, "long-publication", 0)
 	if _, err := q.db.Exec(`CREATE TABLE publication_fixture(id TEXT PRIMARY KEY)`); err != nil {
@@ -85,6 +90,13 @@ func testRunnerRetriesWriterContention(t *testing.T, startDelay time.Duration) {
 			// Do not finish the handler and cancel its context before the contending
 			// writer has actually produced the busy result being asserted below.
 			if heldLongEnough && writerFinished {
+				current, err := q.RequireLeaseTx(ctx, tx, lease)
+				if err != nil {
+					return err
+				}
+				if current.leaseUntil <= lease.Job.leaseUntil {
+					return errors.New("publication did not renew its lease")
+				}
 				if _, err := q.ProgressTx(ctx, tx, lease, Counts{Total: 1, Done: 1, Succeeded: 1}, true); err != nil {
 					return err
 				}
