@@ -1,4 +1,4 @@
-.PHONY: build test check quick-check fmt dev api e2e views-load favorite-delete-load search-conformance search-candidates-load
+.PHONY: build test check quick-check fmt dev api e2e views-load favorite-delete-load search-conformance search-candidates-load search-dirty-load
 
 build:
 	pnpm build
@@ -55,6 +55,10 @@ search-conformance:
 # Synthetic lower bound only; this does not exercise ACL, ranking or an API.
 search-candidates-load:
 	go test -p 1 -count=3 -timeout=15m -race -tags=search_candidate_probe ./internal/search -run '^TestLiteralCandidates100KAdversarialProbe$$' -v
+
+# Synthetic SQLite writer probe; this does not exercise a scanner or search API.
+search-dirty-load:
+	go test -p 1 -count=3 -timeout=15m -race -tags=search_dirty_load ./internal/search -run '^TestMediaDirty100K(Write|SparseMaintenance)Probe$$' -v
 
 # Host-dependent production-deadline load checks use only isolated test databases.
 views-load:

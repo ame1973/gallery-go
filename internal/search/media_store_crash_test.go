@@ -23,6 +23,7 @@ func TestMediaIndexCrashBeforeCommit(t *testing.T) {
 		return
 	}
 	db := mediaIndexDB(t)
+	originalDirtyEvent := dirtyEvent(t, db, "m1")
 	tx := beginMediaIndex(t, db, false)
 	if err := IndexMediaTx(t.Context(), tx, "m1"); err != nil {
 		t.Fatal(err)
@@ -109,6 +110,9 @@ func TestMediaIndexCrashBeforeCommit(t *testing.T) {
 	}
 	expectMediaIndexHits(t, reopened, "台", "m1")
 	expectMediaIndexHits(t, reopened, "新")
+	if got := dirtyEvent(t, reopened, "m1"); got != originalDirtyEvent {
+		t.Fatal("uncommitted marker survived restart", originalDirtyEvent, got)
+	}
 	var filename string
 	var version int64
 	var changes, outbox int
@@ -129,6 +133,9 @@ func TestMediaIndexCrashBeforeCommit(t *testing.T) {
 	}
 	expectMediaIndexHits(t, reopened, "台")
 	expectMediaIndexHits(t, reopened, "新", "m1")
+	if got := dirtyEvent(t, reopened, "m1"); got <= originalDirtyEvent {
+		t.Fatal("successful retry did not create a newer marker", originalDirtyEvent, got)
+	}
 	if _, err := reopened.ExecContext(t.Context(), `INSERT INTO search_media_fts(search_media_fts) VALUES('integrity-check')`); err != nil {
 		t.Fatal("contentless FTS after restart", err)
 	}
