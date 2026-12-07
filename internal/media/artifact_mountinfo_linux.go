@@ -70,7 +70,11 @@ func readArtifactMounts(input io.Reader) (map[uint64]artifactMount, error) {
 		if _, duplicate := mounts[id]; duplicate {
 			return nil, errors.New("duplicate mount identity")
 		}
-		root, rootErr := decodeArtifactMountPath(fields[3])
+		rootValue := fields[3]
+		if fields[separator+1] == "ext4" {
+			rootValue = collapseExt4RootSeparators(rootValue)
+		}
+		root, rootErr := decodeArtifactMountPath(rootValue)
 		point, pointErr := decodeArtifactMountPath(fields[4])
 		if rootErr != nil || pointErr != nil {
 			return nil, errors.New("invalid mount path")
@@ -78,6 +82,25 @@ func readArtifactMounts(input io.Reader) (map[uint64]artifactMount, error) {
 		mounts[id] = artifactMount{device: fields[2], root: root, point: point, filesystem: fields[separator+1]}
 	}
 	return mounts, nil
+}
+
+// An ext4 mount root can contain redundant interior separators. Compare its
+// canonical equivalent so represented aliases are not missed; keep leading and
+// trailing ambiguity, dot components, escapes and mount points under the existing
+// strict decoder. No other filesystem's root syntax is changed.
+func collapseExt4RootSeparators(value string) string {
+	if len(value) < 3 || value[0] != '/' || value[1] == '/' || value[len(value)-1] == '/' || !strings.Contains(value, "//") {
+		return value
+	}
+	var result strings.Builder
+	result.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		if value[i] == '/' && i > 0 && value[i-1] == '/' {
+			continue
+		}
+		result.WriteByte(value[i])
+	}
+	return result.String()
 }
 
 func artifactMountNumber(value string, bits int) (uint64, error) {
