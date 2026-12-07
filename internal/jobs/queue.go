@@ -126,8 +126,10 @@ func (q *Queue) Claim(ctx context.Context, workerID string, kinds []string) (Lea
 }
 
 // RequireLeaseTx fences a publisher in the same transaction as its business
-// write. An expired owner, prior attempt, cancelled job, or reclaimed lease cannot
-// publish merely because it still holds an old in-memory Lease value.
+// write. It rejects an owner whose stored deadline is at or before the sampled
+// wall clock, as well as cancelled, replaced, or prior attempts. Observing expiry
+// is not itself durable: a later backward clock jump before recovery can make the
+// same stored deadline appear live again.
 func (q *Queue) RequireLeaseTx(ctx context.Context, tx *sql.Tx, lease Lease) (Job, error) {
 	return q.leaseInTx(ctx, tx, lease, false)
 }
@@ -161,8 +163,9 @@ func (q *Queue) Heartbeat(ctx context.Context, lease Lease) error {
 	return tx.Commit()
 }
 
-// HeartbeatTx refreshes a still-live owned lease during a long DB-only publish.
-// It never revives expiry or waits for another connection while holding a writer.
+// HeartbeatTx refreshes a lease that is live at its authority check during a
+// long DB-only publish. It never waits for another connection while holding a
+// writer; the wall-clock limitations of RequireLeaseTx also apply here.
 func (q *Queue) HeartbeatTx(ctx context.Context, tx *sql.Tx, lease Lease) error {
 	job, err := q.RequireLeaseTx(ctx, tx, lease)
 	if err != nil {

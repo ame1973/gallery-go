@@ -159,7 +159,7 @@ scheduler:
 | `worker.embedded`          | Boolean; controls `serve` only. `worker` always starts a consumer.                               |
 | `worker.required`          | Boolean, default true. External workers may be optional only for explicit metadata-only servers. |
 | `worker.concurrency`       | 1..16 concurrent jobs **per process**. Multiple processes add capacity.                          |
-| `worker.lease`             | 3s..10m live ownership window. Expired owners cannot publish.                                    |
+| `worker.lease`             | 3s..10m wall-clock ownership window; see the clock limitations below.                            |
 | `worker.heartbeat`         | At least 500ms and at most one third of the lease.                                               |
 | `worker.poll`              | 100ms..5s idle queue polling. It is not source scheduling.                                       |
 | `worker.max_attempts`      | 1..10 initial automatic attempts, with retained history.                                         |
@@ -203,6 +203,18 @@ owned attempts with the configured retry budget. The embedded HTTP server and wo
 stop together if either component fails; storage closes after both stop. Another
 live source generation is waited for without invented progress. Real SQLite writer
 contention is not counted as a successful heartbeat or new ownership.
+
+Persisted job leases use host wall-clock deadlines, not monotonic elapsed time.
+A forward clock jump can make an active attempt expire early; a backward jump
+can delay reclamation in real elapsed time and may also make a live worker fail
+[readiness](health.md) until the clock catches up. A lease check compares the
+current wall clock with the stored deadline; observing expiry does not itself
+record a durable fence. If the clock moves backward before reclamation or another
+fencing transition, a later check can accept the same lease again. Do not assume
+an earlier expired-lease error permanently prevents that owner from publishing.
+Use a reliably synchronized host clock, monitor significant clock changes, and
+investigate job and attempt history after a discontinuity. Do not edit lease rows
+or weaken ownership checks to compensate for a clock change.
 
 Use read-only mounts and appropriate NAS/kernel I/O timeouts. Go contexts cannot
 reliably interrupt a stalled kernel filesystem call; container supervisors may need
