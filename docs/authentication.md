@@ -26,9 +26,11 @@ or expose it to the Internet.
 Session deadlines still depend on the server clock. A successfully persisted
 expiry observation now revokes that token across a later clock rollback or database
 reopen, but the server cannot infer unobserved elapsed time across arbitrary clock
-rollback or downtime. Failed persistence cannot promise durable expiry. See
-[observed expiry](#observed-expiry) for the bounded guarantee. This does not fix the
-authentication-ordering defects above; cookie flags and CSRF do not fix them either.
+rollback or downtime. Before confirmation commits, a backward clock adjustment
+can still let a concurrent request pass session checks and commit. Failed
+persistence cannot promise durable expiry. See [observed expiry](#observed-expiry)
+for the bounded guarantee and confirmation gap. This does not fix the authentication-
+ordering defects above; cookie flags and CSRF do not fix them either.
 
 ## Passwords and usernames
 
@@ -124,6 +126,14 @@ and returns 409 `VERSION_CONFLICT`; the interrupted request does not continue wi
 stale authorization. Refresh current state before deciding whether to repeat an
 operation. Business writes from the aborted transaction are never committed just
 to preserve an expiry marker.
+
+The initial observation is not an instantaneous fence on concurrent requests.
+Before the confirmation transaction commits, a backward wall-clock adjustment can
+let another request pass session checks and commit a business transaction. For an
+idle deadline, that request's activity can also make the confirming check return
+`409 VERSION_CONFLICT` instead of revoking the session. Even when confirmation
+later revokes the session and returns 401, it does not undo an intervening commit.
+Use a reliably synchronized host clock and investigate significant clock changes.
 
 Database failures return a private 500 error, and context cancellation/deadline
 failures return 503, rather than reporting successful expiry persistence or allowing
