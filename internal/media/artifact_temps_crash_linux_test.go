@@ -178,6 +178,12 @@ func testArtifactMaintenanceSIGKILL(t *testing.T, immutable bool) {
 	}
 	// Bounded fixture-only SQL stretches real per-file decision transactions so
 	// the parent can observe a mid-scope checkpoint without production hooks.
+	if _, err := f.db.Exec(`CREATE TABLE temp_test_heartbeat_witness(owner TEXT NOT NULL, expiry INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(fmt.Sprintf(`CREATE TRIGGER temp_test_heartbeat_witness AFTER UPDATE OF heartbeat_at ON jobs WHEN NEW.id='%s' AND NEW.status='running' AND NEW.lease_owner IS NOT NULL AND NEW.heartbeat_at IS NOT NULL BEGIN INSERT INTO temp_test_heartbeat_witness VALUES(NEW.lease_owner,NEW.lease_expires_at); END`, job.ID)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.db.Exec(fmt.Sprintf(`CREATE TRIGGER temp_test_decision_work AFTER UPDATE OF heartbeat_at ON jobs WHEN NEW.id='%s' BEGIN SELECT (WITH RECURSIVE work(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM work WHERE n<5000) SELECT sum(n) FROM work); END`, job.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +253,12 @@ func testArtifactMaintenanceSIGKILL(t *testing.T, immutable bool) {
 	if err := store.VerifySchema(t.Context(), reopened, migrations.Files); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := jobs.New(reopened, artifactTempsCrashPolicy())
+	// The killed attempt still uses the minimal 3s lease above. The successor
+	// performs many real per-file decisions; use the production-default live lease
+	// rather than an expiry-test budget while retaining the same reclaim deadline.
+	successorPolicy := artifactTempsCrashPolicy()
+	successorPolicy.Lease = jobs.DefaultPolicy().Lease
+	restarted, err := jobs.New(reopened, successorPolicy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +284,10 @@ func testArtifactMaintenanceSIGKILL(t *testing.T, immutable bool) {
 	if successor.Owner == killedOwner || successor.Job.ID != job.ID || successor.Job.Attempts != 2 || successor.Job.Total != 1 || successor.Job.Done != 1 || successor.Job.Cancelled != 1 || successor.Job.Succeeded != 0 {
 		t.Fatal("recovery claimed unconfirmed unlinks as success or reset history", successor.Job)
 	}
+	var initialSuccessorExpiry int64
+	if err := reopened.QueryRow(`SELECT lease_expires_at FROM jobs WHERE id=?`, job.ID).Scan(&initialSuccessorExpiry); err != nil {
+		t.Fatal(err)
+	}
 	old := jobs.Lease{Job: jobs.Job{ID: job.ID, Attempts: 1}, Owner: killedOwner}
 	svc := New(reopened, nil, f.svc.cacheRoot, f.svc.sources)
 	reconcile := func(lease jobs.Lease) (int64, error) {
@@ -292,6 +307,11 @@ func testArtifactMaintenanceSIGKILL(t *testing.T, immutable bool) {
 	unlinked, err := reconcile(successor)
 	if err != nil || unlinked < 1 || unlinked > 75 {
 		t.Fatal("successor did not reconcile the remaining private files", unlinked, err)
+	}
+	var heartbeats int
+	var minimumExpiry sql.NullInt64
+	if err := reopened.QueryRow(`SELECT COUNT(*),MIN(expiry) FROM temp_test_heartbeat_witness WHERE owner=?`, successor.Owner).Scan(&heartbeats, &minimumExpiry); err != nil || heartbeats < 3 || !minimumExpiry.Valid || minimumExpiry.Int64 < initialSuccessorExpiry {
+		t.Fatal("successor did not retain its lease through repeated heartbeats", heartbeats, minimumExpiry, err)
 	}
 	final, err := restarted.Get(t.Context(), job.ID)
 	if err != nil || final.Status != "succeeded" || final.Total != 2 || final.Done != 2 || final.Succeeded != 1 || final.Cancelled != 1 || final.Failed != 0 {
