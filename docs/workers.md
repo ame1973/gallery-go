@@ -1,8 +1,9 @@
 # Worker operation and resource limits
 
-GalleryGo consumes native scans, [album-tag batches](tag-batches.md) and
-[cover preferences](cover-batches.md) inside
-`serve` by default. To use a dedicated
+GalleryGo consumes native scans, [album-tag batches](tag-batches.md),
+[cover preferences](cover-batches.md) and private
+[filename-index maintenance](search-normalization.md#automatic-filename-maintenance)
+inside `serve` by default. To use a dedicated
 process instead, set `worker.embedded: false` in the server's private YAML, then run:
 
 ```sh
@@ -30,8 +31,8 @@ share a WAL database between hosts or put it on NFS/SMB.
 Active registered sources are scheduled automatically by default. Each embedded or
 standalone consumer runs the same scheduler; multiple processes serialize dispatch
 through SQLite. Set `scheduler.enabled: false` in every consumer's YAML for manual-
-only operation. An HTTP-only server (`worker.embedded: false`) does not schedule;
-its standalone workers own that responsibility.
+only source scans; filename-index maintenance remains automatic. An HTTP-only server
+(`worker.embedded: false`) does not schedule; its standalone workers own that responsibility.
 
 A source without healthy full-scan evidence starts with a full scan. Later polls
 use incremental mode until a periodic full scan is due. Failed full work remains
@@ -47,12 +48,12 @@ published inventory/health merely because an intent was accepted. Inactive or
 mismatched registry pins are skipped. Source edits cancel old dependent jobs and
 reset dispatch deadlines; the next accepted intent binds the new epoch.
 
-A worker claims only supported `scan`, `batch_tags` and `batch_covers` jobs. It
-rejects malformed private intents rather than guessing roots/scopes or expanding
-frozen selections. Metadata batches use current original-administrator authority
-and DB-only per-target resource/media/lease fences; they never invoke codecs or
-read source media. Queued work cannot progress without a compatible embedded or
-standalone consumer.
+A worker claims only supported `scan`, `batch_tags`, `batch_covers` and
+`search_media_index` jobs. It rejects malformed private intents rather than guessing
+roots/scopes or expanding frozen selections. Metadata batches use current
+original-administrator authority and DB-only per-target resource/media/lease fences;
+filename maintenance also uses bounded DB-only work and no filesystem access. Queued
+work cannot progress without a compatible embedded or standalone consumer.
 
 The pipeline performs bounded manifests and streamed hashes, native JPEG/PNG/GIF/WebP
 metadata, whitelisted image EXIF/animation, controlled AVIF primary items/sequences,
@@ -176,7 +177,7 @@ scheduler:
 | `inspection.max_duration`  | 1ms..24h declared image cycle or video track/container duration; not loop time.                  |
 | `inspection.header_bytes`  | 512 bytes..32 MiB per native metadata input pass; PNG/GIF/WebP require complete files.           |
 | `inspection.timeout`       | 1s..1m per file across native passes or the sandboxed video probe.                               |
-| `scheduler.enabled`        | Boolean; enables automatic dispatch in consumers, default true.                                  |
+| `scheduler.enabled`        | Boolean; enables automatic source-scan dispatch in consumers, default true.                      |
 | `scheduler.interval`       | 1s..1m due-source polling, default 1s; not the source's scan interval.                           |
 
 Fixed external probes also have the [sandbox's budgets](codec-sandbox.md), including

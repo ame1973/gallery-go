@@ -27,7 +27,7 @@ func TestReadinessHTTPRejectsFutureWorkerHeartbeat(t *testing.T) {
 	sources := library.NewSources(db, a, queue, nil)
 	handler := New(db, fstest.MapFS{"index.html": {Data: []byte("health")}}, "test", a, testOrigin,
 		media.New(db, a, "", nil), jobs.NewAdmin(queue, a), sources, testScans(t, db, a),
-		health.New(db, queue, sources, true), testTagBatches(t, db, a))
+		health.New(db, queue, sources, true), testTagBatches(t, db, a), testMaintenance(t, db, a))
 	check := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v2/health/ready", nil))

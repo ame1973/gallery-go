@@ -756,6 +756,32 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Job' }
         default: { $ref: '#/components/responses/Problem' }
+  /admin/jobs/{job_id}/resume-media-index:
+    parameters:
+      - { $ref: '#/components/parameters/JobID' }
+    post:
+      operationId: resumeMediaIndexMaintenance
+      summary: Resume pending filename-index maintenance
+      description: Administrator only. Accepts no body or query. The job ID and If-Match must identify the current maintenance job and version. Creates a new bounded-attempt job after failure or cancellation, or coalesces the current active job. This is not a full index rebuild or a search-readiness guarantee. Returns JOB_STATE_CONFLICT for a superseded or succeeded job. Reusing the same idempotency key and precondition returns the historical accepted response; GET the Location to refresh current state.
+      tags: [Jobs]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/ResourceIfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '202':
+          description: Maintenance accepted or active work coalesced; execution may not have started.
+          headers:
+            ETag: { $ref: '#/components/headers/ResourceETag' }
+            Location:
+              description: Session-protected job metadata URL.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
   /admin/batches/tags:
     post:
       operationId: enqueueTagBatch

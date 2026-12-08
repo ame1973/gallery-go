@@ -84,6 +84,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Automatically maintain the private filename search projection with bounded,
+  lease-fenced jobs in embedded and standalone workers. Administrators can resume
+  failed maintenance without erasing history. This does not implement the search
+  API, prove index completeness, or provide offline search.
+
 - Return the non-credential current session ID in authentication responses and
   account, scope, and session IDs with the session-bound CSRF token. The current UI
   does not yet use these fields to bind mutations; delayed cookie ordering remains

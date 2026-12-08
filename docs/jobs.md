@@ -100,6 +100,27 @@ nonterminal publication, close all old DB connections, and verify reopened recov
 failed lease-expired history, a live successor fencing the old owner, stable logical
 IDs/revisions, and no duplicate versioned changes or missing outbox events.
 
+## Filename index maintenance
+
+Embedded and standalone workers automatically schedule the private
+`search_media_index` job when filename backfill or dirty markers need work. This is
+independent of source-scan scheduling. Its cumulative counts include separate
+backfill-visit and filename-indexing work units; they are not unique media totals.
+A completed job does not establish that a complete, authorized search API exists.
+See [the filename-index boundaries](search-normalization.md#automatic-filename-maintenance).
+
+A failed, dead or cancelled maintenance job pauses automatic scheduling rather than
+creating new jobs indefinitely. Inspect its safe diagnostics and correct the cause.
+Use `POST /admin/jobs/{job_id}/retry` with the current job `If-Match` and a new
+`Idempotency-Key` to preserve the same job and attempt history. After its 100-attempt
+ceiling, or when an explicit fresh job is needed, use
+`POST /admin/jobs/{job_id}/resume-media-index` with Origin, CSRF, the current job's
+`If-Match`, and a new `Idempotency-Key`; no body or query is accepted. This creates
+a new bounded-attempt job without erasing the old one, or returns the current job
+if it is still active. It does not reset the backfill or rebuild the index. A stale,
+succeeded or superseded job cannot resume a different job. Repeating the same key
+and precondition returns the original response; GET `Location` for current status.
+
 ## Job-status metrics
 
 `GET /admin/metrics` returns the current number of retained job rows in each of

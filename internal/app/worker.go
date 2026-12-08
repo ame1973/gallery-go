@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"time"
 
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
@@ -13,6 +14,7 @@ import (
 	"gallerygo/internal/library"
 	"gallerygo/internal/media"
 	"gallerygo/internal/scanner"
+	"gallerygo/internal/search"
 	"gallerygo/internal/store"
 	"gallerygo/migrations"
 )
@@ -27,8 +29,10 @@ type scanRuntime struct {
 	scans          *scanner.Scans
 	handler        jobs.Handler
 	batches        *access.AlbumBatches
+	maintenance    *search.MediaMaintenance
 	roots          map[string]media.SourceRoot
 	schedule       scanner.SchedulePolicy
+	poll           time.Duration
 }
 
 func newScanRuntime(db *sql.DB, c Config) (*scanRuntime, error) {
@@ -60,24 +64,42 @@ func newScanRuntime(db *sql.DB, c Config) (*scanRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &scanRuntime{authentication, queue, sources, scans, handler, access.NewAlbumBatches(db, authentication, queue), roots, c.Scheduler}, nil
+	return &scanRuntime{
+		authentication: authentication,
+		queue:          queue,
+		sources:        sources,
+		scans:          scans,
+		handler:        handler,
+		batches:        access.NewAlbumBatches(db, authentication, queue),
+		maintenance:    search.NewMediaMaintenance(db, queue, authentication),
+		roots:          roots,
+		schedule:       c.Scheduler,
+		poll:           c.Worker.Policy.Poll,
+	}, nil
 }
 
 func (r *scanRuntime) run(ctx context.Context, role string) error {
-	consume := func(ctx context.Context) error {
-		return r.queue.Run(ctx, role, map[string]jobs.Handler{"scan": r.handler, "batch_tags": r.batches.Process, "batch_covers": r.batches.Process})
-	}
-	if !r.schedule.Enabled {
-		return consume(ctx)
-	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	done := make(chan error, 2)
-	go func() { done <- consume(runCtx) }()
-	go func() { done <- r.scans.RunSchedule(runCtx, r.sources, r.schedule) }()
+	done := make(chan error, 3)
+	go func() {
+		done <- r.queue.Run(runCtx, role, map[string]jobs.Handler{
+			"scan": r.handler, "batch_tags": r.batches.Process, "batch_covers": r.batches.Process,
+			search.MediaMaintenanceKind: r.maintenance.Process,
+		})
+	}()
+	go func() { done <- r.maintenance.RunSchedule(runCtx, r.poll) }()
+	components := 2
+	if r.schedule.Enabled {
+		components++
+		go func() { done <- r.scans.RunSchedule(runCtx, r.sources, r.schedule) }()
+	}
 	err := <-done
 	cancel()
-	return errors.Join(err, <-done)
+	for i := 1; i < components; i++ {
+		err = errors.Join(err, <-done)
+	}
+	return err
 }
 
 // WorkerReadiness probes shared ingestion capacity without an HTTP listener. It

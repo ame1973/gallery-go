@@ -1,10 +1,10 @@
 # Shared search text profile
 
-GalleryGo has a versioned text-processing primitive for future server and local
-search. **It is not a search API, a populated search index, or an offline-search
-feature.** A normalized string or token is never an authorization grant. Future search
-queries must filter candidate resources with the same fresh visibility rules as other
-reads.
+GalleryGo has a versioned text-processing primitive and a maintained private filename
+projection for future server and local search. **They are not a search API, a complete
+search index, or an offline-search feature.** A normalized string or token is never an
+authorization grant. Future search queries must filter candidate resources with the same
+fresh visibility rules as other reads.
 
 ## Profile `gallerygo-search-v2-u15`
 
@@ -99,13 +99,12 @@ through raw SQL is unsupported; callers must use the transaction helper rather t
 supplying IDs. Callers must roll back on failure and invoke the writer after their
 final media mutation in that transaction.
 
-The scanner and metadata mutation paths do **not** yet invoke this writer. A media
-update can therefore leave a stale document, and old media can have no document at
-all. Checking a stored version alone cannot prove a result set is complete. A future
-integration needs bounded resumable backfill, complete transactional maintenance,
-profile rebuilds, fresh SQL authorization and an explicit completeness protocol
-before any search endpoint can use this storage. It must never silently treat a
-missing or stale projection as a complete result.
+The scanner and metadata mutation paths do **not** invoke this writer directly.
+Until the background worker catches up, a media update can leave a stale document,
+and old media can have no document at all. Checking a stored version alone cannot
+prove a result set is complete. Profile rebuilds, fresh SQL authorization and an
+explicit completeness protocol remain necessary before a search endpoint can use
+this storage. It must never silently treat a missing or stale projection as complete.
 
 Migration `0034` records newly inserted media and actual identity, filename or
 version changes in a private, transaction-bound dirty table. At most one marker is
@@ -113,9 +112,8 @@ kept per media ID; each committed replacement has a newly allocated event ID, so
 old token cannot clear a newer marker. Automatic IDs are required: manually supplying
 or resetting event IDs through raw SQL is unsupported. Deletes cascade only on
 connections with foreign-key enforcement enabled, as configured by `store.Open`.
-The migration does not mark pre-existing media. There is no automatic marker worker or
-completed index backfill, and an empty table does **not** mean the index is complete.
-Markers are neither a search result nor an authorization grant.
+The migration does not mark pre-existing media, and an empty table does **not** mean
+the index is complete. Markers are neither a search result nor an authorization grant.
 
 `internal/search.IndexDirtyMediaTx` can re-read and index one marked filename and
 clear its exact event in the caller's transaction. A missing or superseded event is
@@ -138,9 +136,43 @@ IDs stop the batch rather than being skipped. The caller must roll back on error
 must apply any job lease and progress fences in the same transaction. Inserts and
 identity changes behind the cursor rely on migration `0034`'s markers. A completed
 scan only means enumeration reached the end: documents may still be missing or stale,
-and no worker or search reader exists. `make search-backfill-load` measures synthetic
+and no search reader exists. `make search-backfill-load` measures synthetic
 100,000-row marker scheduling three times under the race detector; it does not test a
 worker, authorization, a search endpoint or the product P95 target.
+
+## Automatic filename maintenance
+
+Migration `0036` records the latest maintenance job without creating work during
+migration. Compatible embedded and standalone workers automatically enqueue
+`search_media_index` when existing media still need enumeration, a marker is pending,
+or a stored profile differs from the supported version. Idle checks are read-only;
+the enqueue and latest-job pointer commit with the job's event/outbox/audit under
+SQLite's writer. Multiple workers coalesce through the same durable job key. The source
+`scheduler.enabled` setting controls scans, not this maintenance. An HTTP-only server
+cannot run the worker. No source files are opened.
+
+Each transaction enumerates at most 128 IDs and indexes at most 16 exact dirty events,
+with at most 64 KiB of combined selected ID and filename bytes. It checks the same live
+lease, attempt, cancellation, resource binding and profile as publication. Backfill
+progress, indexed documents/FTS, marker removal and job counts commit or roll back
+together. Each batch has a 10-second deadline. After a short interval of bounded
+batches, the worker pauses outside the writer to give other SQLite writers an
+opportunity; this is not a fairness guarantee. A discovered backfill ID and its
+later indexing are separate work units; counts are not unique media counts. After an
+empty final transaction, a subsequent media change creates a marker for a new job. Invalid stored text/identity or a profile
+mismatch fails instead of silently discarding the marker.
+
+Automatic attempts use the existing bounded retry policy. A terminal failed, dead or
+cancelled job pauses automatic dispatch: inspect the safe job history, repair the
+underlying problem, and use the [administrative retry or resume control](jobs.md#filename-index-maintenance).
+Resume starts a new job without erasing the old history; it is not a full index rebuild.
+A successful maintenance job is only an observed empty queue after enumeration, not
+proof of FTS integrity, visible-scope completeness, authorization, search API support
+or offline readiness. Search, ranking and profile-rebuild support remain unfinished.
+`make search-maintenance-load` exercises a synthetic 100,000-media maintenance run
+and a competing SQLite writer three times under the race detector. Setup is outside
+the timing; it does not measure an authorized search API, network/NAS, device or
+product P95 acceptance.
 
 ## Conformance and changes
 

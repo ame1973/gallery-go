@@ -365,13 +365,20 @@ func TestCompiledScanSIGKILLReopensAndRecoversStagingAndPartialPublication(t *te
 			stopReopenedServer := startCLIProcess(t, binary, config, "serve")
 			defer stopReopenedServer()
 			waitCLIListener(t, address)
-			stopReopenedWorker := startCLIProcess(t, binary, config, "worker")
-			defer stopReopenedWorker()
 			reopened, err := store.Open(t.Context(), dbPath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer reopened.Close()
+			if partial {
+				var id, revision string
+				var version, marker int64
+				if err := reopened.QueryRow(`SELECT m.id,m.current_revision_id,m.version,d.event_id FROM media m JOIN source_entries e ON e.id=m.source_entry_id JOIN search_media_dirty d ON d.media_id=m.id WHERE e.source_id=?`, sources[0].ID).Scan(&id, &revision, &version, &marker); err != nil || id != originalID || revision != originalRevision || version != originalVersion || marker != originalMarker {
+					t.Fatal("published identity or dirty marker did not survive reopen before recovery", id, revision, version, marker, err)
+				}
+			}
+			stopReopenedWorker := startCLIProcess(t, binary, config, "worker")
+			defer stopReopenedWorker()
 			reopenedQueue, err := jobs.New(reopened, jobs.DefaultPolicy())
 			if err != nil {
 				t.Fatal(err)
@@ -434,15 +441,12 @@ func TestCompiledScanSIGKILLReopensAndRecoversStagingAndPartialPublication(t *te
 			if err := reopened.QueryRow(`SELECT (SELECT COUNT(*) FROM media),(SELECT COUNT(*) FROM media_revisions),(SELECT COUNT(*) FROM source_entries),(SELECT COUNT(*) FROM change_log c WHERE NOT EXISTS(SELECT 1 FROM outbox_events o WHERE o.change_seq=c.seq)),(SELECT COUNT(*) FROM (SELECT actor_scope,kind,resource_id,operation,version,COUNT(*) n FROM change_log WHERE kind IN ('media','source_entry','album','person') GROUP BY actor_scope,kind,resource_id,operation,version HAVING n>1)),(SELECT COUNT(*) FROM inventory_generations WHERE job_id=? AND state='superseded')`, accepted.ID).Scan(&medias, &revisions, &entries, &orphanEvents, &duplicateEvents, &superseded); err != nil || medias != count || revisions != count || entries != count+1 || orphanEvents != 0 || duplicateEvents != 0 || superseded != 1 {
 				t.Fatal("reopened publication duplicated or lost durable state", medias, revisions, entries, orphanEvents, duplicateEvents, superseded, err)
 			}
-			var markers, missingMarkers int
-			if err := reopened.QueryRow(`SELECT (SELECT COUNT(*) FROM search_media_dirty),(SELECT COUNT(*) FROM media m LEFT JOIN search_media_dirty d ON d.media_id=m.id WHERE d.event_id IS NULL OR d.event_id<=0)`).Scan(&markers, &missingMarkers); err != nil || markers != count || missingMarkers != 0 {
-				t.Fatal("recovered media lost or duplicated dirty markers", markers, missingMarkers, err)
-			}
+			assertRecoveredSearchState(t, reopened, count, originalID, originalMarker)
 			if partial {
 				var id, revision string
-				var version, marker int64
-				if err := reopened.QueryRow(`SELECT m.id,m.current_revision_id,m.version,d.event_id FROM media m JOIN source_entries e ON e.id=m.source_entry_id JOIN search_media_dirty d ON d.media_id=m.id WHERE e.source_id=?`, sources[0].ID).Scan(&id, &revision, &version, &marker); err != nil || id != originalID || revision != originalRevision || version != originalVersion || marker != originalMarker {
-					t.Fatal("retry replaced already-published logical identity or dirty marker", id, revision, version, marker, err)
+				var version int64
+				if err := reopened.QueryRow(`SELECT m.id,m.current_revision_id,m.version FROM media m JOIN source_entries e ON e.id=m.source_entry_id WHERE e.source_id=?`, sources[0].ID).Scan(&id, &revision, &version); err != nil || id != originalID || revision != originalRevision || version != originalVersion {
+					t.Fatal("retry replaced already-published logical identity", id, revision, version, err)
 				}
 			}
 			for index, root := range roots {

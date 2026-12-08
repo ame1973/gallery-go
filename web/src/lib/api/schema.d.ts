@@ -636,6 +636,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/jobs/{job_id}/resume-media-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume pending filename-index maintenance
+         * @description Administrator only. Accepts no body or query. The job ID and If-Match must identify the current maintenance job and version. Creates a new bounded-attempt job after failure or cancellation, or coalesces the current active job. This is not a full index rebuild or a search-readiness guarantee. Returns JOB_STATE_CONFLICT for a superseded or succeeded job. Reusing the same idempotency key and precondition returns the historical accepted response; GET the Location to refresh current state.
+         */
+        post: operations["resumeMediaIndexMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/batches/tags": {
         parameters: {
             query?: never;
@@ -3649,6 +3671,40 @@ export interface operations {
         };
         responses: {
             /** @description Durable job accepted or identical active intent coalesced; execution may not have started. */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ResourceETag"];
+                    /** @description Session-protected job metadata URL. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    resumeMediaIndexMaintenance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
+                Origin: components["parameters"]["Origin"];
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
+                "If-Match": components["parameters"]["ResourceIfMatch"];
+                /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                job_id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Maintenance accepted or active work coalesced; execution may not have started. */
             202: {
                 headers: {
                     ETag: components["headers"]["ResourceETag"];

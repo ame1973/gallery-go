@@ -33,6 +33,7 @@ import (
 	"gallerygo/internal/jobs"
 	"gallerygo/internal/library"
 	"gallerygo/internal/media"
+	"gallerygo/internal/search"
 	"gallerygo/internal/store"
 )
 
@@ -665,11 +666,27 @@ func TestCompiledCLIHTTPSNativeIngestionInEmbeddedAndStandaloneModes(t *testing.
 				defer automaticDeadline.Stop()
 				for accepted.ID == "" {
 					var history struct {
-						Items []jobs.Job `json:"items"`
+						Items   []jobs.Job `json:"items"`
+						HasMore bool       `json:"has_more"`
 					}
 					api.request("GET", "/admin/jobs", nil, 200, &history)
-					if len(history.Items) == 1 {
-						accepted = history.Items[0]
+					if history.HasMore {
+						t.Fatal("unexpectedly large isolated job history")
+					}
+					for _, item := range history.Items {
+						switch item.Kind {
+						case "scan":
+							if item.ResourceKey != "source:"+source.ID || accepted.ID != "" {
+								t.Fatal("unexpected or duplicate scheduled scan", item)
+							}
+							accepted = item
+						case search.MediaMaintenanceKind:
+							// Filename maintenance is a separate background job.
+						default:
+							t.Fatal("unexpected job in isolated history", item)
+						}
+					}
+					if accepted.ID != "" {
 						break
 					}
 					select {

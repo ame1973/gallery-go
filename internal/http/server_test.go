@@ -21,6 +21,7 @@ import (
 	"gallerygo/internal/library"
 	"gallerygo/internal/media"
 	"gallerygo/internal/scanner"
+	"gallerygo/internal/search"
 	"gallerygo/internal/store"
 	"gallerygo/migrations"
 	"gallerygo/tests/testutil"
@@ -59,7 +60,7 @@ func newTestServerWithImage(t *testing.T, image []byte) (*sql.DB, http.Handler) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return db, New(db, assets, "test-version", service, "https://gallery.test", media.New(db, service, "", nil), testJobAdmin(t, db, service), testSourceAdmin(t, db, service, nil), testScans(t, db, service), testReadiness(t, db, service, nil), testTagBatches(t, db, service))
+	return db, New(db, assets, "test-version", service, "https://gallery.test", media.New(db, service, "", nil), testJobAdmin(t, db, service), testSourceAdmin(t, db, service, nil), testScans(t, db, service), testReadiness(t, db, service, nil), testTagBatches(t, db, service), testMaintenance(t, db, service))
 }
 
 func testJobAdmin(t *testing.T, db *sql.DB, authentication *auth.Service) *jobs.Admin {
@@ -96,6 +97,15 @@ func testTagBatches(t *testing.T, db *sql.DB, authentication *auth.Service) *acc
 		t.Fatal(err)
 	}
 	return access.NewAlbumBatches(db, authentication, queue)
+}
+
+func testMaintenance(t *testing.T, db *sql.DB, authentication *auth.Service) *search.MediaMaintenance {
+	t.Helper()
+	queue, err := jobs.New(db, jobs.DefaultPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return search.NewMediaMaintenance(db, queue, authentication)
 }
 
 func testReadiness(t *testing.T, db *sql.DB, authentication *auth.Service, roots map[string]media.SourceRoot) *health.Service {
@@ -281,7 +291,7 @@ func TestAssetRootRejectsSymlinkEscape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	New(db, root.FS(), "test", service, "https://gallery.test", media.New(db, service, "", nil), testJobAdmin(t, db, service), testSourceAdmin(t, db, service, nil), testScans(t, db, service), testReadiness(t, db, service, nil), testTagBatches(t, db, service)).ServeHTTP(w, httptest.NewRequest("GET", "/assets/escape.js", nil))
+	New(db, root.FS(), "test", service, "https://gallery.test", media.New(db, service, "", nil), testJobAdmin(t, db, service), testSourceAdmin(t, db, service, nil), testScans(t, db, service), testReadiness(t, db, service, nil), testTagBatches(t, db, service), testMaintenance(t, db, service)).ServeHTTP(w, httptest.NewRequest("GET", "/assets/escape.js", nil))
 	if w.Code != 404 || strings.Contains(w.Body.String(), "PRIVATE") {
 		t.Fatalf("escape: %d %s", w.Code, w.Body.String())
 	}
