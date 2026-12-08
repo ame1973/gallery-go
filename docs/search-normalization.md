@@ -114,16 +114,28 @@ old token cannot clear a newer marker. Automatic IDs are required: manually supp
 or resetting event IDs through raw SQL is unsupported. Deletes cascade only on
 connections with foreign-key enforcement enabled, as configured by `store.Open`.
 The migration does not mark pre-existing media. There is no marker consumer or
-backfill yet, and an empty table does **not** mean the index is complete. Future
-maintenance must re-read the current media and profile under its writer transaction
-and commit the document, FTS update, marker removal and any backfill progress
-atomically. Markers are neither a search result nor an authorization grant.
+completed index backfill, and an empty table does **not** mean the index is complete.
+Future maintenance must re-read the current media and profile under its writer
+transaction and commit the document, FTS update, marker removal and any backfill
+progress atomically. Markers are neither a search result nor an authorization grant.
 
 `make search-dirty-load` compares 100,000-row SQLite writes with and without the
 marker triggers and compares sparse marker selection with a synthetic version/name
 scan, three times under the race detector. It reports host-dependent elapsed times
 and verifies the fixture rows. It does not run the scanner, a concurrent worker, ACL,
 a search API, or the product P95 acceptance.
+
+Migration `0035` adds profile-bound enumeration progress for existing media.
+`internal/search.EnqueueMediaBackfillTx` marks at most 128 IDs and advances its
+cursor in the caller's SQLite writer transaction, leaving existing markers intact.
+Empty text IDs are included; null, invalid UTF-8, NUL-containing, BLOB or over-4096-byte
+IDs stop the batch rather than being skipped. The caller must roll back on error and
+must apply any job lease and progress fences in the same transaction. Inserts and
+identity changes behind the cursor rely on migration `0034`'s markers. A completed
+scan only means enumeration reached the end: documents may still be missing or stale,
+and no worker or search reader exists. `make search-backfill-load` measures synthetic
+100,000-row marker scheduling three times under the race detector; it does not test a
+worker, authorization, a search endpoint or the product P95 target.
 
 ## Conformance and changes
 
