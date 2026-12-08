@@ -113,11 +113,16 @@ kept per media ID; each committed replacement has a newly allocated event ID, so
 old token cannot clear a newer marker. Automatic IDs are required: manually supplying
 or resetting event IDs through raw SQL is unsupported. Deletes cascade only on
 connections with foreign-key enforcement enabled, as configured by `store.Open`.
-The migration does not mark pre-existing media. There is no marker consumer or
+The migration does not mark pre-existing media. There is no automatic marker worker or
 completed index backfill, and an empty table does **not** mean the index is complete.
-Future maintenance must re-read the current media and profile under its writer
-transaction and commit the document, FTS update, marker removal and any backfill
-progress atomically. Markers are neither a search result nor an authorization grant.
+Markers are neither a search result nor an authorization grant.
+
+`internal/search.IndexDirtyMediaTx` can re-read and index one marked filename and
+clear its exact event in the caller's transaction. A missing or superseded event is
+a no-op; a malformed stored marker identity fails closed. Errors require rolling
+back the whole caller transaction. The caller must apply any live job lease and
+progress fences in that same transaction. This private primitive does not start work
+or prove that the index is complete.
 
 `make search-dirty-load` compares 100,000-row SQLite writes with and without the
 marker triggers and compares sparse marker selection with a synthetic version/name

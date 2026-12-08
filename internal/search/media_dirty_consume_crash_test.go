@@ -1,0 +1,174 @@
+package search
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"gallerygo/internal/store"
+	"gallerygo/migrations"
+)
+
+func TestIndexDirtyMediaCrashBeforeCommit(t *testing.T) {
+	if os.Getenv("GALLERYGO_DIRTY_CONSUME_CHILD") == "1" {
+		indexDirtyMediaCrashChild(t)
+		return
+	}
+	db := mediaIndexDB(t)
+	initial := dirtyEvent(t, db, "m1")
+	tx := beginMediaIndex(t, db, false)
+	if applied, err := IndexDirtyMediaTx(t.Context(), tx, "m1", initial); err != nil || !applied {
+		t.Fatal("initial publication", applied, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE media SET file_name='Crash 新.png',version=version+1 WHERE id='m1'`); err != nil {
+		t.Fatal(err)
+	}
+	event := dirtyEvent(t, db, "m1")
+	if event <= initial {
+		t.Fatal("fixture did not create a new marker", initial, event)
+	}
+	var sequence int
+	var name, path string
+	if err := db.QueryRow(`PRAGMA database_list`).Scan(&sequence, &name, &path); err != nil || name != "main" || path == "" {
+		t.Fatal("temporary database identity", sequence, name, path, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	nonce := store.NewID()
+	marker, err := os.OpenFile(filepath.Join(filepath.Dir(path), ".search-dirty-consume-test"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := marker.WriteString(nonce); err != nil {
+		marker.Close()
+		t.Fatal(err)
+	}
+	if err := marker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(os.Args[0], "-test.run=^TestIndexDirtyMediaCrashBeforeCommit$", "-test.timeout=1m")
+	command.Env = append(os.Environ(), "GALLERYGO_DIRTY_CONSUME_CHILD=1", "GALLERYGO_DIRTY_CONSUME_DB="+path, "GALLERYGO_DIRTY_CONSUME_NONCE="+nonce)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if command.ProcessState == nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+		}
+	}()
+	type readyResult struct {
+		line string
+		err  error
+	}
+	ready := make(chan readyResult, 1)
+	go func() {
+		line, err := bufio.NewReader(stdout).ReadString('\n')
+		ready <- readyResult{line, err}
+	}()
+	select {
+	case result := <-ready:
+		if result.err != nil || result.line != "search-dirty-consume-uncommitted\n" {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			t.Fatalf("child did not reach its checkpoint: %q %v stderr=%s", result.line, result.err, stderr.String())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("child did not reach its uncommitted checkpoint")
+	}
+	if err := command.Process.Kill(); err != nil {
+		t.Fatal("kill owned child", err)
+	}
+	err = command.Wait()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		t.Fatal("expected the owned child to terminate abruptly", err)
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatal("owned child did not terminate through SIGKILL", err)
+	}
+	reopened, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err := store.VerifySchema(t.Context(), reopened, migrations.Files); err != nil {
+		t.Fatal(err)
+	}
+	if got := dirtyEvent(t, reopened, "m1"); got != event {
+		t.Fatal("uncommitted publication lost the pending marker", event, got)
+	}
+	expectMediaIndexHits(t, reopened, "台", "m1")
+	expectMediaIndexHits(t, reopened, "新")
+	var changes, outbox int
+	if err := reopened.QueryRow(`SELECT (SELECT COUNT(*) FROM change_log WHERE resource_id='crash-dirty-consume'),(SELECT COUNT(*) FROM outbox_events WHERE id='crash-dirty-consume')`).Scan(&changes, &outbox); err != nil || changes != 0 || outbox != 0 {
+		t.Fatal("uncommitted journal survived restart", changes, outbox, err)
+	}
+	tx = beginMediaIndex(t, reopened, false)
+	if applied, err := IndexDirtyMediaTx(t.Context(), tx, "m1", event); err != nil || !applied {
+		t.Fatal("retry after restart failed", applied, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	expectMediaIndexHits(t, reopened, "台")
+	expectMediaIndexHits(t, reopened, "新", "m1")
+	expectNoDirtyEvent(t, reopened, "m1")
+}
+
+func indexDirtyMediaCrashChild(t *testing.T) {
+	t.Helper()
+	path, nonce := os.Getenv("GALLERYGO_DIRTY_CONSUME_DB"), os.Getenv("GALLERYGO_DIRTY_CONSUME_NONCE")
+	if path == "" || nonce == "" {
+		t.Fatal("missing isolated crash-test identity")
+	}
+	marker, err := os.ReadFile(filepath.Join(filepath.Dir(path), ".search-dirty-consume-test"))
+	if err != nil || string(marker) != nonce {
+		t.Fatal("missing private crash-test marker")
+	}
+	db, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.VerifySchema(t.Context(), db, migrations.Files); err != nil {
+		t.Fatal(err)
+	}
+	tx := beginMediaIndex(t, db, false)
+	defer tx.Rollback()
+	event := dirtyEvent(t, tx, "m1")
+	if applied, err := IndexDirtyMediaTx(t.Context(), tx, "m1", event); err != nil || !applied {
+		t.Fatal("uncommitted child publication", applied, err)
+	}
+	if _, err := tx.Exec(`INSERT INTO change_log(actor_scope,kind,resource_id,operation,version,payload_json,created_at) VALUES('system','media','crash-dirty-consume','upsert',1,'{}',0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`INSERT INTO outbox_events(id,change_seq,created_at) SELECT 'crash-dirty-consume',seq,0 FROM change_log WHERE resource_id='crash-dirty-consume'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintln(os.Stdout, "search-dirty-consume-uncommitted"); err != nil {
+		t.Fatal(err)
+	}
+	// The parent kills this owned child while its writer transaction is open.
+	time.Sleep(time.Minute)
+	t.Fatal("parent did not terminate the owned child")
+}
