@@ -27,9 +27,22 @@ type passwordRequest struct {
 	OldPassword string `json:"old_password"`
 	NewPassword string `json:"new_password"`
 }
-type csrfResponse struct {
-	Token string `json:"token"`
+type authenticatedUser struct {
+	auth.User
+	SessionID string `json:"session_id"`
 }
+
+type csrfResponse struct {
+	Token     string `json:"token"`
+	UserID    string `json:"user_id"`
+	ScopeID   string `json:"scope_id"`
+	SessionID string `json:"session_id"`
+}
+
+func userFromSession(session auth.Session) authenticatedUser {
+	return authenticatedUser{User: session.User, SessionID: session.ID}
+}
+
 type sessionPage = listPage[auth.Session]
 
 func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
@@ -122,14 +135,17 @@ func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, session)
-	writeJSON(w, 200, session.User)
+	writeJSON(w, 200, userFromSession(session))
 }
 
 func (a authentication) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, currentSession(r).User)
+	writeJSON(w, 200, userFromSession(currentSession(r)))
 }
 func (a authentication) csrf(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, csrfResponse{currentSession(r).CSRFToken()})
+	session := currentSession(r)
+	writeJSON(w, 200, csrfResponse{
+		Token: session.CSRFToken(), UserID: session.User.ID, ScopeID: session.User.ScopeID, SessionID: session.ID,
+	})
 }
 
 func (a authentication) logout(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +173,7 @@ func (a authentication) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, session)
-	writeJSON(w, 200, session.User)
+	writeJSON(w, 200, userFromSession(session))
 }
 
 func (a authentication) sessions(w http.ResponseWriter, r *http.Request) {

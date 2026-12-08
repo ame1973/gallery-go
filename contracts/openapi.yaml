@@ -345,7 +345,7 @@ paths:
             Set-Cookie: { schema: { type: string }, description: A new opaque session cookie. }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/User' }
+              schema: { $ref: '#/components/schemas/AuthenticatedUser' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
@@ -372,7 +372,7 @@ paths:
           description: Current account state, checked on this request.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/User' }
+              schema: { $ref: '#/components/schemas/AuthenticatedUser' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/csrf:
     get:
@@ -382,15 +382,18 @@ paths:
       security: [{ sessionCookie: [] }]
       responses:
         '200':
-          description: A session-bound token for authenticated unsafe requests.
+          description: A session-bound token and its account, scope, and non-credential session identity.
           content:
             application/json:
               schema:
                 type: object
                 additionalProperties: false
-                required: [token]
+                required: [token, user_id, scope_id, session_id]
                 properties:
                   token: { type: string, minLength: 43, maxLength: 43 }
+                  user_id: { type: string, minLength: 1 }
+                  scope_id: { type: string, minLength: 1 }
+                  session_id: { type: string, minLength: 1 }
         default: { $ref: '#/components/responses/Problem' }
   /auth/password:
     post:
@@ -410,7 +413,7 @@ paths:
           description: Password changed; the session cookie and account scope have rotated.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/User' }
+              schema: { $ref: '#/components/schemas/AuthenticatedUser' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/sessions:
     get:
@@ -3448,6 +3451,20 @@ components:
         scope_id: { type: string }
         version: { type: integer, minimum: 1 }
         download_original: { type: boolean }
+    AuthenticatedUser:
+      type: object
+      additionalProperties: false
+      description: Current account with a non-credential session identifier.
+      required: [id, username, role, active, scope_id, version, download_original, session_id]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        role: { type: string, enum: [admin, user] }
+        active: { type: boolean }
+        scope_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        download_original: { type: boolean }
+        session_id: { type: string, minLength: 1 }
     Session:
       type: object
       additionalProperties: false

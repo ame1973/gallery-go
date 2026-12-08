@@ -2252,6 +2252,18 @@ export interface components {
             version: number;
             download_original: boolean;
         };
+        /** @description Current account with a non-credential session identifier. */
+        AuthenticatedUser: {
+            id: string;
+            username: string;
+            /** @enum {string} */
+            role: "admin" | "user";
+            active: boolean;
+            scope_id: string;
+            version: number;
+            download_original: boolean;
+            session_id: string;
+        };
         Session: {
             id: string;
             /** Format: date-time */
@@ -3049,7 +3061,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["AuthenticatedUser"];
                 };
             };
             401: components["responses"]["Problem"];
@@ -3096,7 +3108,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["AuthenticatedUser"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -3111,7 +3123,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A session-bound token for authenticated unsafe requests. */
+            /** @description A session-bound token and its account, scope, and non-credential session identity. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3119,6 +3131,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         token: string;
+                        user_id: string;
+                        scope_id: string;
+                        session_id: string;
                     };
                 };
             };
@@ -3148,7 +3163,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["AuthenticatedUser"];
                 };
             };
             default: components["responses"]["Problem"];

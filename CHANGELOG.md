@@ -84,6 +84,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Return the non-credential current session ID in authentication responses and
+  account, scope, and session IDs with the session-bound CSRF token. The current UI
+  does not yet use these fields to bind mutations; delayed cookie ordering remains
+  unresolved.
+
 - A read-only administrator group list and detail screen, using account/scope
   response checks and bounded pagination. Group changes and access grants remain
   API-only; this does not resolve delayed authentication-cookie ordering.

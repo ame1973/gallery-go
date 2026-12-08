@@ -53,8 +53,18 @@ underscores, or hyphens, starting with a letter or digit.
 6. `POST /api/v2/auth/logout` revokes the current session and expires its cookie.
 
 The CSRF token is session-bound, stable until session rotation, and never saved in
-localStorage. Session IDs returned by the management API are separate from cookie
-tokens and cannot authenticate a request. Duplicate session cookies are rejected.
+localStorage. Login, `/auth/me`, and a successful password change return a
+`session_id` identifying the authenticated session. The CSRF response returns that
+same non-credential `session_id`, `user_id`, and `scope_id` with its token. Session
+IDs are distinct from cookie tokens and cannot authenticate a request. General
+administrator account responses do not include a current session ID. Duplicate
+session cookies are rejected.
+
+These fields describe the same session snapshot as their accompanying response;
+`/auth/me` and `/auth/csrf` do not acquire an additional transaction. They enable
+clients to compare the originating context before a mutation, but the current UI
+does not yet enforce such a comparison. They do not themselves bind unsafe requests,
+prevent delayed cookie responses, or authenticate an account.
 
 A successful login revokes the unrevoked session matching its supplied previous
 session cookie, even when it belongs to another account or has already expired.
