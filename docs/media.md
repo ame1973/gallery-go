@@ -18,6 +18,14 @@ data. Video inspection requires a trusted system FFprobe and mandatory Linux
 isolation; the current container still does not bundle external codecs. Metadata
 and original downloads do not establish full image/video decoding or playback.
 
+**Source-local image variants remain unimplemented.** The intended layout places
+image temporary files and verified variants in each source's `.gallerygo/tmp/` and
+`.gallerygo/variants/`; the private staging protocol described below instead uses the
+separate cache and is not an enabled publisher. The scanner currently does not
+exclude source-root `.gallerygo/` or symlinks into it. Do not scan sources containing
+those generated artifacts; they may be indexed as originals. Safe source-local
+storage, scan exclusion, and filesystem verification are outstanding release gates.
+
 All paths below are relative to `/api/v2` and require a valid HTTPS session cookie.
 Original download also requires the actual account's `download_original:true`,
 **including for administrators**. Lack of resource visibility or download policy

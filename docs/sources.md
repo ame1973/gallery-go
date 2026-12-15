@@ -10,6 +10,12 @@ Registration and reachability endpoints do no synchronous scanning; background
 policy dispatch is separate. A fresh installation has no indexed media until
 healthy scan publication.
 
+**Source-local artifact exclusion is not implemented.** The current scanner can
+inventory regular files under the source-root `.gallerygo/` directory and can follow
+confined symlinks into it. Do not scan sources containing generated artifacts there
+or aliases into that tree: they can be indexed as source media. Safe exclusion for
+all scan modes and the intended source-local image producer remain release blockers.
+
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in
 [authentication.md](authentication.md). Responses are private and `no-store`.

@@ -1,8 +1,9 @@
 # GalleryGo
 
 A self-hosted, NAS-first private gallery for photographs, animations, and video.
-Source files stay on your storage; GalleryGo keeps its metadata and generated
-media separately.
+Source files stay on your storage. The current development build keeps metadata
+and private staged artifacts separately; its target image-variant layout is not
+yet implemented.
 
 **Development status:** this is not yet a production-ready private gallery.
 Database migrations, health checks, one-time administrator bootstrap, session-based login,
@@ -30,6 +31,14 @@ previews appear only when a protected variant exists. Full home/management scree
 normal variant production, playback, and offline downloads are still being built.
 Do not expose this build
 to the Internet or connect sensitive media yet.
+
+**Source-local image storage is not ready:** the intended image temporary and
+variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
+source. The current scanner does not exclude the source-root `.gallerygo/` tree or
+symlinks into it, and the private artifact staging code still uses `cache_root`.
+Do not scan a source containing generated `.gallerygo/` content or aliases into
+it; those files could be indexed as originals. A source-local producer, safe
+exclusion, and NAS filesystem verification remain release blockers.
 
 **Known authentication issues:** Delayed authentication responses can replace or
 clear a newer session, including when both sessions belong to the same account.
