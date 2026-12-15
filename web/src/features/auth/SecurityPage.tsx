@@ -60,8 +60,14 @@ export function SecurityPage() {
         <FormattedMessage id="auth.galleryPending" />
       </p>
       <div className="security-layout">
-        <PasswordForm key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
-        <SessionList key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
+        <PasswordForm
+          key={JSON.stringify(['password', user.id, user.scope_id, user.session_id])}
+          user={user}
+        />
+        <SessionList
+          key={JSON.stringify(['sessions', user.id, user.scope_id, user.session_id])}
+          user={user}
+        />
       </div>
     </main>
   );
