@@ -4,6 +4,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ## Unreleased
 
+### Changed
+
+- Require Go 1.27.5 and use the matching digest-pinned official Go build image.
+
 ### Fixed
 
 - Keep search case folding pinned to the shared Unicode 15 tables when a newer Go

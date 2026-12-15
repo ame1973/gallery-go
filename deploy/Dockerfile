@@ -9,7 +9,7 @@ COPY web web
 COPY contracts/search-fixtures.json contracts/search-normalization-tables.json ./contracts/
 RUN pnpm build
 
-FROM golang:1.26.2-bookworm@sha256:47ce5636e9936b2c5cbf708925578ef386b4f8872aec74a67bd13a627d242b19 AS backend
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS backend
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download

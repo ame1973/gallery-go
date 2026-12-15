@@ -56,7 +56,7 @@ depend on the server clock and cannot cover unobserved rollback or failed persis
 
 The repository pins and tests these toolchains:
 
-- Go **1.26.2** (`.go-version`)
+- Go **1.27.5** (`.go-version`; also the minimum version in `go.mod`)
 - Node.js **24.14.1** (`.nvmrc`)
 - pnpm **11.25.0** (`package.json`)
 - A local filesystem for SQLite WAL and the private generated-media cache, not SMB/NFS mounts
@@ -67,6 +67,11 @@ Redis, account service, or CDN is required. Frontend fonts are served locally.
 The current container is a foundation build and does not yet include media codecs.
 
 ## Local build and run
+
+Ensure `go version` reports Go 1.27.5 or newer. If Go is installed in
+`/usr/local/go` but is not on your shell's `PATH`, run
+`export PATH=/usr/local/go/bin:$PATH` first. This does not change your system Go
+installation or shell configuration.
 
 Run from the repository root:
 
