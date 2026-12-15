@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { expect, signIn } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
 import type { components } from '../../web/src/lib/api/schema';
@@ -14,6 +15,13 @@ isolatedTest(
     if (sourcePath === null) throw new Error('Missing isolated scan source');
     const sourceBefore = await stat(sourcePath, { bigint: true });
     const original = await readFile(sourcePath);
+    const artifactPath = join(
+      dirname(dirname(sourcePath)),
+      '.gallerygo',
+      'variants',
+      'private.png',
+    );
+    const artifact = await readFile(artifactPath);
     expect(sourceBefore.mode & 0o777n).toBe(0o400n);
     expect(original).toEqual(
       Buffer.from(
@@ -22,16 +30,18 @@ isolatedTest(
       ),
     );
     const { api, headers } = administrator;
-    for (const path of [
-      '/api/v2/admin/libraries',
-      '/api/v2/admin/sources',
-      '/api/v2/admin/jobs',
-      '/api/v2/albums',
-    ]) {
+    for (const path of ['/api/v2/admin/libraries', '/api/v2/admin/sources', '/api/v2/albums']) {
       const empty = await api.get(path);
       expect(empty.status()).toBe(200);
       expect(await empty.json()).toMatchObject({ items: [] });
     }
+    // A fresh embedded worker may already have scheduled its empty search
+    // maintenance pass. No source scan or other user job should exist yet.
+    const initialJobs = await api.get('/api/v2/admin/jobs');
+    expect(initialJobs.status()).toBe(200);
+    const jobPage = (await initialJobs.json()) as components['schemas']['JobPage'];
+    expect(jobPage.has_more).toBe(false);
+    expect(jobPage.items.every((item) => item.kind === 'search_media_index')).toBe(true);
     const roots = await api.get('/api/v2/admin/source-roots');
     expect(roots.status()).toBe(200);
     expect(await roots.json()).toMatchObject({ items: [{ root_name: 'minimum-flow' }] });
@@ -96,6 +106,7 @@ isolatedTest(
       width: 1,
       height: 1,
     });
+    expect(await readFile(artifactPath)).toEqual(artifact);
     const mediaID = media.items[0]!.id;
     const revision = media.items[0]!.revision;
     expect(revision).toBeTruthy();

@@ -141,7 +141,7 @@ func (s *Scans) scanBatch(ctx context.Context, lease jobs.Lease, after string) (
 		if err := rows.Scan(&target.sourceID, &target.config, &target.scope, &target.album, &bound); err != nil {
 			return nil, err
 		}
-		if !bound || target.sourceID == "" || len(target.sourceID) > 64 || !utf8.ValidString(target.sourceID) || target.config < 1 || (target.scope != "." && !validRelative(target.scope)) || (target.album.Valid && (target.album.String == "" || len(target.album.String) > 64 || !utf8.ValidString(target.album.String))) {
+		if !bound || target.sourceID == "" || len(target.sourceID) > 64 || !utf8.ValidString(target.sourceID) || target.config < 1 || !validInventoryScope(target.scope) || (target.album.Valid && (target.album.String == "" || len(target.album.String) > 64 || !utf8.ValidString(target.album.String))) {
 			return nil, &jobs.Failure{Code: "UNSUPPORTED_JOB"}
 		}
 		targets = append(targets, target)

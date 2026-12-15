@@ -105,7 +105,7 @@ func (s *Inventory) Get(ctx context.Context, id string) (Generation, error) {
 // differently deduplicated jobs compete. Dead owners are superseded transactionally;
 // merely holding an old generation ID never gives an abandoned worker authority.
 func (s *Inventory) Begin(ctx context.Context, lease jobs.Lease, sourceID string, configVersion int64, mode, scope string) (Generation, error) {
-	if (mode != "full" && mode != "incremental") || (scope != "." && !validRelative(scope)) {
+	if (mode != "full" && mode != "incremental") || !validInventoryScope(scope) {
 		return Generation{}, ErrGeneration
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

@@ -34,11 +34,11 @@ to the Internet or connect sensitive media yet.
 
 **Source-local image storage is not ready:** the intended image temporary and
 variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
-source. The current scanner does not exclude the source-root `.gallerygo/` tree or
-symlinks into it, and the private artifact staging code still uses `cache_root`.
-Do not scan a source containing generated `.gallerygo/` content or aliases into
-it; those files could be indexed as originals. A source-local producer, safe
-exclusion, and NAS filesystem verification remain release blockers.
+source. The scanner now excludes that source-root tree and confined symlinks into
+it, but private artifact staging and ready-variant serving still use `cache_root`.
+Previously indexed artifact paths are not immediately removed by this change.
+Source-local publishing, protection of old indexed paths, and verification on the
+target NAS remain release blockers. See [source scanning](docs/sources.md).
 
 **Known authentication issues:** Delayed authentication responses can replace or
 clear a newer session, including when both sessions belong to the same account.

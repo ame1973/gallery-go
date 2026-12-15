@@ -62,12 +62,13 @@ is read. This is native header/index execution, not full codecs or physical NAS 
 ## Source-local image storage limitation
 
 The intended image-variant layout uses `.gallerygo/tmp/` and `.gallerygo/variants/`
-inside each source, but this build does not yet implement that layout or exclude
-`.gallerygo/` and links into it from scans. Do not configure a writable source-local
-artifact mount or scan a source already containing generated artifacts there: the
-scanner could index them as originals. Keep current source mounts read-only and use
-only disposable development media until source-local storage and scan exclusion are
-implemented and verified on the target NAS.
+inside each source, but this build does not yet implement that storage layout.
+New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
+mount crossings and fail closed when the required Linux `openat2` protection is
+unavailable. These checks do not immediately remove old indexed artifact paths or
+identify hard-linked aliases. Keep current source mounts read-only and use only
+disposable development media until source-local storage, old-index protection and
+scan behavior are verified on the target NAS.
 
 ## Custom configuration
 

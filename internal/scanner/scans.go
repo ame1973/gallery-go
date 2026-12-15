@@ -207,7 +207,7 @@ func selectionBatch(ctx context.Context, tx *sql.Tx, request ScanRequest, after 
 		if err := rows.Scan(&source, &config, &path, &album, &active); err != nil {
 			return nil, err
 		}
-		if !source.Valid || !config.Valid || config.Int64 < 1 || !active.Valid || !active.Bool || !path.Valid || (path.String != "." && !validRelative(path.String)) {
+		if !source.Valid || !config.Valid || config.Int64 < 1 || !active.Valid || !active.Bool || !path.Valid || !validInventoryScope(path.String) {
 			return nil, ErrScanSelection
 		}
 		if request.SourceID != nil && source.String != *request.SourceID {

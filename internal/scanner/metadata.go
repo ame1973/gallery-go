@@ -9,6 +9,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"syscall"
 
 	"gallerygo/internal/jobs"
 	"gallerygo/internal/library"
@@ -43,7 +44,7 @@ func (s *Inventory) ProbeMetadata(ctx context.Context, lease jobs.Lease, id stri
 	if generation.MetadataComplete {
 		return generation, nil
 	}
-	if err := library.ProbeRoot(ctx, configured); err != nil {
+	if err := probeInventoryRoot(ctx, configured); err != nil {
 		return Generation{}, err
 	}
 	root, err := os.OpenRoot(configured.Path)
@@ -75,7 +76,7 @@ func (s *Inventory) ProbeMetadata(ctx context.Context, lease jobs.Lease, id stri
 		}
 		after = files[len(files)-1].RelativePath
 	}
-	if err := library.ProbeRoot(ctx, configured); err != nil {
+	if err := probeInventoryRoot(ctx, configured); err != nil {
 		return Generation{}, err
 	}
 	return s.completeMetadata(ctx, lease, id)
@@ -121,11 +122,24 @@ func inspectStagedFile(ctx context.Context, hasher *walk, file File, policy medi
 	if err := ctx.Err(); err != nil {
 		return media.Inspection{}, err
 	}
-	input, info, err := media.OpenReadOnlyFile(hasher.root, file.RelativePath)
+	resolved, err := resolveInventoryPath(ctx, hasher.root, file.RelativePath)
+	if errors.Is(err, errReservedSourcePath) {
+		return media.Inspection{}, ErrChanged
+	}
 	if err != nil {
 		return media.Inspection{}, err
 	}
-	if !matchesStagedFile(file, info) {
+	input, err := openInventoryFile(hasher.root, resolved, os.O_RDONLY|syscall.O_NONBLOCK)
+	if err != nil {
+		return media.Inspection{}, err
+	}
+	info, err := input.Stat()
+	if err != nil {
+		input.Close()
+		return media.Inspection{}, err
+	}
+	listed, err := hasher.root.Stat(file.RelativePath)
+	if err != nil || !matchesStagedFile(file, info) || !sameSignature(info, listed) {
 		input.Close()
 		return media.Inspection{}, ErrChanged
 	}

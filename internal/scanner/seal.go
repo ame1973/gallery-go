@@ -65,9 +65,6 @@ func (s *Inventory) Build(ctx context.Context, lease jobs.Lease, sourceID string
 	if err != nil {
 		return Generation{}, err
 	}
-	if generation.State == "ready" {
-		return generation, nil
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return generation, err
@@ -76,6 +73,12 @@ func (s *Inventory) Build(ctx context.Context, lease jobs.Lease, sourceID string
 	tx.Rollback()
 	if err != nil {
 		return generation, err
+	}
+	if err := checkInventoryScope(ctx, root, scope); err != nil {
+		return generation, err
+	}
+	if generation.State == "ready" {
+		return generation, nil
 	}
 	batch := make([]File, 0, s.policy.BatchSize)
 	flush := func() error {

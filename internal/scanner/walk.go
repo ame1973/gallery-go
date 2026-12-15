@@ -15,7 +15,6 @@ import (
 	"strings"
 	"syscall"
 
-	"gallerygo/internal/library"
 	"gallerygo/internal/media"
 )
 
@@ -72,7 +71,7 @@ func Walk(ctx context.Context, configured media.SourceRoot, policy Policy, yield
 	}
 	ctx, cancel := context.WithTimeout(ctx, policy.Timeout)
 	defer cancel()
-	if err := library.ProbeRoot(ctx, configured); err != nil {
+	if err := probeInventoryRoot(ctx, configured); err != nil {
 		return Summary{}, err
 	}
 	root, err := os.OpenRoot(configured.Path)
@@ -80,19 +79,34 @@ func Walk(ctx context.Context, configured media.SourceRoot, policy Policy, yield
 		return Summary{}, err
 	}
 	defer root.Close()
-	marker, err := root.Stat(configured.Marker)
-	if err != nil || !marker.Mode().IsRegular() {
-		if err != nil {
-			return Summary{}, err
-		}
-		return Summary{}, ErrUnsafeEntry
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		return Summary{}, err
+	}
+	marker, err := inventoryMarker(ctx, root, configured.Marker)
+	if err != nil {
+		return Summary{}, err
 	}
 	walker := walk{ctx: ctx, root: root, marker: marker, policy: policy, yield: yield, buffer: make([]byte, hashChunk)}
 	if err := walker.directory(".", nil); err != nil {
 		return walker.summary, err
 	}
-	if err := library.ProbeRoot(ctx, configured); err != nil {
+	markerAfter, err := inventoryMarker(ctx, root, configured.Marker)
+	if err != nil {
+		if ctx.Err() != nil {
+			return walker.summary, ctx.Err()
+		}
+		return walker.summary, ErrChanged
+	}
+	if !sameSignature(marker, markerAfter) {
+		return walker.summary, ErrChanged
+	}
+	if err := probeInventoryRoot(ctx, configured); err != nil {
 		return walker.summary, err
+	}
+	currentRoot, err := os.Stat(configured.Path)
+	if err != nil || !os.SameFile(rootInfo, currentRoot) {
+		return walker.summary, ErrChanged
 	}
 	return walker.summary, nil
 }
@@ -104,7 +118,14 @@ func (w *walk) directory(relative string, ancestors []fs.FileInfo) error {
 	if len(ancestors) > w.policy.MaxDepth {
 		return &PathError{relative, ErrLimit}
 	}
-	folder, err := w.root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
+	resolved, err := resolveInventoryPath(w.ctx, w.root, relative)
+	if errors.Is(err, errReservedSourcePath) {
+		return &PathError{relative, ErrChanged}
+	}
+	if err != nil {
+		return &PathError{relative, err}
+	}
+	folder, err := openInventoryFile(w.root, resolved, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY)
 	if err != nil {
 		return &PathError{relative, err}
 	}
@@ -114,6 +135,10 @@ func (w *walk) directory(relative string, ancestors []fs.FileInfo) error {
 		return &PathError{relative, err}
 	}
 	if !before.IsDir() {
+		return &PathError{relative, ErrChanged}
+	}
+	listed, err := w.root.Stat(relative)
+	if err != nil || !sameSignature(before, listed) {
 		return &PathError{relative, ErrChanged}
 	}
 	for _, ancestor := range ancestors {
@@ -137,6 +162,13 @@ func (w *walk) directory(relative string, ancestors []fs.FileInfo) error {
 			name := path.Join(relative, entry.Name())
 			if !validRelative(name) {
 				return &PathError{name, ErrUnsafeEntry}
+			}
+			_, err := resolveInventoryPath(w.ctx, w.root, name)
+			if errors.Is(err, errReservedSourcePath) {
+				continue
+			}
+			if err != nil {
+				return &PathError{name, err}
 			}
 			info, err := w.root.Stat(name)
 			if err != nil {
@@ -191,7 +223,14 @@ func (w *walk) directory(relative string, ancestors []fs.FileInfo) error {
 func (w *walk) verifyDirectory(relative string, before fs.FileInfo, expected directoryStamp) error {
 	// Coarse directory timestamps and unchanged allocation size can hide an insert.
 	// Re-enumerate bounded names/types rather than trusting stat alone.
-	folder, err := w.root.OpenFile(relative, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY, 0)
+	resolved, err := resolveInventoryPath(w.ctx, w.root, relative)
+	if errors.Is(err, errReservedSourcePath) {
+		return &PathError{relative, ErrChanged}
+	}
+	if err != nil {
+		return &PathError{relative, err}
+	}
+	folder, err := openInventoryFile(w.root, resolved, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_DIRECTORY)
 	if err != nil {
 		return &PathError{relative, err}
 	}
@@ -216,7 +255,8 @@ func (w *walk) verifyDirectory(relative string, before fs.FileInfo, expected dir
 	if err != nil {
 		return &PathError{relative, err}
 	}
-	if current != expected || !sameSignature(before, after) {
+	listed, err := w.root.Stat(relative)
+	if err != nil || current != expected || !sameSignature(before, after) || !sameSignature(before, listed) {
 		return &PathError{relative, ErrChanged}
 	}
 	return nil
@@ -226,12 +266,23 @@ func (w *walk) hashFile(name string, listed fs.FileInfo) (File, error) {
 	if listed.Size() < 0 || listed.Size() > w.policy.MaxFileBytes {
 		return File{}, ErrLimit
 	}
-	file, before, err := media.OpenReadOnlyFile(w.root, name)
+	resolved, err := resolveInventoryPath(w.ctx, w.root, name)
+	if errors.Is(err, errReservedSourcePath) {
+		return File{}, ErrChanged
+	}
+	if err != nil {
+		return File{}, err
+	}
+	file, err := openInventoryFile(w.root, resolved, os.O_RDONLY|syscall.O_NONBLOCK)
 	if err != nil {
 		return File{}, err
 	}
 	defer file.Close()
-	if !sameSignature(listed, before) {
+	before, err := file.Stat()
+	if err != nil {
+		return File{}, err
+	}
+	if !before.Mode().IsRegular() || !sameSignature(listed, before) {
 		return File{}, ErrChanged
 	}
 	hash, quick := sha256.New(), sha256.New()

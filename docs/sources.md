@@ -10,11 +10,23 @@ Registration and reachability endpoints do no synchronous scanning; background
 policy dispatch is separate. A fresh installation has no indexed media until
 healthy scan publication.
 
-**Source-local artifact exclusion is not implemented.** The current scanner can
-inventory regular files under the source-root `.gallerygo/` directory and can follow
-confined symlinks into it. Do not scan sources containing generated artifacts there
-or aliases into that tree: they can be indexed as source media. Safe exclusion for
-all scan modes and the intended source-local image producer remain release blockers.
+**Source-local artifacts:** complete, incremental, and album-target inventories
+exclude the source-root `.gallerygo/` tree and confined symlinks into it. A Linux
+`openat2` no-symlink, no-cross-mount open pins each resolved path before reading;
+unsupported platforms or kernels and nested source mounts fail the scan closed.
+Safe confined symlinks elsewhere remain supported. Direct reserved album targets
+and existing symlink targets into that tree are rejected. A scan marker must also
+be outside the reserved tree and must not resolve into it; the independent source
+reachability endpoint does not enforce that scanner-specific marker rule. This
+restriction means a source must be registered at each desired mount root rather than
+relying on nested mounts. Root and marker identities are rechecked before a walk
+succeeds. Temporary-directory tests do not establish behavior on a real NAS.
+
+This change does not immediately remove or hide artifact paths indexed by an older
+build, and hard-linked aliases to artifact files are not identified by pathname.
+Do not connect sensitive sources or rely on those prior entries as safe originals.
+The source-local producer, protection for old indexed paths, and NAS verification
+remain release blockers.
 
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in

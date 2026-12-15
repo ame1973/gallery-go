@@ -6,6 +6,13 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Exclude each source-root `.gallerygo/` directory and confined symlinks into it
+  from new inventories. Linux scanner opens refuse symlinks and nested mount
+  crossings after bounded resolution, reject reserved scan targets and markers, and
+  recheck root/marker identities. Unsupported hosts fail closed. Prior indexed paths,
+  hard-linked aliases, source-local publishing and real NAS behavior remain separate
+  release gates.
+
 - Compare the active account, scope and session before album rating writes and
   retries, and discard pending UI state when the known session changes. A rejected
   CSRF token now requires revalidation rather than an automatic retry. This remains

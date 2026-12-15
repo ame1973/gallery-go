@@ -7,6 +7,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { request as proxyRequest } from 'node:http';
@@ -175,6 +176,12 @@ try {
     if (realScan) {
       mkdirSync(join(root.root, 'Album'), { mode: 0o700 });
       writeFileSync(join(root.root, 'Album', 'photo.png'), png, { mode: 0o400 });
+      mkdirSync(join(root.root, '.gallerygo', 'variants'), { recursive: true, mode: 0o700 });
+      writeFileSync(join(root.root, '.gallerygo', 'variants', 'private.png'), png, { mode: 0o400 });
+      symlinkSync(
+        '../.gallerygo/variants/private.png',
+        join(root.root, 'Album', 'artifact-link.png'),
+      );
     }
   }
   fixtureDB = new DatabaseSync(join(directory, 'data/gallerygo.db'));
