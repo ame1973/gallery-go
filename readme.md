@@ -59,7 +59,7 @@ depend on the server clock and cannot cover unobserved rollback or failed persis
 The repository pins and tests these toolchains:
 
 - Go **1.27.5** (`.go-version`; also the minimum version in `go.mod`)
-- Node.js **24.14.1** (`.nvmrc`)
+- Node.js **26.15.0** (`.nvmrc` and `package.json`)
 - pnpm **11.25.0** (`package.json`)
 - A local filesystem for SQLite WAL and the private generated-media cache, not SMB/NFS mounts
 - Docker Engine and Compose v2 for the container deployment
@@ -73,7 +73,8 @@ The current container is a foundation build and does not yet include media codec
 Ensure `go version` reports Go 1.27.5 or newer. If Go is installed in
 `/usr/local/go` but is not on your shell's `PATH`, run
 `export PATH=/usr/local/go/bin:$PATH` first. This does not change your system Go
-installation or shell configuration.
+installation or shell configuration. Use Node.js 26.15.0 and pnpm 11.25.0; if you
+manage Node with nvm, run `nvm use` from the repository root to select `.nvmrc`.
 
 Run from the repository root:
 

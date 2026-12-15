@@ -14,6 +14,7 @@ check:
 	# Keep production-strength bcrypt and avoid overlapping isolated package binaries.
 	go test -p 1 -timeout=15m -race -cover ./...
 	test -z "$$(gofmt -l cmd internal migrations contracts)"
+	pnpm test:toolchain
 	pnpm api:check
 	pnpm typecheck
 	pnpm lint
@@ -27,6 +28,7 @@ quick-check:
 	go vet ./...
 	CGO_ENABLED=0 go test -p 1 -count=1 -timeout=15m -skip '^(TestRandomAlbums100KEnforcesVisibilityWithinMetadataDeadline|TestAlbumSelection100KUsesExistingSelectiveIndexesBeforeBoundedCards|TestFavoriteSubtree100KUsesIndexedBoundedPages)$$' ./...
 	test -z "$$(gofmt -l cmd internal migrations contracts tests/integration/home_random_scale_test.go tests/integration/favorite_folder_scale_test.go tests/integration/favorite_folder_selection_test.go tests/integration/favorite_subtree_scale_test.go)"
+	pnpm test:toolchain
 	pnpm api:check
 	pnpm typecheck
 	pnpm lint

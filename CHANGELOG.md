@@ -7,6 +7,8 @@ All notable public changes are recorded here. This project uses Conventional Com
 ### Changed
 
 - Require Go 1.27.5 and use the matching digest-pinned official Go build image.
+- Use Node.js 26.15.0 for local development, CI, and the digest-pinned web build
+  image; align the workspace's Node type definitions and check the toolchain pins.
 
 ### Fixed
 
