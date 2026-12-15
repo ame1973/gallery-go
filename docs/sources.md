@@ -22,11 +22,14 @@ restriction means a source must be registered at each desired mount root rather 
 relying on nested mounts. Root and marker identities are rechecked before a walk
 succeeds. Temporary-directory tests do not establish behavior on a real NAS.
 
-This change does not immediately remove or hide artifact paths indexed by an older
-build, and hard-linked aliases to artifact files are not identified by pathname.
-Do not connect sensitive sources or rely on those prior entries as safe originals.
-The source-local producer, protection for old indexed paths, and NAS verification
-remain release blockers.
+Directly indexed source-root `.gallerygo/` album and media paths from an older
+build are hidden from normal album/media reads and content requests, and rejected
+as static-image worker inputs. Their database rows are not deleted. This lexical
+check cannot identify older symlink or hard-link aliases, and does not retract
+change records or data already retained by clients. Do not connect
+sensitive sources or rely on those prior entries as safe originals. Source-local
+publishing, complete protection for old indexes and NAS verification remain
+release blockers.
 
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in

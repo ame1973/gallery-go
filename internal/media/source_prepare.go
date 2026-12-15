@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gallerygo/internal/jobs"
+	"gallerygo/internal/store"
 )
 
 var errStillInput = errors.New("static input no longer matches its leased revision")
@@ -118,7 +119,8 @@ func (s *Service) stillInputInTx(ctx context.Context, tx *sql.Tx, q *jobs.Queue,
  JOIN media_revisions r ON r.id=m.current_revision_id AND r.media_id=m.id
  WHERE m.id=? AND r.id=? AND m.kind='image' AND m.availability='available' AND e.availability='present'
  AND src.is_active=1 AND l.is_active=1 AND src.state='healthy' AND e.source_config_version=src.config_version
- AND r.source_sha256=e.sha256 AND r.source_size=e.size_bytes AND r.source_mtime_ns=e.mtime_ns`, mediaID, revision).Scan(&snap.mediaID, &snap.albumID, &snap.libraryID, &snap.entryID, &snap.sourceID, &snap.sourceName, &snap.rootPath, &snap.rootSignature, &snap.relative, &snap.fileIdentity, &snap.hash, &snap.metadata, &snap.mediaVersion, &snap.entryVersion, &snap.sourceConfig, &snap.revisionVersion, &snap.size, &snap.mtime, &snap.revision)
+ AND r.source_sha256=e.sha256 AND r.source_size=e.size_bytes AND r.source_mtime_ns=e.mtime_ns
+ AND `+store.AlbumSourceOutsideArtifacts+` AND `+store.MediaSourceConsistent, mediaID, revision).Scan(&snap.mediaID, &snap.albumID, &snap.libraryID, &snap.entryID, &snap.sourceID, &snap.sourceName, &snap.rootPath, &snap.rootSignature, &snap.relative, &snap.fileIdentity, &snap.hash, &snap.metadata, &snap.mediaVersion, &snap.entryVersion, &snap.sourceConfig, &snap.revisionVersion, &snap.size, &snap.mtime, &snap.revision)
 	if err != nil {
 		return stillInputSnapshot{}, Inspection{}, err
 	}

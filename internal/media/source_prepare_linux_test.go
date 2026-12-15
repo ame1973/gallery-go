@@ -354,6 +354,8 @@ func TestPreparedStillInputDetectsRewrittenNamedFileMarkerRootAndLateDatabaseCha
 
 func TestPreparedStillInputDBOnlyPublicationGuardRejectsLateStateChanges(t *testing.T) {
 	for name, query := range map[string]string{
+		"reserved album path":   `UPDATE albums SET relative_path='.gallerygo/variants' WHERE id='input-album'`,
+		"reserved entry path":   `UPDATE source_entries SET relative_path='.gallerygo/variants/private.png' WHERE id='input-entry'`,
 		"inactive source":       `UPDATE sources SET is_active=0 WHERE id='input-source'`,
 		"inactive library":      `UPDATE libraries SET is_active=0 WHERE id='input-library'`,
 		"source epoch":          `UPDATE sources SET config_version=config_version+1 WHERE id='input-source'`,

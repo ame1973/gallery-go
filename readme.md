@@ -36,8 +36,10 @@ to the Internet or connect sensitive media yet.
 variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
 source. The scanner now excludes that source-root tree and confined symlinks into
 it, but private artifact staging and ready-variant serving still use `cache_root`.
-Previously indexed artifact paths are not immediately removed by this change.
-Source-local publishing, protection of old indexed paths, and verification on the
+Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
+reads, but their database rows remain and older symlink or hard-link aliases are not
+identified. Change records and previously retained client data are not retracted.
+Source-local publishing, complete protection of old indexes, and verification on the
 target NAS remain release blockers. See [source scanning](docs/sources.md).
 
 **Known authentication issues:** Delayed authentication responses can replace or

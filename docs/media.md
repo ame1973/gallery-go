@@ -23,9 +23,12 @@ image temporary files and verified variants in each source's `.gallerygo/tmp/` a
 `.gallerygo/variants/`; the private staging protocol described below instead uses the
 separate cache and is not an enabled publisher. New scanner inventories exclude
 source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-cross-
-mount opens. Older indexed paths are not immediately removed or hidden by this change,
-and hard-linked aliases are not identified by pathname. Safe source-local storage,
-protection for old indexed paths, and real filesystem verification remain release gates.
+mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
+from normal album/media reads and rejected as static-image worker inputs, but their
+rows are not deleted. Prior symlink and hard-link aliases, change records,
+and previously retained client data are not addressed. Safe source-local storage,
+complete protection for old indexes, and real filesystem verification remain release
+gates.
 
 All paths below are relative to `/api/v2` and require a valid HTTPS session cookie.
 Original download also requires the actual account's `download_original:true`,

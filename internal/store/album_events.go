@@ -7,10 +7,17 @@ import (
 	"time"
 )
 
+// AlbumSourceOutsideArtifacts uses alias a. The reservation applies only to a
+// source-root path; manually created albums and nested names remain valid. This
+// lexical guard cannot identify symlink or hard-link aliases from indexed rows.
+const AlbumSourceOutsideArtifacts = `(a.source_id IS NULL OR a.relative_path IS NULL OR (
+ a.relative_path COLLATE BINARY!='.gallerygo' AND substr(a.relative_path,1,11) COLLATE BINARY!='.gallerygo/'))`
+
 // MediaSourceConsistent uses aliases m/a; it is an identity fence, not a grant.
 // Share it between authorized reads and the transaction-only canonical journal.
 const MediaSourceConsistent = `m.availability!='archived' AND (m.source_entry_id IS NULL OR EXISTS (
- SELECT 1 FROM source_entries entry WHERE entry.id=m.source_entry_id AND entry.source_id=a.source_id))`
+ SELECT 1 FROM source_entries entry WHERE entry.id=m.source_entry_id AND entry.source_id=a.source_id
+ AND entry.relative_path COLLATE BINARY!='.gallerygo' AND substr(entry.relative_path,1,11) COLLATE BINARY!='.gallerygo/'))`
 
 var ErrAlbumTagSet = errors.New("provide an explicit array of at most 100 unique tag IDs")
 

@@ -6,6 +6,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Hide directly indexed source-root `.gallerygo/` albums and media from normal
+  album/media visibility, content requests, and static-image input preparation.
+  The database rows remain intact; old symlink and hard-link aliases, retained
+  change records, and existing client data still require separate protection.
+
 - Exclude each source-root `.gallerygo/` directory and confined symlinks into it
   from new inventories. Linux scanner opens refuse symlinks and nested mount
   crossings after bounded resolution, reject reserved scan targets and markers, and
