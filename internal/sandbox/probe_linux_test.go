@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -321,6 +322,30 @@ func TestParentBoundsBothPipesAndMapsFailuresWithoutPrivateOutput(t *testing.T) 
 	}
 }
 
+// waitForSupervisedStart bounds startup independently of the child's runtime
+// deadline and reports an early child exit instead of waiting for the test timeout.
+func waitForSupervisedStart(ctx context.Context, marker string, result <-chan error) error {
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect child startup marker: %w", err)
+		}
+		select {
+		case err := <-result:
+			if err == nil {
+				return errors.New("child exited before reporting startup")
+			}
+			return fmt.Errorf("child exited before reporting startup: %w", err)
+		case <-ticker.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func TestParentCancelsAnAlreadyRunningChildAndEnforcesWallDeadline(t *testing.T) {
 	for _, activeCancel := range []bool{true, false} {
 		t.Run(map[bool]string{true: "active cancellation", false: "wall deadline"}[activeCancel], func(t *testing.T) {
@@ -330,24 +355,19 @@ func TestParentCancelsAnAlreadyRunningChildAndEnforcesWallDeadline(t *testing.T)
 			limits.Timeout = time.Second
 			marker := filepath.Join(t.TempDir(), "started")
 			input := supervisionInput(t, "wait", marker)
+			// Fail on the test goroutine before launching a worker: Fatal in the
+			// worker would exit without reporting a result to the startup waiter.
+			pin := testSignature(t)
 			result := make(chan error, 1)
 			go func() {
-				_, err := testProbe(t, ctx, input, limits)
+				_, err := Probe(ctx, input, limits, pin)
 				result <- err
 			}()
-			ticker := time.NewTicker(time.Millisecond)
-			defer ticker.Stop()
-			for {
-				if _, err := os.Stat(marker); err == nil {
-					break
-				}
-				select {
-				case err := <-result:
-					t.Fatal("child did not actually start", err)
-				case <-ticker.C:
-				case <-t.Context().Done():
-					t.Fatal("test cancelled before child startup")
-				}
+			startup, stopStartup := context.WithTimeout(t.Context(), 5*time.Second)
+			err := waitForSupervisedStart(startup, marker, result)
+			stopStartup()
+			if err != nil {
+				t.Fatal("child did not actually start", err)
 			}
 			expected := ErrResource
 			if activeCancel {
