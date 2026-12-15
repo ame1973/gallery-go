@@ -32,6 +32,7 @@ type unicodeProfile struct {
 	decomposition     map[rune]string
 	combining         map[rune]uint8
 	composition       map[[2]rune]rune
+	fold              map[rune]string
 }
 
 var pinnedProfile, pinnedProfileErr = loadUnicodeProfile(contracts.SearchUnicodeTables)
@@ -91,12 +92,14 @@ func loadUnicodeProfile(data string) (unicodeProfile, error) {
 		}
 		profile.composition[[2]rune{pair[0], pair[1]}] = output[0]
 	}
+	profile.fold = make(map[rune]string, len(profile.RawFold))
 	for key, value := range profile.RawFold {
 		character, size := utf8.DecodeRuneInString(key)
 		if !utf8.ValidString(key) || size == 0 || size != len(key) || character == 0 || !utf8.ValidString(value) ||
 			value == "" || strings.ContainsRune(value, 0) || len(value) > 3*len(key) {
 			return unicodeProfile{}, errors.New("invalid Unicode fold table")
 		}
+		profile.fold[character] = value
 	}
 	profile.RawDecomposition, profile.RawCombining, profile.RawComposition, profile.RawFold = nil, nil, nil, nil
 	return profile, nil

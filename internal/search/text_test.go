@@ -6,15 +6,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 )
 
 func TestNormalizePinnedProfile(t *testing.T) {
-	if norm.Version != UnicodeVersion || cases.UnicodeVersion != UnicodeVersion {
-		t.Fatal("x/text does not match the pinned Unicode profile", norm.Version, cases.UnicodeVersion)
-	}
 	for _, test := range []struct{ input, want string }{
 		{" ＦＯＯ　Straße ", "foo strasse"},
 		{"Σς", "σσ"},
@@ -23,7 +17,8 @@ func TestNormalizePinnedProfile(t *testing.T) {
 		{"Å", "å"},
 		{"臺北 / 台北 #1", "臺北 / 台北 #1"},
 		{"Ᲊ", "Ᲊ"},
-		{"꟱", "꟱"}, // Unassigned in Unicode 15; newer native NFKC differs.
+		{"꟱", "꟱"},           // Unassigned in Unicode 15; newer native NFKC differs.
+		{"\u1c89", "\u1c89"}, // Unicode 16 introduced a case-fold mapping.
 		{"\u0085A\u0085", "a"},
 		{string([]rune{0xfeff, 'A', 0xfeff}), string([]rune{0xfeff, 'a', 0xfeff})},
 	} {

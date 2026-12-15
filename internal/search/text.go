@@ -7,9 +7,6 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
-
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -26,14 +23,13 @@ var (
 	ErrTextInvalid = errors.New("invalid Unicode search text")
 	ErrTextLimit   = errors.New("search text exceeds its normalization budget")
 	ErrTextVersion = errors.New("search Unicode tables do not match the pinned profile")
-	fold           = cases.Fold() // Fold is stateless and explicitly concurrent-safe.
 )
 
 // Normalize uses full default case folding, not locale-sensitive lowercasing.
 // The second NFKC composes expansions introduced by folding. Categories and
 // whitespace come from the pinned profile, independently of the Go runtime tables.
 func Normalize(text string) (string, error) {
-	if pinnedProfileErr != nil || norm.Version != UnicodeVersion || cases.UnicodeVersion != UnicodeVersion {
+	if pinnedProfileErr != nil {
 		return "", ErrTextVersion
 	}
 	if !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
@@ -46,13 +42,28 @@ func Normalize(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	result, err := normalizeStage(fold.String(first))
+	result, err := normalizeStage(foldText(first))
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimFunc(result, func(character rune) bool {
 		return inUnicodeRanges(pinnedProfile.Space, character)
 	}), nil
+}
+
+// foldText uses the checked-in Unicode 15 full-fold mappings, rather than the
+// version selected by the installed Go toolchain. Unmapped scalars are unchanged.
+func foldText(text string) string {
+	var result strings.Builder
+	result.Grow(len(text))
+	for _, character := range text {
+		if mapping, ok := pinnedProfile.fold[character]; ok {
+			result.WriteString(mapping)
+		} else {
+			result.WriteRune(character)
+		}
+	}
+	return result.String()
 }
 
 func normalizeStage(text string) (string, error) {

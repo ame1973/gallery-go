@@ -15,7 +15,7 @@ import (
 // invariants extends the per-scalar expansion bound across scalar boundaries.
 // The bound is specific to the checked Unicode15 tables, not arbitrary versions.
 func TestSourceTitleNormalizationExpansionBound(t *testing.T) {
-	if pinnedProfileErr != nil || norm.Version != UnicodeVersion {
+	if pinnedProfileErr != nil {
 		t.Fatal("the pinned Unicode profile is unavailable")
 	}
 	var raw struct {
@@ -40,7 +40,7 @@ func TestSourceTitleNormalizationExpansionBound(t *testing.T) {
 		interesting[character] = struct{}{}
 	}
 	weight := func(character rune) int {
-		return len(norm.NFKD.String(fold.String(string(character))))
+		return len(norm.NFKD.String(foldText(string(character))))
 	}
 	stable := func(character rune) bool {
 		text := string(character)
@@ -48,13 +48,26 @@ func TestSourceTitleNormalizationExpansionBound(t *testing.T) {
 	}
 	checkStable := func(character rune) {
 		t.Helper()
-		if !stable(character) || len(fold.String(string(character))) > weight(character) {
+		if !stable(character) || len(foldText(string(character))) > weight(character) {
 			t.Fatalf("unstable scalar or growing fold weight: %U", character)
 		}
 	}
 	for character := range interesting {
 		text := string(character)
 		decomposed := norm.NFKD.String(text)
+		pinned := text
+		if index := character - 0xac00; index >= 0 && index < 11172 {
+			lead, vowel, trailing := rune(0x1100)+index/588, rune(0x1161)+(index%588)/28, index%28
+			pinned = string([]rune{lead, vowel})
+			if trailing != 0 {
+				pinned += string(rune(0x11a7) + trailing)
+			}
+		} else if mapping, ok := pinnedProfile.decomposition[character]; ok {
+			pinned = mapping
+		}
+		if decomposed != pinned {
+			t.Fatalf("runtime decomposition differs from Unicode 15 for %U", character)
+		}
 		total := 0
 		for _, component := range decomposed {
 			checkStable(component)

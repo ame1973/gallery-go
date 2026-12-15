@@ -6,6 +6,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Keep search case folding pinned to the shared Unicode 15 tables when a newer Go
+  runtime selects newer `x/text` data. Check every Unicode scalar against the existing
+  digest and refuse table regeneration with a different Unicode version.
+
 - Hide directly indexed source-root `.gallerygo/` albums and media from normal
   album/media visibility, content requests, and static-image input preparation.
   The database rows remain intact; old symlink and hard-link aliases, retained

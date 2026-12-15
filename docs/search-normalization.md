@@ -14,13 +14,12 @@ folding, a second NFKC, and Unicode 15 whitespace trimming, in that order. It is
 not locale-specific lowercase. Unicode scalars unassigned in this profile remain
 unassigned for classification even if a newer runtime recognizes them.
 
-Both implementations use the pinned Unicode15 decomposition, combining and
-composition tables, including arithmetic Hangul and stable canonical ordering. Go
-uses the locked `golang.org/x/text` full-fold implementation and checks its
-Unicode version; the browser uses the corresponding shared fold table. Neither
-relies on native browser normalization or x/text's stream-safe CGJ insertion for
-long combining runs. Categories and whitespace also use the pinned profile. An
-incompatible Go profile fails closed.
+Both implementations use the pinned Unicode15 decomposition, combining,
+composition, and full-fold tables, including arithmetic Hangul and stable canonical
+ordering. Go and the browser use the same checked-in data even when their runtime
+Unicode versions differ. Neither relies on native browser normalization or x/text's
+stream-safe CGJ insertion for long combining runs. Categories and whitespace also
+use the pinned profile. An incompatible or malformed profile fails closed.
 
 Inputs must be valid UTF-8, contain no NUL, and be at most 16 KiB. Browser strings
 with unpaired UTF-16 surrogates are rejected. Intermediate and normalized text is
@@ -199,11 +198,14 @@ devices or every possible multi-scalar sequence.
 The category ranges were generated against Go's Unicode 15 tables. When that exact
 runtime data is available, Go tests compare every valid scalar against those ranges;
 otherwise that particular comparison is skipped rather than substituting newer
-categories. The generator treats the checked-in category ranges as versioned input
-and regenerates the remaining tables and digest from the pinned `x/text` release.
-Updating Unicode or `x/text` requires a new profile and independently reviewed
-reference data, fresh cross-runtime conformance, and an explicit rebuild/version
-migration of all online and offline indexes before old and new data are mixed.
+categories. The generator treats the checked-in category ranges as versioned input.
+Its `-check` mode can compare newer `x/text` tables for Unicode15-assigned scalars
+against the pinned mappings and complete scalar digest; a mismatch fails the check.
+Writing regenerated profile tables still requires the exact Unicode15 `x/text` data,
+so a newer Go toolchain cannot silently republish different mappings under the old
+profile name. Altering the profile requires independently reviewed reference data,
+fresh cross-runtime conformance, and an explicit rebuild/version migration of all
+online and offline indexes before old and new data are mixed.
 
 The generated profile is derived from Unicode data and the Go and `x/text` tables.
 See the accompanying [Unicode license](licenses/UNICODE.txt) and

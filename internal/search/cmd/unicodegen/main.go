@@ -59,8 +59,10 @@ func ranges(predicate func(rune) bool) []span {
 	return result
 }
 
-func generate() ([]byte, error) {
-	if norm.Version != search.UnicodeVersion || cases.UnicodeVersion != search.UnicodeVersion {
+func generate(checkOnly bool) ([]byte, error) {
+	// Newer runtimes may verify the existing profile against the Unicode 15
+	// assigned set, but cannot publish regenerated tables under the old version.
+	if !checkOnly && (norm.Version != search.UnicodeVersion || cases.UnicodeVersion != search.UnicodeVersion) {
 		return nil, search.ErrTextVersion
 	}
 	// Categories are frozen inputs, not the current Go runtime's Unicode tables.
@@ -98,33 +100,37 @@ func generate() ([]byte, error) {
 			continue
 		}
 		text := string(character)
-		if folded := fold.String(text); folded != text {
-			data.Fold[text] = folded
-		}
-		if ccc := norm.NFKD.PropertiesString(text).CCC(); ccc != 0 {
-			data.Combining[text] = ccc
-		}
-		// Hangul syllables use the standard arithmetic decomposition/composition
-		// instead of storing more than eleven thousand mechanical entries.
-		if character < 0xac00 || character >= 0xac00+11172 {
-			if decomposed := norm.NFKD.String(text); decomposed != text {
-				data.Decomposition[text] = decomposed
+		// Scalars unassigned in Unicode 15 must stay unmapped even if the
+		// compiler's newer x/text tables now assign normalization or folding.
+		if known(character) {
+			if folded := fold.String(text); folded != text {
+				data.Fold[text] = folded
 			}
-			canonical := norm.NFD.String(text)
-			if canonical != text && norm.NFC.String(canonical) == text {
-				parts := []rune(canonical)
-				if len(parts) < 2 {
-					return nil, fmt.Errorf("invalid canonical decomposition for U+%04X", character)
+			if ccc := norm.NFKD.PropertiesString(text).CCC(); ccc != 0 {
+				data.Combining[text] = ccc
+			}
+			// Hangul syllables use the standard arithmetic decomposition/composition
+			// instead of storing more than eleven thousand mechanical entries.
+			if character < 0xac00 || character >= 0xac00+11172 {
+				if decomposed := norm.NFKD.String(text); decomposed != text {
+					data.Decomposition[text] = decomposed
 				}
-				prefix := []rune(norm.NFC.String(string(parts[:len(parts)-1])))
-				if len(prefix) != 1 {
-					return nil, fmt.Errorf("canonical prefix does not compose for U+%04X", character)
+				canonical := norm.NFD.String(text)
+				if canonical != text && norm.NFC.String(canonical) == text {
+					parts := []rune(canonical)
+					if len(parts) < 2 {
+						return nil, fmt.Errorf("invalid canonical decomposition for U+%04X", character)
+					}
+					prefix := []rune(norm.NFC.String(string(parts[:len(parts)-1])))
+					if len(prefix) != 1 {
+						return nil, fmt.Errorf("canonical prefix does not compose for U+%04X", character)
+					}
+					key := string([]rune{prefix[0], parts[len(parts)-1]})
+					if previous, found := data.Composition[key]; found && previous != text {
+						return nil, fmt.Errorf("conflicting canonical composition for U+%04X", character)
+					}
+					data.Composition[key] = text
 				}
-				key := string([]rune{prefix[0], parts[len(parts)-1]})
-				if previous, found := data.Composition[key]; found && previous != text {
-					return nil, fmt.Errorf("conflicting canonical composition for U+%04X", character)
-				}
-				data.Composition[key] = text
 			}
 		}
 		normalized, err := search.Normalize(text)
@@ -163,7 +169,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "unexpected generator arguments")
 		os.Exit(1)
 	}
-	data, err := generate()
+	data, err := generate(*check)
 	if err == nil && *check {
 		var existing []byte
 		existing, err = os.ReadFile(*output)
