@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import {
+  link as hardlink,
+  mkdtemp,
+  readFile,
+  rename,
+  rmdir,
+  stat,
+  symlink,
+  unlink,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, signIn } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
@@ -170,6 +179,44 @@ isolatedTest(
     expect(saved).not.toBeNull();
     expect(await readFile(saved!)).toEqual(original);
     expect(originalRequests).toHaveLength(1);
+
+    // This fixture owns a fresh temporary source. Preserve the real file while
+    // simulating a post-index symlink redirect into the reserved artifact tree.
+    const head = await page.request.head(href!);
+    expect(head.status()).toBe(200);
+    const etag = head.headers().etag;
+    expect(etag).toBeTruthy();
+    const holding = await mkdtemp(join(dirname(sourcePath), '.redirect-test-'));
+    const parked = join(holding, 'original.png');
+    const reservedName = `redirect-${randomUUID()}.png`;
+    const reservedLink = join(dirname(artifactPath), reservedName);
+    try {
+      // Identical inode, size, mtime and bytes rule out a stale-stat/hash rejection.
+      await hardlink(sourcePath, reservedLink);
+      try {
+        await rename(sourcePath, parked);
+        let redirected = false;
+        try {
+          await symlink(`../.gallerygo/variants/${reservedName}`, sourcePath);
+          redirected = true;
+          const denied = await page.request.get(href!, {
+            headers: { Range: 'bytes=0-3', 'If-None-Match': etag! },
+          });
+          expect(denied.status()).toBe(503);
+          expect(await denied.json()).toMatchObject({ code: 'SOURCE_UNAVAILABLE' });
+          expect(denied.headers().etag).toBeUndefined();
+          expect(denied.headers()['content-range']).toBeUndefined();
+          expect((await page.request.head(href!)).status()).toBe(503);
+        } finally {
+          if (redirected) await unlink(sourcePath);
+          await rename(parked, sourcePath);
+        }
+      } finally {
+        await unlink(reservedLink);
+      }
+    } finally {
+      await rmdir(holding);
+    }
 
     const membership = await api.get(memberPath);
     expect(membership.status()).toBe(200);
