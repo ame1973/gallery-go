@@ -61,10 +61,19 @@ administrator account responses do not include a current session ID. Duplicate
 session cookies are rejected.
 
 These fields describe the same session snapshot as their accompanying response;
-`/auth/me` and `/auth/csrf` do not acquire an additional transaction. They enable
-clients to compare the originating context before a mutation, but the current UI
-does not yet enforce such a comparison. They do not themselves bind unsafe requests,
-prevent delayed cookie responses, or authenticate an account.
+`/auth/me` and `/auth/csrf` do not acquire an additional transaction. Before the
+security page signs out, changes a password, or revokes a session, it compares the
+CSRF response's user, scope, and session identifiers with the account displayed
+when the action began. Missing or changed identity stops the request and triggers
+session revalidation. If a different session cookie replaces the one that supplied
+the CSRF token after that comparison, normal server-side CSRF validation rejects
+the mismatched token.
+
+This is a client-side check, not a server-side scope precondition. A grant change
+can rotate a scope after the comparison while retaining the same session and token;
+such a request can still succeed under current authority. Other mutation screens
+and API clients do not use this security-page comparison. These identifiers do not
+prevent delayed cookie responses or authenticate an account.
 
 A successful login revokes the unrevoked session matching its supplied previous
 session cookie, even when it belongs to another account or has already expired.
@@ -174,8 +183,10 @@ The security page sends [read identity expectations](#optional-read-identity-exp
 for each session-list page and requires both matching response echoes. It hides
 previous rows and the confirmation dialog during a refresh or revocation, then
 re-reads the list after the result without automatically retrying the mutation.
-These read checks do not bind the revocation, logout or password-change request to
-the originating account or session, and do not fix delayed cookie responses. The
+Its cache and forms also reset when a known session ID changes. Reads remain bound
+only to account and scope, not to a server-validated expected session. The separate
+client-side CSRF identity comparison described above reduces stale-session actions,
+but is not an atomic write fence and cannot fix delayed cookie responses. The
 same-browser action-ordering limitations above still apply.
 
 All JSON request bodies are bounded to 16 KiB and reject unknown fields, duplicate

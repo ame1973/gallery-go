@@ -139,6 +139,7 @@ export function useRevalidateReadIdentity(error: unknown) {
         'FORBIDDEN',
         'VERSION_CONFLICT',
         'READ_CONTEXT_MISMATCH',
+        'WRITE_CONTEXT_MISMATCH',
       ].includes(error.code)
     ) {
       void client.invalidateQueries({ queryKey: ['auth', 'me'] });

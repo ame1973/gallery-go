@@ -11,12 +11,13 @@ import { LibraryNavigation, useRevalidateReadIdentity } from '../library/common'
 import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError, changePassword, errorMessage, revokeSession, signOut } from './api';
-import type { Session, User } from './api';
+import type { AuthenticatedUser, Session, SessionActor } from './api';
+import type { components } from '../../lib/api/schema';
 import { listSessions } from './session-read';
 import { passwordSchema } from './forms';
 
 export function SecurityPage() {
-  const user = useOutletContext<User>();
+  const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -29,6 +30,7 @@ export function SecurityPage() {
       await navigate('/login', { replace: true });
     },
   });
+  useRevalidateReadIdentity(logout.error);
   return (
     <main>
       <LibraryNavigation />
@@ -44,7 +46,7 @@ export function SecurityPage() {
         <button
           className="button button-secondary"
           disabled={logout.isPending}
-          onClick={() => logout.mutate()}
+          onClick={() => logout.mutate(user)}
         >
           <FormattedMessage id={logout.isPending ? 'auth.signingOut' : 'auth.signOut'} />
         </button>
@@ -58,19 +60,25 @@ export function SecurityPage() {
         <FormattedMessage id="auth.galleryPending" />
       </p>
       <div className="security-layout">
-        <PasswordForm />
-        <SessionList key={JSON.stringify([user.id, user.scope_id])} user={user} />
+        <PasswordForm key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
+        <SessionList key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
       </div>
     </main>
   );
 }
 
-function PasswordForm() {
+function PasswordForm({ user }: { user: AuthenticatedUser }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const form = useForm({ resolver: zodResolver(passwordSchema) });
   const mutation = useMutation({
-    mutationFn: changePassword,
+    mutationFn: ({
+      actor,
+      input,
+    }: {
+      actor: SessionActor;
+      input: components['schemas']['PasswordRequest'];
+    }) => changePassword(actor, input),
     onSuccess: async (user) => {
       form.reset();
       await queryClient.cancelQueries();
@@ -80,6 +88,7 @@ function PasswordForm() {
       queryClient.setQueryData(['auth', 'me'], user);
     },
   });
+  useRevalidateReadIdentity(mutation.error);
   const label = (id: string) => intl.formatMessage({ id });
   return (
     <section className="security-panel" aria-labelledby="password-heading">
@@ -89,7 +98,10 @@ function PasswordForm() {
       <p className="form-note">
         <FormattedMessage id="auth.passwordEffect" />
       </p>
-      <form noValidate onSubmit={form.handleSubmit((input) => mutation.mutate(input))}>
+      <form
+        noValidate
+        onSubmit={form.handleSubmit((input) => mutation.mutate({ actor: user, input }))}
+      >
         <Field
           id="current-password"
           label={label('auth.currentPassword')}
@@ -147,10 +159,10 @@ function PasswordForm() {
   );
 }
 
-function SessionList({ user }: { user: User }) {
+function SessionList({ user }: { user: AuthenticatedUser }) {
   const queryClient = useQueryClient();
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const queryKey = [user.id, user.scope_id, 'auth', 'sessions'];
+  const queryKey = [user.id, user.scope_id, user.session_id, 'auth', 'sessions'];
   const canRead = user.active && validReadActor(user);
   const sessions = useInfiniteQuery({
     queryKey,
@@ -166,7 +178,7 @@ function SessionList({ user }: { user: User }) {
   });
   useRevalidateReadIdentity(sessions.error);
   const revoke = useMutation({
-    mutationFn: revokeSession,
+    mutationFn: (id: string) => revokeSession(user, id),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey });
     },

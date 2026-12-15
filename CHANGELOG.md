@@ -6,6 +6,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Check the displayed account, scope and session against the CSRF response before
+  security-page logout, password changes and session revocation. Known session
+  changes also reset its forms and session-list cache. This is a client-side guard,
+  not an atomic scope precondition or a fix for delayed cookie responses.
+
 - Bind security-page session reads to the expected account and scope, and hide
   old rows and confirmation dialogs during refresh or revocation. This does not
   bind account mutations or resolve delayed authentication-cookie ordering.

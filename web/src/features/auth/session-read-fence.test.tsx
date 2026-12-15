@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-type User = components['schemas']['User'];
+type User = components['schemas']['AuthenticatedUser'];
 type Session = components['schemas']['Session'];
 type SessionPage = components['schemas']['SessionPage'];
 const admin: User = {
@@ -15,6 +15,7 @@ const admin: User = {
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -217,7 +218,13 @@ describe('session list read identity', () => {
     let reads = 0;
     const fetch = installHandler((url, request) => {
       if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
-      if (url.pathname.endsWith('/auth/csrf')) return Response.json({ token: 'fixture-csrf' });
+      if (url.pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: admin.session_id,
+        });
       if (request.method === 'DELETE')
         return new Promise<Response>((resolve) => {
           release = resolve;
@@ -237,6 +244,60 @@ describe('session list read identity', () => {
     await waitFor(() => expect(reads).toBeGreaterThan(1));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(fetch.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('does not revoke after the browser switches to another session of the same account', async () => {
+    let authReads = 0;
+    const fetch = installHandler((url) => {
+      if (url.pathname.endsWith('/auth/me')) {
+        authReads++;
+        return Response.json(admin);
+      }
+      if (url.pathname.endsWith('/auth/csrf')) {
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: 'new-session',
+        });
+      }
+      return response('valid');
+    });
+    renderPage();
+    expect(await screen.findByText('B private browser')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke session' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke session' }));
+    expect(
+      await screen.findByText('Your account changed during this request. Refresh and try again.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(authReads).toBeGreaterThan(1));
+    expect(fetch.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(0);
+  });
+
+  it('closes an old revocation dialog when the known session changes without an account or scope change', async () => {
+    const next = { ...admin, session_id: 'new-session' };
+    let reads = 0;
+    let release!: (value: Response) => void;
+    installHandler((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
+      reads++;
+      return reads === 1
+        ? response('valid')
+        : new Promise<Response>((resolve) => {
+            release = resolve;
+          });
+    });
+    const client = renderPage();
+    expect(await screen.findByText('B private browser')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke session' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    act(() => client.setQueryData(['auth', 'me'], next));
+    await waitFor(() => expect(release).toBeDefined());
+    expect(screen.queryByText('B private browser')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await act(async () => release(response('valid', next)));
+    expect(await screen.findByText('B private browser')).toBeInTheDocument();
   });
 
   it('allows an ordinary active account to read its own sessions', async () => {
@@ -279,7 +340,13 @@ describe('session list read identity', () => {
     const fetch = installHandler((url, request) => {
       if (url.pathname.endsWith('/auth/me'))
         return revoked ? new Response(null, { status: 401 }) : Response.json(admin);
-      if (url.pathname.endsWith('/auth/csrf')) return Response.json({ token: 'fixture-csrf' });
+      if (url.pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: admin.session_id,
+        });
       if (request.method === 'DELETE') {
         revoked = true;
         return new Response(null, { status: 401 });
@@ -300,7 +367,13 @@ describe('session list read identity', () => {
     let revoked = false;
     const fetch = installHandler((url, request) => {
       if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
-      if (url.pathname.endsWith('/auth/csrf')) return Response.json({ token: 'fixture-csrf' });
+      if (url.pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: admin.session_id,
+        });
       if (request.method === 'DELETE') {
         revoked = true;
         return new Response(null, { status: 204 });

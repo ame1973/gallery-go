@@ -107,3 +107,37 @@ test('a real HTTPS session cannot mutate without same-origin CSRF', async ({
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });
+
+test('a stale security page cannot sign out a newer session of the same account', async ({
+  page,
+  context,
+  account,
+}) => {
+  await login(page, account);
+  const previous = await context.request.get('/api/v2/auth/me');
+  expect(previous.status()).toBe(200);
+  const priorIdentity = (await previous.json()) as { id: string; session_id: string };
+  const newer = await context.request.post('/api/v2/auth/login', {
+    headers: { Origin: 'https://127.0.0.1:4318' },
+    data: { username: account.user.username, password: account.password },
+  });
+  expect(newer.status()).toBe(200);
+  const newerIdentity = (await newer.json()) as { id: string; session_id: string };
+  expect(newerIdentity.id).toBe(priorIdentity.id);
+  expect(newerIdentity.session_id).not.toBe(priorIdentity.session_id);
+
+  const logoutRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v2/auth/logout') {
+      logoutRequests.push(request.url());
+    }
+  });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(
+    page.getByText('Your account changed during this request. Refresh and try again.'),
+  ).toBeVisible();
+  expect(logoutRequests).toHaveLength(0);
+  const current = await context.request.get('/api/v2/auth/me');
+  expect(current.status()).toBe(200);
+  expect(await current.json()).toMatchObject(newerIdentity);
+});
