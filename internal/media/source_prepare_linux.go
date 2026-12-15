@@ -43,23 +43,7 @@ func stillRootCurrent(input *stillInputFile, root SourceRoot) error {
 }
 
 func readStillMarker(ctx context.Context, root *os.Root, name string) (fs.FileInfo, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	file, info, err := OpenReadOnlyFile(root, name)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	var one [1]byte
-	_, err = file.Read(one[:])
-	if err != nil && err != io.EOF {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return info, nil
+	return readSourceMarker(ctx, root, name)
 }
 
 func openStillInputFile(ctx context.Context, snapshot stillInputSnapshot, configured SourceRoot, maxBytes int64) (*stillInputFile, error) {
@@ -91,7 +75,7 @@ func openStillInputFile(ctx context.Context, snapshot stillInputSnapshot, config
 		return fail(err)
 	}
 	input.markerInfo = marker
-	file, info, err := OpenReadOnlyFile(root, snapshot.relative)
+	file, info, err := openSourceFile(ctx, root, snapshot.relative)
 	if err != nil {
 		return fail(err)
 	}
@@ -141,7 +125,7 @@ func verifyStillInputFile(ctx context.Context, input *stillInputFile, snapshot s
 	if err != nil || stillFileStamp(after) != input.stamp {
 		return errStillInput
 	}
-	current, currentInfo, err := OpenReadOnlyFile(input.root, snapshot.relative)
+	current, currentInfo, err := openSourceFile(ctx, input.root, snapshot.relative)
 	if err != nil {
 		return err
 	}

@@ -130,7 +130,7 @@ func (content *Content) Close() error { return content.file.Close() }
 func (content *Content) Err() error   { return content.err }
 
 // OpenReadOnlyFile confines a regular input to root and never opens for write.
-// Scanner and source-health adapters reuse the same FIFO/symlink boundary.
+// It does not enforce source-artifact exclusion; original reads use openSourceFile.
 func OpenReadOnlyFile(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
 	if !localPath(name) {
 		return nil, nil, errors.New("invalid root-relative media path")
@@ -273,8 +273,11 @@ func (s *Service) openOriginal(ctx context.Context, current auth.Session, mediaI
 		}
 		return nil, fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
-	file, info, err := OpenReadOnlyFile(root, state.relative)
+	file, info, err := openSourceFile(ctx, root, state.relative)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
 	if info.Size() != state.size || info.ModTime().UnixNano() != state.mtime {
@@ -289,7 +292,7 @@ func (s *Service) openOriginal(ctx context.Context, current auth.Session, mediaI
 		}
 		return nil, fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
-	if err := content.sameNamedFile(root, state.relative); err != nil {
+	if err := content.sameNamedSourceFile(root, state.relative); err != nil {
 		file.Close()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

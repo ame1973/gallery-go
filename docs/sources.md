@@ -15,21 +15,23 @@ exclude the source-root `.gallerygo/` tree and confined symlinks into it. A Linu
 `openat2` no-symlink, no-cross-mount open pins each resolved path before reading;
 unsupported platforms or kernels and nested source mounts fail the scan closed.
 Safe confined symlinks elsewhere remain supported. Direct reserved album targets
-and existing symlink targets into that tree are rejected. A scan marker must also
-be outside the reserved tree and must not resolve into it; the independent source
-reachability endpoint does not enforce that scanner-specific marker rule. This
-restriction means a source must be registered at each desired mount root rather than
-relying on nested mounts. Root and marker identities are rechecked before a walk
-succeeds. Temporary-directory tests do not establish behavior on a real NAS.
+and existing symlink targets into that tree are rejected. Source-byte readers also
+reject a file or marker resolving into `.gallerygo/`. The independent source
+reachability endpoint does not enforce that marker rule. These source reads require
+Linux `openat2`; unsupported hosts and nested mount crossings fail closed. Register
+each desired mount root separately rather than relying on nested mounts. Root and
+marker identities are rechecked before a walk succeeds. Temporary-directory tests do
+not establish behavior on a real NAS.
 
 Directly indexed source-root `.gallerygo/` album and media paths from an older
 build are hidden from normal album/media reads and content requests, and rejected
-as static-image worker inputs. Their database rows are not deleted. This lexical
-check cannot identify older symlink or hard-link aliases, and does not retract
-change records or data already retained by clients. Do not connect
-sensitive sources or rely on those prior entries as safe originals. Source-local
-publishing, complete protection for old indexes and NAS verification remain
-release blockers.
+as static-image worker inputs. Original downloads and still-image preparation also
+reject old symlink aliases into the reserved tree. Their database rows are not
+deleted, however; metadata or already-ready cached variants for such aliases can
+remain visible, and hard-linked aliases are not identified. Change records and
+data already retained by clients are not retracted. Do not connect sensitive sources
+or rely on those prior entries as safe originals. Source-local publishing, complete
+protection for old indexes and NAS verification remain release blockers.
 
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in

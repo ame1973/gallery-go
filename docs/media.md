@@ -25,8 +25,10 @@ separate cache and is not an enabled publisher. New scanner inventories exclude
 source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-cross-
 mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
 from normal album/media reads and rejected as static-image worker inputs, but their
-rows are not deleted. Prior symlink and hard-link aliases, change records,
-and previously retained client data are not addressed. Safe source-local storage,
+rows are not deleted. Original downloads and static-image worker inputs reject older
+symlink aliases into the reserved tree; metadata and already-ready cached variants
+for such aliases can remain visible. Hard-linked aliases, change records, and
+previously retained client data are not addressed. Safe source-local storage,
 complete protection for old indexes, and real filesystem verification remain release
 gates.
 
@@ -634,8 +636,12 @@ external image, player, container-packaging or source-processing phase gates.
 The server does not hold a SQLite writer transaction while opening or streaming a
 file. It opens only root-confined read-only regular-file descriptors; directories,
 FIFOs, escaping symlinks, traversal paths, mismatched roots, and stale source
-signatures are rejected. Confined relative symlinks may be followed. Cache keys
-are immutable revision/preset/version/SHA-256 keys; a DB row cannot redirect a
+signatures are rejected. Original reads and their mount markers reject source-root
+`.gallerygo/` and symlinks resolving into it. They require Linux `openat2`, deny
+nested mount crossings and fail closed on unsupported hosts or kernels; other
+confined relative symlinks may be followed. This source check does not identify
+hard-linked aliases or hide previously indexed metadata and cached variants. Cache
+keys are immutable revision/preset/version/SHA-256 keys; a DB row cannot redirect a
 variant to another revision's storage key.
 
 Originals always use `Content-Disposition: attachment`. Safe ready variants use

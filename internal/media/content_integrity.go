@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -28,22 +27,7 @@ func (content *Content) sameInfo(info fs.FileInfo) bool {
 }
 
 func readContentMarker(ctx context.Context, root *os.Root, name string) (fs.FileInfo, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	file, info, err := OpenReadOnlyFile(root, name)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	var one [1]byte
-	if _, err := file.Read(one[:]); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return info, nil
+	return readSourceMarker(ctx, root, name)
 }
 
 // sameNamedFile detects replacement or removal of the rooted name during the
@@ -53,6 +37,19 @@ func (content *Content) sameNamedFile(root *os.Root, name string) error {
 		return err
 	}
 	file, info, err := OpenReadOnlyFile(root, name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if !content.sameInfo(info) {
+		return ErrContentChanged
+	}
+	return content.check()
+}
+
+// sameNamedSourceFile also enforces the source's private artifact boundary.
+func (content *Content) sameNamedSourceFile(root *os.Root, name string) error {
+	file, info, err := openSourceFile(content.ctx, root, name)
 	if err != nil {
 		return err
 	}

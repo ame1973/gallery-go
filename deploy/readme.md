@@ -66,11 +66,12 @@ inside each source, but this build does not yet implement that storage layout.
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal
-reads, but their database rows remain; older symlink and hard-link aliases, change
-records, and data already retained by clients are not protected by this
-lexical guard. Keep current source mounts read-only and use only disposable
-development media until source-local storage, complete old-index protection and scan
-behavior are verified on the target NAS.
+reads. Original downloads and static-image inputs reject symlinks into that tree
+using the same Linux source-open restrictions. Old rows, metadata and ready cached
+variants for aliases can remain; hard-linked aliases, change records and data
+already retained by clients are not protected. Keep current source mounts read-only
+and use only disposable development media until source-local storage, complete
+old-index protection and scan behavior are verified on the target NAS.
 
 ## Custom configuration
 

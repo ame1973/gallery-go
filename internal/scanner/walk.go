@@ -12,17 +12,17 @@ import (
 	"os"
 	"path"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"gallerygo/internal/media"
+	"gallerygo/internal/sourcefs"
 )
 
-const maxRelativePath = 4096
+const maxRelativePath = sourcefs.MaxRelativePath
 const hashChunk = 64 << 10
 
 func validRelative(name string) bool {
-	return name != "." && len(name) <= maxRelativePath && fs.ValidPath(name) && !strings.ContainsAny(name, "\\\x00")
+	return sourcefs.ValidRelative(name)
 }
 
 func fileIdentity(info fs.FileInfo) string {

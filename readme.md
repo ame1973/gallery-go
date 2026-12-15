@@ -37,10 +37,12 @@ variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
 source. The scanner now excludes that source-root tree and confined symlinks into
 it, but private artifact staging and ready-variant serving still use `cache_root`.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
-reads, but their database rows remain and older symlink or hard-link aliases are not
-identified. Change records and previously retained client data are not retracted.
-Source-local publishing, complete protection of old indexes, and verification on the
-target NAS remain release blockers. See [source scanning](docs/sources.md).
+reads; original downloads and static-image input preparation also reject symlinks
+into that tree. Old rows, metadata and cached variants for aliases can remain, and
+hard-linked aliases are not identified. Change records and previously retained
+client data are not retracted. Source-local publishing, complete protection of old
+indexes, and verification on the target NAS remain release blockers. See
+[source scanning](docs/sources.md).
 
 **Known authentication issues:** Delayed authentication responses can replace or
 clear a newer session, including when both sessions belong to the same account.

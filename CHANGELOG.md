@@ -10,14 +10,19 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Reject original downloads, source mount markers, and still-image worker inputs
+  that resolve through a symlink into source-root `.gallerygo/`. The shared source
+  reader requires no-follow/no-cross-mount Linux `openat2`; cached variants and
+  metadata for old aliases, hard links, and past client data remain separate risks.
+
 - Keep search case folding pinned to the shared Unicode 15 tables when a newer Go
   runtime selects newer `x/text` data. Check every Unicode scalar against the existing
   digest and refuse table regeneration with a different Unicode version.
 
 - Hide directly indexed source-root `.gallerygo/` albums and media from normal
   album/media visibility, content requests, and static-image input preparation.
-  The database rows remain intact; old symlink and hard-link aliases, retained
-  change records, and existing client data still require separate protection.
+  The database rows remain intact; old alias metadata and cached variants, hard-link
+  aliases, retained change records, and existing client data need separate protection.
 
 - Exclude each source-root `.gallerygo/` directory and confined symlinks into it
   from new inventories. Linux scanner opens refuse symlinks and nested mount
