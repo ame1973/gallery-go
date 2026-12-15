@@ -6,12 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-const user: components['schemas']['User'] = {
+const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
   username: 'reader',
   role: 'user',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -80,7 +81,13 @@ function installFetch(target: string, mode: Mode | (() => Mode)) {
   const fetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith('/auth/me')) return Response.json(user);
-    if (path.endsWith('/auth/csrf')) return Response.json({ token: 'test-csrf' });
+    if (path.endsWith('/auth/csrf'))
+      return Response.json({
+        token: 'a'.repeat(43),
+        user_id: user.id,
+        scope_id: user.scope_id,
+        session_id: user.session_id,
+      });
     const selected = path === target ? (typeof mode === 'function' ? mode() : mode) : 'valid';
     if (path === '/api/v2/albums') return response({ ...emptyPage, items: [album] }, selected);
     if (path === '/api/v2/albums/album-b') return response(album, selected);

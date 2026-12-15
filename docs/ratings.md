@@ -21,6 +21,14 @@ current rating instead. A successful request, including a historical receipt rep
 is followed by fresh personal and shared reads; the historical response itself is
 not presented as current. This is an online flow, not an offline queue.
 
+Before each rating write or retry, the browser compares the CSRF response's account,
+scope, and session to the page's originating context. A mismatch or rejected CSRF
+stops further retries and refreshes the account; reload the rating before deciding
+what to do. A previous uncertain attempt may already have committed. Changing the
+known session also discards the pending in-memory command. This is a client-side
+check, not an atomic server-side scope fence: a same-session grant change can occur
+after the comparison. Delayed authentication responses remain a separate risk.
+
 ## Read your vote
 
 `GET /albums/{album_id}/rating` returns only the calling account's state and an

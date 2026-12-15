@@ -6,6 +6,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Compare the active account, scope and session before album rating writes and
+  retries, and discard pending UI state when the known session changes. A rejected
+  CSRF token now requires revalidation rather than an automatic retry. This remains
+  a client-side guard, not an atomic scope precondition.
+
 - Check the displayed account, scope and session against the CSRF response before
   security-page logout, password changes and session revocation. Known session
   changes also reset its forms and session-list cache. This is a client-side guard,

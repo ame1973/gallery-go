@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { APIError } from '../auth/api';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser } from '../auth/api';
 import { saveRating } from './api';
 import type { Album, RatingCommand, RatingSnapshot } from './api';
 
@@ -37,7 +37,7 @@ export function RatingEditor({
   onAccessLost,
 }: {
   album: Album;
-  user: User;
+  user: AuthenticatedUser;
   rating: UseQueryResult<RatingSnapshot, Error>;
   average: UseQueryResult<Album, Error>;
   onAccessLost: (error: APIError) => void;
@@ -58,8 +58,13 @@ export function RatingEditor({
   }, []);
 
   function currentAccount() {
-    const current = client.getQueryData<User | null>(['auth', 'me']);
-    return active.current && current?.id === user.id && current.scope_id === user.scope_id;
+    const current = client.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
+    return (
+      active.current &&
+      current?.id === user.id &&
+      current.scope_id === user.scope_id &&
+      current.session_id === user.session_id
+    );
   }
 
   async function refresh() {
@@ -104,12 +109,19 @@ export function RatingEditor({
     const timer = window.setTimeout(() => request.abort(), requestTimeout);
     try {
       try {
-        await saveRating(command, request.signal);
+        await saveRating(user, command, request.signal);
       } catch (error) {
         if (!currentAccount()) return;
-        if (error instanceof APIError && ['NOT_FOUND', 'UNAUTHENTICATED'].includes(error.code)) {
+        if (
+          error instanceof APIError &&
+          ['NOT_FOUND', 'UNAUTHENTICATED', 'WRITE_CONTEXT_MISMATCH', 'CSRF_REJECTED'].includes(
+            error.code,
+          )
+        ) {
           setPending(null);
-          onAccessLost(error);
+          onAccessLost(
+            error.code === 'CSRF_REJECTED' ? new APIError('WRITE_CONTEXT_MISMATCH') : error,
+          );
         } else if (error instanceof APIError && error.code === 'VERSION_CONFLICT') {
           setPending(null);
           setStatus('conflict');

@@ -363,6 +363,40 @@ describe('session list read identity', () => {
     expect(fetch.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(1);
   });
 
+  it('revalidates the displayed session when a later cookie switch causes CSRF rejection', async () => {
+    const next = { ...admin, session_id: 'new-session' };
+    let current = admin;
+    let authReads = 0;
+    const fetch = installHandler((url, request) => {
+      if (url.pathname.endsWith('/auth/me')) {
+        authReads++;
+        return Response.json(current);
+      }
+      if (url.pathname.endsWith('/auth/csrf')) {
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: admin.session_id,
+        });
+      }
+      if (request.method === 'DELETE') {
+        current = next;
+        return Response.json({ code: 'CSRF_REJECTED' }, { status: 403 });
+      }
+      return response('valid', current);
+    });
+    const client = renderPage();
+    expect(await screen.findByText('B private browser')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke session' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke session' }));
+    await waitFor(() => expect(client.getQueryData(['auth', 'me'])).toMatchObject(next));
+    expect(authReads).toBeGreaterThan(1);
+    expect(fetch.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(1);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   it('retains revocation success after refreshing the session list', async () => {
     let revoked = false;
     const fetch = installHandler((url, request) => {

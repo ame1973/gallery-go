@@ -34,9 +34,9 @@ to the Internet or connect sensitive media yet.
 **Known authentication issues:** Delayed authentication responses can replace or
 clear a newer session, including when both sessions belong to the same account.
 Stale pages can also act against a different current account in the same browser.
-Security-page actions compare their displayed account, scope, and session with the
-CSRF response, but this is not an atomic scope fence and other mutation screens
-remain affected. These ordering issues remain unresolved; do not use sensitive
+Security-page and rating actions compare their displayed account, scope, and session
+with the CSRF response, but this is not an atomic scope fence; other clients and
+future mutation screens can remain affected. These ordering issues remain unresolved; do not use sensitive
 accounts or media. Confirmed expiry now persists revocation, but deadlines still
 depend on the server clock and cannot cover unobserved rollback or failed persistence. See
 [authentication limitations](docs/authentication.md#known-limitations).

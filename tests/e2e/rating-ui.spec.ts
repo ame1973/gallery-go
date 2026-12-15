@@ -49,6 +49,34 @@ test('album rating UI keeps personal revisions, recovery and shared averages cur
     await expect(page.getByRole('heading', { name: 'Real PNG fixture' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'No rating' })).toBeChecked();
     await expect(page.getByText('No ratings yet.')).toBeVisible();
+    // Change only the browser cookie; the rendered album still has the old session.
+    const previous = (await (await context.request.get('/api/v2/auth/me')).json()) as {
+      session_id: string;
+    };
+    await page.getByRole('radio', { name: '5 stars' }).check();
+    const newer = await context.request.post('/api/v2/auth/login', {
+      headers: { Origin: headers.Origin },
+      data: { username: account.user.username, password: account.password },
+    });
+    expect(newer.status()).toBe(200);
+    expect((await newer.json()).session_id).not.toBe(previous.session_id);
+    const staleWrites: string[] = [];
+    page.on('request', (entry) => {
+      if (
+        ['PUT', 'DELETE'].includes(entry.method()) &&
+        new URL(entry.url()).pathname === ratingPath
+      ) {
+        staleWrites.push(entry.url());
+      }
+    });
+    const identityRefresh = page.waitForResponse(
+      (entry) => new URL(entry.url()).pathname === '/api/v2/auth/me' && entry.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Save rating' }).click();
+    await identityRefresh;
+    await expect(page.getByRole('radio', { name: 'No rating' })).toBeChecked();
+    expect(staleWrites).toHaveLength(0);
+    expect(await (await context.request.get(ratingPath)).json()).toMatchObject({ rating: null });
     await page.getByRole('radio', { name: 'No rating' }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('radio', { name: '1 star', exact: true })).toBeChecked();

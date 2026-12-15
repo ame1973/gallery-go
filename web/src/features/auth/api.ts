@@ -36,11 +36,6 @@ async function csrfIdentity(signal?: AbortSignal) {
   return data;
 }
 
-export async function securityHeaders(signal?: AbortSignal) {
-  const data = await csrfIdentity(signal);
-  return { Origin: window.location.origin, 'X-CSRF-Token': data.token };
-}
-
 function identityValue(value: unknown): value is string {
   return typeof value === 'string' && /^[\x21-\x7e]{1,128}$/.test(value);
 }
@@ -56,9 +51,9 @@ export function validSessionActor(actor: SessionActor) {
 
 // CSRF is bound to the cookie session. Compare the token's accompanying
 // identity to the page that initiated the action before sending any mutation.
-async function sessionSecurityHeaders(actor: SessionActor) {
+export async function sessionSecurityHeaders(actor: SessionActor, signal?: AbortSignal) {
   if (!validSessionActor(actor)) throw new APIError('WRITE_CONTEXT_MISMATCH');
-  const data = await csrfIdentity();
+  const data = await csrfIdentity(signal);
   if (
     data.user_id !== actor.id ||
     data.scope_id !== actor.scope_id ||

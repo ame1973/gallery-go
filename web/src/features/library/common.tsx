@@ -119,15 +119,6 @@ export function usePageFocus(cursor: string | null, resource = '') {
   return main;
 }
 
-export function useRevalidateSession(error: unknown) {
-  const client = useQueryClient();
-  useEffect(() => {
-    if (error instanceof APIError && error.code === 'UNAUTHENTICATED') {
-      void client.invalidateQueries({ queryKey: ['auth', 'me'] });
-    }
-  }, [client, error]);
-}
-
 export function useRevalidateReadIdentity(error: unknown) {
   const client = useQueryClient();
   useEffect(() => {
@@ -140,6 +131,7 @@ export function useRevalidateReadIdentity(error: unknown) {
         'VERSION_CONFLICT',
         'READ_CONTEXT_MISMATCH',
         'WRITE_CONTEXT_MISMATCH',
+        'CSRF_REJECTED',
       ].includes(error.code)
     ) {
       void client.invalidateQueries({ queryKey: ['auth', 'me'] });
@@ -179,7 +171,9 @@ export function PageError({
 }) {
   const code = error instanceof APIError ? error.code : '';
   const invalid = code === 'INVALID_CURSOR' || code === 'INVALID_FILTER';
-  const context = code === 'VERSION_CONFLICT' || code === 'READ_CONTEXT_MISMATCH';
+  const context = ['VERSION_CONFLICT', 'READ_CONTEXT_MISMATCH', 'WRITE_CONTEXT_MISMATCH'].includes(
+    code,
+  );
   return (
     <div className="gallery-message" role="alert">
       <p>

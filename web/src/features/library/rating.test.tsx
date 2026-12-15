@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-type User = components['schemas']['User'];
+type User = components['schemas']['AuthenticatedUser'];
 type Vote = { rating: number | null; version: number };
 type Command = { method: string; etag: string | null; key: string | null; body: string };
 
@@ -16,10 +16,17 @@ const user: User = {
   role: 'user',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
-const otherUser: User = { ...user, id: 'account-b', scope_id: 'scope-b', username: 'other' };
+const otherUser: User = {
+  ...user,
+  id: 'account-b',
+  scope_id: 'scope-b',
+  session_id: 'session-b',
+  username: 'other',
+};
 const album: components['schemas']['Album'] = {
   id: 'album-one',
   title: 'A family trip',
@@ -43,7 +50,7 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
   let activeUser: User | null = user;
   let sharedVersion = 1;
   let lostReply = false;
-  let nextReply: 'none' | 'unavailable' | 'idempotency-conflict' = 'none';
+  let nextReply: 'none' | 'unavailable' | 'idempotency-conflict' | 'csrf-rejected' = 'none';
   let hangingReply: 'none' | 'abort' | 'ignore' = 'none';
   let releaseReply: (() => void) | undefined;
   let holdAlbum = false;
@@ -79,7 +86,12 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
         activeUser = null;
         return problem(401, 'UNAUTHENTICATED');
       }
-      return Response.json({ token: 'csrf-token' });
+      return Response.json({
+        token: 'a'.repeat(43),
+        user_id: activeUser.id,
+        scope_id: activeUser.scope_id,
+        session_id: activeUser.session_id,
+      });
     }
     if (path.endsWith('/albums/album-one/media')) {
       return Response.json({ items: [], next_cursor: null, has_more: false });
@@ -120,6 +132,10 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
         body: await request.clone().text(),
       };
       commands.push(command);
+      if (nextReply === 'csrf-rejected') {
+        nextReply = 'none';
+        return problem(403, 'CSRF_REJECTED');
+      }
       if (denied === 'write') return problem(404, 'NOT_FOUND');
       if (nextReply === 'idempotency-conflict') {
         nextReply = 'none';
@@ -204,6 +220,9 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
       activeUser = next;
       act(() => client.setQueryData(['auth', 'me'], next));
     },
+    setBrowserActor(next: User | null) {
+      activeUser = next;
+    },
     setVote(id: string, rating: number | null) {
       const prior = current(id);
       votes.set(id, { rating, version: prior.version + 1 });
@@ -269,7 +288,7 @@ describe('personal album rating', () => {
     });
     expect(server.commands[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     const write = server.requests.find((request) => request.method === 'PUT')!;
-    expect(write.headers.get('X-CSRF-Token')).toBe('csrf-token');
+    expect(write.headers.get('X-CSRF-Token')).toBe('a'.repeat(43));
     expect(server.requests.some((request) => request.url.endsWith('/original'))).toBe(false);
     await userEvent.click(screen.getByRole('radio', { name: '4 stars' }));
     expect(
@@ -454,6 +473,61 @@ describe('personal album rating', () => {
     server.setActive(otherUser);
     await waitFor(() => expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked());
     expect(screen.getByRole('radio', { name: '5 stars' })).not.toBeChecked();
+    expect(server.commands).toHaveLength(0);
+  });
+
+  it.each([
+    { label: 'another account', next: otherUser },
+    { label: 'a new scope', next: { ...user, scope_id: 'scope-next' } },
+    { label: 'a new session of the same account', next: { ...user, session_id: 'session-next' } },
+  ])('refuses a rating write when the browser silently switches to $label', async ({ next }) => {
+    const server = setup({ rating: 2, version: 2 });
+    expect(await screen.findByRole('radio', { name: '2 stars' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: '5 stars' }));
+    server.setBrowserActor(next);
+    await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await waitFor(() => expect(server.client.getQueryData(['auth', 'me'])).toMatchObject(next));
+    expect(server.commands).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Retry request' })).not.toBeInTheDocument();
+  });
+
+  it('requires a session refresh rather than retrying a server-rejected CSRF token', async () => {
+    const server = setup();
+    server.replyNext('csrf-rejected');
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    expect(
+      await screen.findByText(
+        'The current account changed or could not be verified. Refresh the session and try again.',
+      ),
+    ).toBeInTheDocument();
+    expect(server.commands).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Retry request' })).not.toBeInTheDocument();
+  });
+
+  it('does not retry an uncertain command after switching sessions of the same account', async () => {
+    const server = setup();
+    server.loseNextReply();
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await screen.findByText(/Could not confirm whether your rating was saved/);
+    expect(server.commands).toHaveLength(1);
+    const next = { ...user, session_id: 'session-next' };
+    server.setBrowserActor(next);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry request' }));
+    await waitFor(() => expect(server.client.getQueryData(['auth', 'me'])).toMatchObject(next));
+    expect(server.commands).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Retry request' })).not.toBeInTheDocument();
+  });
+
+  it('discards an unsaved rating when a known same-account session changes', async () => {
+    const server = setup({ rating: 2, version: 2 });
+    expect(await screen.findByRole('radio', { name: '2 stars' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: '5 stars' }));
+    expect(screen.getByRole('button', { name: 'Save rating' })).toBeEnabled();
+    server.setActive({ ...user, session_id: 'session-next' });
+    await waitFor(() => expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked());
+    expect(screen.getByRole('button', { name: 'Save rating' })).toBeDisabled();
     expect(server.commands).toHaveLength(0);
   });
 

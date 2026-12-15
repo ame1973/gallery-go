@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser } from '../auth/api';
 import { getAlbum, getRating, listMedia } from './api';
 import {
   GalleryLoading,
@@ -15,13 +15,12 @@ import {
   personDetailBack,
   usePageFocus,
   useRevalidateReadIdentity,
-  useRevalidateSession,
 } from './common';
 import { Preview } from './Preview';
 import { RatingEditor } from './RatingEditor';
 
 export function AlbumPage() {
-  const user = useOutletContext<User>();
+  const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const { albumId = '' } = useParams();
   const [search] = useSearchParams();
@@ -35,7 +34,7 @@ export function AlbumPage() {
   const parentState = personBack ? { from: peopleBack } : undefined;
   const albumState = { from: back, ...(personBack && { peopleFrom: peopleBack }) };
   const cursor = search.get('cursor');
-  const identity = JSON.stringify([user.id, user.scope_id, albumId]);
+  const identity = JSON.stringify([user.id, user.scope_id, user.session_id, albumId]);
   const [denial, setDenial] = useState<{ identity: string; error: APIError } | null>(null);
   const mutationDenial = denial?.identity === identity ? denial.error : null;
   const main = usePageFocus(cursor, albumId);
@@ -86,7 +85,7 @@ export function AlbumPage() {
   useRevalidateReadIdentity(media.error);
   useRevalidateReadIdentity(rating.error);
   useRevalidateReadIdentity(average.error);
-  useRevalidateSession(mutationDenial);
+  useRevalidateReadIdentity(mutationDenial);
   const accessLost = [album.error, media.error, rating.error, average.error, mutationDenial].find(
     (error): error is APIError =>
       error instanceof APIError &&
@@ -96,6 +95,7 @@ export function AlbumPage() {
         'UNAUTHENTICATED',
         'VERSION_CONFLICT',
         'READ_CONTEXT_MISMATCH',
+        'WRITE_CONTEXT_MISMATCH',
       ].includes(error.code),
   );
   const showContent = album.isSuccess && !album.isFetching && !accessLost;

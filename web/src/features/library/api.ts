@@ -2,7 +2,8 @@ import { api } from '../../lib/api/client';
 import { checkReadEcho, identityHeaders } from '../../lib/api/read-identity';
 import type { ReadActor } from '../../lib/api/read-identity';
 import type { components, operations } from '../../lib/api/schema';
-import { APIError, securityHeaders } from '../auth/api';
+import { APIError, sessionSecurityHeaders } from '../auth/api';
+import type { SessionActor } from '../auth/api';
 
 type AlbumQuery = NonNullable<operations['listAlbums']['parameters']['query']>;
 export type AlbumSort = NonNullable<AlbumQuery['sort']>;
@@ -125,9 +126,9 @@ export async function getRating(
   return { value: result.data, etag };
 }
 
-export async function saveRating(command: RatingCommand, signal: AbortSignal) {
+export async function saveRating(actor: SessionActor, command: RatingCommand, signal: AbortSignal) {
   const header = {
-    ...(await securityHeaders(signal)),
+    ...(await sessionSecurityHeaders(actor, signal)),
     'If-Match': command.etag,
     'Idempotency-Key': command.key,
   };

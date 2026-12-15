@@ -69,10 +69,15 @@ session revalidation. If a different session cookie replaces the one that suppli
 the CSRF token after that comparison, normal server-side CSRF validation rejects
 the mismatched token.
 
+The album rating control applies the same comparison before each initial write or
+retry, and discards its pending command when a known session changes. A mismatch
+requires a fresh session and rating read; an earlier uncertain write may already
+have succeeded. See [ratings](ratings.md#in-the-album-browser).
+
 This is a client-side check, not a server-side scope precondition. A grant change
 can rotate a scope after the comparison while retaining the same session and token;
-such a request can still succeed under current authority. Other mutation screens
-and API clients do not use this security-page comparison. These identifiers do not
+such a request can still succeed under current authority. Other API clients and
+future mutation screens may not use this comparison. These identifiers do not
 prevent delayed cookie responses or authenticate an account.
 
 A successful login revokes the unrevoked session matching its supplied previous
