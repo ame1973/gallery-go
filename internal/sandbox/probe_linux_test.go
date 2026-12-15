@@ -151,29 +151,34 @@ func TestSandboxInputLimitsAndCancellationFailClosed(t *testing.T) {
 }
 
 func TestLandlockAndSeccompActuallyDenySiblingReadWritesNetworkAndProcesses(t *testing.T) {
-	input := probeInput(t)
-	outside := filepath.Join(t.TempDir(), "outside-canary")
-	if err := os.WriteFile(outside, []byte("private sibling canary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(input.Name(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, mode := range []string{"__sandbox-self-test", "__sandbox-image-self-test"} {
-		command := exec.CommandContext(t.Context(), binary, mode, outside, "assert")
-		command.ExtraFiles = []*os.File{input}
-		command.Env = childEnvironment
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("actual confinement assertions failed (%s): %v\n%s", mode, err, output)
-		}
-	}
-	data, err := os.ReadFile(outside)
-	if err != nil || string(data) != "private sibling canary" {
-		t.Fatal("sandbox changed sibling canary", err)
+	for _, profile := range []struct{ name, mode string }{
+		{"ffprobe", "__sandbox-self-test"},
+		{"image", "__sandbox-image-self-test"},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			input := probeInput(t)
+			outside := filepath.Join(t.TempDir(), "outside-canary")
+			if err := os.WriteFile(outside, []byte("private sibling canary"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(input.Name(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			command := exec.CommandContext(t.Context(), binary, profile.mode, outside, "assert")
+			command.ExtraFiles = []*os.File{input}
+			command.Env = childEnvironment
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("actual confinement assertions failed (%s): %v\n%s", profile.mode, err, output)
+			}
+			data, err := os.ReadFile(outside)
+			if err != nil || string(data) != "private sibling canary" {
+				t.Fatal("sandbox changed sibling canary", err)
+			}
+		})
 	}
 }
 
