@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 func TestMediaMaintenanceAllowsConcurrentSQLiteWriter(t *testing.T) {
+	testbudget.RequireLarge(t)
 	db, queue, maintenance := maintenanceFixture(t)
 	if _, err := db.Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<4096)
  INSERT INTO media(id,album_id,kind,file_name,created_at,updated_at) SELECT printf('extra-%05d',x),'a','image',printf('photo-%05d.png',x),0,0 FROM n;

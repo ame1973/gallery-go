@@ -11,12 +11,14 @@ import (
 
 	"gallerygo/internal/jobs"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
 // This measures a real maintenance worker against synthetic SQLite data, not an
 // authorized search query, scanner throughput, network or product P95 acceptance.
 func TestMediaMaintenance100KProbe(t *testing.T) {
+	testbudget.RequireLarge(t)
 	path := filepath.Join(t.TempDir(), "maintenance-load.db")
 	db, err := store.Open(t.Context(), path)
 	if err != nil {

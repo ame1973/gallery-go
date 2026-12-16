@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gallerygo/internal/auth"
+	"gallerygo/internal/testbudget"
 )
 
 func mediaPositionForTest(item Metadata, filter AlbumMediaFilter) AlbumMediaPosition {
@@ -199,6 +200,7 @@ func TestAlbumMediaSelectionUsesFreshVisibilityBeforeReturningAnEmptyFilter(t *t
 }
 
 func TestAlbumMediaSelection100KUsesOrderedIndexesAndBoundedResults(t *testing.T) {
+	testbudget.RequireLarge(t)
 	f := fixture(t)
 	if _, err := f.db.Exec(`UPDATE media SET availability='archived'`); err != nil {
 		t.Fatal(err)

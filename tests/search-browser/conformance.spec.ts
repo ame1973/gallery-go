@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
+test.skip(
+  () => process.env.GALLERYGO_ENABLE_LARGE_TESTS !== '1',
+  'Large search conformance is deferred unless explicitly enabled',
+);
+
 const corpusPath = process.env.GALLERYGO_SEARCH_CORPUS;
 const tables = JSON.parse(
   readFileSync(

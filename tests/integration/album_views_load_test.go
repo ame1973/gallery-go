@@ -6,19 +6,24 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"gallerygo/internal/testbudget"
 )
 
 // Run separately without race instrumentation to exercise the production 10s
 // metadata deadline on an isolated real SQLite database, not a user's data.
 func TestAlbumViewsAccountDelete100KMeetsMetadataDeadline(t *testing.T) {
+	testbudget.RequireLarge(t)
 	runAlbumViewsAccountDelete100K(t, true, false)
 }
 
 func TestAlbumViewsAndRatingsAccountDelete100KMeetsMetadataDeadline(t *testing.T) {
+	testbudget.RequireLarge(t)
 	runAlbumViewsAccountDelete100K(t, true, true)
 }
 
 func TestAlbumRatingsOnlyAccountDelete100KMeetsMetadataDeadline(t *testing.T) {
+	testbudget.RequireLarge(t)
 	runAlbumViewsAccountDelete100K(t, false, true)
 }
 

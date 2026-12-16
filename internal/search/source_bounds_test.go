@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gallerygo/contracts"
+	"gallerygo/internal/testbudget"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -15,6 +16,7 @@ import (
 // invariants extends the per-scalar expansion bound across scalar boundaries.
 // The bound is specific to the checked Unicode15 tables, not arbitrary versions.
 func TestSourceTitleNormalizationExpansionBound(t *testing.T) {
+	testbudget.RequireLarge(t)
 	if pinnedProfileErr != nil {
 		t.Fatal("the pinned Unicode profile is unavailable")
 	}

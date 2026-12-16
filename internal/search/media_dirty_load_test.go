@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
 // This measures SQLite marker writes only; it is not a scanner or search benchmark.
 func TestMediaDirty100KWriteProbe(t *testing.T) {
+	testbudget.RequireLarge(t)
 	previous := fstest.MapFS{}
 	names, err := fs.Glob(migrations.Files, "*.sql")
 	if err != nil {

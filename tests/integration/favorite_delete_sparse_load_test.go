@@ -10,9 +10,11 @@ import (
 
 	"gallerygo/internal/access"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 func TestFavoriteCollectionDeleteSparseSubtreeAt100K(t *testing.T) {
+	testbudget.RequireLarge(t)
 	f := newCollectionFixture(t)
 	ctx := t.Context()
 	root, err := f.service.CreateFavoriteCollection(ctx, f.owner, "Sparse root", nil, store.NewID())

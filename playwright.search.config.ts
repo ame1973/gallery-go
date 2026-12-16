@@ -5,7 +5,7 @@ export default defineConfig({
   testDir: './tests/search-browser',
   timeout: 120_000,
   fullyParallel: true,
-  workers: 2,
+  workers: 1,
   retries: 0,
   reporter: [['list']],
   use: { baseURL: 'http://127.0.0.1:4327', trace: 'retain-on-failure' },

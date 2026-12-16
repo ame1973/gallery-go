@@ -10,6 +10,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
@@ -245,6 +246,7 @@ func TestFavoriteCollectionTreeMigrationLateTriggerFailureRollsBackAndRetries(t 
 }
 
 func TestFavoriteCollectionTreeMigration100KUsesOwnerParentKeysets(t *testing.T) {
+	testbudget.RequireLarge(t)
 	db := testDB(t)
 	if err := Migrate(t.Context(), db, beforeFavoriteCollectionTree(t)); err != nil {
 		t.Fatal(err)

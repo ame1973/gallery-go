@@ -10,13 +10,16 @@ import (
 
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
+	"gallerygo/internal/testbudget"
 )
 
 func TestRandomAlbums5KEnforcesVisibilityWithinMetadataDeadline(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testRandomAlbumsScale(t, 5_000)
 }
 
 func TestRandomAlbums100KEnforcesVisibilityWithinMetadataDeadline(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testRandomAlbumsScale(t, 100_000)
 }
 

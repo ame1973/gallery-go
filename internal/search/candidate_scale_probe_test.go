@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gallerygo/internal/testbudget"
 )
 
 func repeatedFalseDocument() string { return strings.Repeat("台", 1363) + "叝叙" }
@@ -14,6 +16,7 @@ func repeatedFalseQuery() string    { return strings.Repeat("台", 677) + "参�
 
 // This is a synthetic lower-bound probe, not an authenticated search endpoint.
 func TestLiteralCandidates100KAdversarialProbe(t *testing.T) {
+	testbudget.RequireLarge(t)
 	db := candidateDB(t)
 	if _, err := db.ExecContext(t.Context(), `CREATE TABLE candidate_docs(id INTEGER PRIMARY KEY,normalized TEXT NOT NULL)`); err != nil {
 		t.Fatal(err)

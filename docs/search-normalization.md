@@ -168,14 +168,16 @@ Resume starts a new job without erasing the old history; it is not a full index 
 A successful maintenance job is only an observed empty queue after enumeration, not
 proof of FTS integrity, visible-scope completeness, authorization, search API support
 or offline readiness. Search, ranking and profile-rebuild support remain unfinished.
-`make search-maintenance-load` exercises a synthetic 100,000-media maintenance run
-and a competing SQLite writer three times under the race detector. Setup is outside
+`make search-maintenance-load` requires the explicit `GALLERYGO_ENABLE_LARGE_TESTS=1`
+opt-in and exercises a synthetic 100,000-media maintenance run and a competing
+SQLite writer three times under the race detector. Setup is outside
 the timing; it does not measure an authorized search API, network/NAS, device or
 product P95 acceptance.
 
 ## Conformance and changes
 
-`make search-conformance` checks table regeneration, Go fixtures, every valid
+`make search-conformance` requires the explicit `GALLERYGO_ENABLE_LARGE_TESTS=1`
+opt-in because it checks large fixtures and every valid
 Unicode scalar, all five columns from the 19,074 rows of Unicode 15's official
 normalization test, additional deterministic Go-generated multi-scalar cases, and
 Chromium on desktop and mobile-sized projects. The compressed reference fixture is

@@ -7,14 +7,17 @@ import (
 	"testing"
 
 	"gallerygo/internal/access"
+	"gallerygo/internal/testbudget"
 )
 
 // Query plans and bounded cards share the exact production SQL builder.
 func TestAlbumSelection5KUsesExistingSelectiveIndexesBeforeBoundedCards(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testAlbumSelectionScale(t, 5_000, 17, 50)
 }
 
 func TestAlbumSelection100KUsesExistingSelectiveIndexesBeforeBoundedCards(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testAlbumSelectionScale(t, 100_000, 997, 100)
 }
 

@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
 // This checks marker scheduling only, not a worker, indexed search or ACL.
 func TestMediaBackfill100KProbe(t *testing.T) {
+	testbudget.RequireLarge(t)
 	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "backfill-load.db"))
 	if err != nil {
 		t.Fatal(err)

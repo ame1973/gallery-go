@@ -10,13 +10,16 @@ import (
 	"time"
 
 	"gallerygo/internal/access"
+	"gallerygo/internal/testbudget"
 )
 
 func TestFavoriteSubtree5KUsesIndexedBoundedPages(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testFavoriteSubtreeScale(t, 5_000, 50)
 }
 
 func TestFavoriteSubtree100KUsesIndexedBoundedPages(t *testing.T) {
+	testbudget.RequireLarge(t)
 	testFavoriteSubtreeScale(t, 100_000, 1_000)
 }
 

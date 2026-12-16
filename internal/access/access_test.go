@@ -14,6 +14,7 @@ import (
 
 	"gallerygo/internal/auth"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 	"gallerygo/tests/testutil"
 )
@@ -368,11 +369,21 @@ func TestPolicyNoOpsValidationAndScopeEvents(t *testing.T) {
 }
 
 func TestBulkScopeRevocationIsAtomicAndPublishesEveryOutboxRow(t *testing.T) {
+	testBulkScopeRevocation(t, 40)
+}
+
+func TestBulkScopeRevocationLarge(t *testing.T) {
+	testbudget.RequireLarge(t)
+	testBulkScopeRevocation(t, 2000)
+}
+
+func testBulkScopeRevocation(t *testing.T, total int) {
+	t.Helper()
 	s, owner := fixture(t)
 	g, lib := group(t, s, owner, "Bulk members"), library(t, s, owner, "Bulk library")
-	if _, err := s.db.Exec(`WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM n WHERE value<2000)
+	if _, err := s.db.Exec(`WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM n WHERE value<?)
 	 INSERT INTO users(id,username,password_hash,role,created_at,updated_at,scope_id)
-	 SELECT 'member-'||value,'member-'||value,u.password_hash,'user',0,0,'old-scope-'||value FROM n CROSS JOIN users u WHERE u.username='owner'`); err != nil {
+	 SELECT 'member-'||value,'member-'||value,u.password_hash,'user',0,0,'old-scope-'||value FROM n CROSS JOIN users u WHERE u.username='owner'`, total); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`INSERT INTO user_groups(user_id,group_id) SELECT id,? FROM users WHERE role='user'; CREATE TRIGGER fail_bulk_outbox BEFORE INSERT ON outbox_events WHEN NEW.id LIKE 'scope:%' BEGIN SELECT RAISE(ABORT,'injected scope outbox failure'); END`, g.ID); err != nil {
@@ -382,7 +393,7 @@ func TestBulkScopeRevocationIsAtomicAndPublishesEveryOutboxRow(t *testing.T) {
 		t.Fatal("bulk grant committed without revoke outbox")
 	}
 	var old, version, orphans int
-	if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE scope_id LIKE 'old-scope-%'),(SELECT version FROM libraries WHERE id=?),(SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE o.id IS NULL)`, lib.ID).Scan(&old, &version, &orphans); err != nil || old != 2000 || version != 1 || orphans != 0 {
+	if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE scope_id LIKE 'old-scope-%'),(SELECT version FROM libraries WHERE id=?),(SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE o.id IS NULL)`, lib.ID).Scan(&old, &version, &orphans); err != nil || old != total || version != 1 || orphans != 0 {
 		t.Fatalf("partial bulk mutation: old=%d version=%d orphans=%d %v", old, version, orphans, err)
 	}
 	if _, err := s.db.Exec(`DROP TRIGGER fail_bulk_outbox`); err != nil {
@@ -391,7 +402,7 @@ func TestBulkScopeRevocationIsAtomicAndPublishesEveryOutboxRow(t *testing.T) {
 	if _, err := s.SetLibraryPolicy(t.Context(), owner, lib.ID, 1, []string{g.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE role='user' AND version=2 AND length(scope_id)=64),(SELECT COUNT(*) FROM change_log WHERE kind='scope'),(SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE o.id IS NULL)`).Scan(&old, &version, &orphans); err != nil || old != 2000 || version != 2000 || orphans != 0 {
+	if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE role='user' AND version=2 AND length(scope_id)=64),(SELECT COUNT(*) FROM change_log WHERE kind='scope'),(SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE o.id IS NULL)`).Scan(&old, &version, &orphans); err != nil || old != total || version != total || orphans != 0 {
 		t.Fatalf("missing bulk effects: users=%d revokes=%d orphans=%d %v", old, version, orphans, err)
 	}
 }

@@ -6,6 +6,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Changed
 
+- Defer resource-intensive fixtures and exhaustive conformance checks by default;
+  use smaller focused tests and one frontend/browser worker during development.
+  Large-scale release evidence remains outstanding.
+
 - Bind CSRF tokens to both session and authorization scope. Existing login sessions
   remain valid, but clients must fetch a new token after a scope change or upgrade.
 - Serialize shared browser-test administrator requests and refresh their CSRF tokens

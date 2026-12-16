@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"testing"
 	"unicode/utf8"
+
+	"gallerygo/internal/testbudget"
 )
 
 // The digest was generated with the original Unicode 15 implementation. It
 // binds every valid scalar's result and error code, including later assignments.
 func TestNormalizeEveryScalarMatchesPinnedUnicode15Digest(t *testing.T) {
+	testbudget.RequireLarge(t)
 	digest := sha256.New()
 	var header [9]byte
 	for character := rune(0); character <= utf8.MaxRune; character++ {

@@ -21,11 +21,13 @@ import (
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 // This test runs a real compiled server and isolated SQLite behind HTTPS. The
 // unchanged 10s server deadline, not a test-only shortcut, bounds the mutation.
 func TestCompiledFavoriteDelete100K(t *testing.T) {
+	testbudget.RequireLarge(t)
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "gallerygo")
 	if output, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {

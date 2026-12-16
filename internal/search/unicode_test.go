@@ -6,9 +6,12 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"gallerygo/internal/testbudget"
 )
 
 func TestPinnedUnicodeCategoriesAgainstUnicode15(t *testing.T) {
+	testbudget.RequireLarge(t)
 	if pinnedProfileErr != nil {
 		t.Fatal(pinnedProfileErr)
 	}

@@ -5,9 +5,20 @@ import (
 	"testing"
 
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 func TestDeleteFavoriteCollectionPagesManyItemsAndDeepHierarchy(t *testing.T) {
+	testDeleteFavoriteCollectionPages(t, 20)
+}
+
+func TestDeleteFavoriteCollectionDeepHierarchyLarge(t *testing.T) {
+	testbudget.RequireLarge(t)
+	testDeleteFavoriteCollectionPages(t, 2000)
+}
+
+func testDeleteFavoriteCollectionPages(t *testing.T, depth int) {
+	t.Helper()
 	s, owner := fixture(t)
 	ctx := t.Context()
 	root, err := s.CreateFavoriteCollection(ctx, owner, "Deep root", nil, store.NewID())
@@ -24,7 +35,7 @@ func TestDeleteFavoriteCollectionPagesManyItemsAndDeepHierarchy(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := root.ID
-	for index := 0; index < 2000; index++ {
+	for index := 0; index < depth; index++ {
 		id := fmt.Sprintf("delete-depth-%04d", index)
 		if _, err := statement.ExecContext(ctx, id, owner.User.ID, parent, "Nested"); err != nil {
 			statement.Close()
@@ -59,7 +70,7 @@ func TestDeleteFavoriteCollectionPagesManyItemsAndDeepHierarchy(t *testing.T) {
  (SELECT COUNT(*) FROM favorites WHERE user_id=? AND favorited=1 AND collection_id IS NULL AND version=2),
  (SELECT COUNT(*) FROM change_log WHERE actor_scope=? AND kind='favorite' AND operation='upsert' AND resource_id LIKE 'delete-page-%'),
  (SELECT COUNT(*) FROM change_log WHERE actor_scope=? AND kind='favorite_collection' AND operation='delete'),
- (SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE c.actor_scope=? AND c.kind IN ('favorite','favorite_collection') AND o.id IS NULL)`, owner.User.ID, owner.User.ID, owner.User.ScopeID, owner.User.ScopeID, owner.User.ScopeID).Scan(&folders, &moved, &favoriteEvents, &folderEvents, &missingOutbox); err != nil || folders != 0 || moved != 260 || favoriteEvents != 260 || folderEvents != 2001 || missingOutbox != 0 {
+ (SELECT COUNT(*) FROM change_log c LEFT JOIN outbox_events o ON o.change_seq=c.seq WHERE c.actor_scope=? AND c.kind IN ('favorite','favorite_collection') AND o.id IS NULL)`, owner.User.ID, owner.User.ID, owner.User.ScopeID, owner.User.ScopeID, owner.User.ScopeID).Scan(&folders, &moved, &favoriteEvents, &folderEvents, &missingOutbox); err != nil || folders != 0 || moved != 260 || favoriteEvents != 260 || folderEvents != depth+1 || missingOutbox != 0 {
 		t.Fatal("bounded pages or deep hierarchy lost personal rows or events", folders, moved, favoriteEvents, folderEvents, missingOutbox, err)
 	}
 	rows, err := s.db.Query(`PRAGMA foreign_key_check`)

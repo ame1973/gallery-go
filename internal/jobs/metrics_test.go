@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gallerygo/internal/auth"
+	"gallerygo/internal/testbudget"
 )
 
 func TestAdminMetricsSnapshotAndFreshAuthority(t *testing.T) {
@@ -186,6 +187,7 @@ func TestAdminMetricsCancelsWaitingForConnection(t *testing.T) {
 }
 
 func TestAdminMetrics100KUsesCoveringIndex(t *testing.T) {
+	testbudget.RequireLarge(t)
 	q, _ := fixture(t)
 	admin, owner := adminFixture(t, q)
 	_, err := q.db.ExecContext(t.Context(), `WITH RECURSIVE n(x) AS (

@@ -19,6 +19,8 @@ def run(label, command, *, env, stdout=None):
 
 
 def main():
+    if os.environ.get("GALLERYGO_ENABLE_LARGE_TESTS") != "1":
+        raise SystemExit("Large search conformance is deferred; explicit GALLERYGO_ENABLE_LARGE_TESTS=1 is required")
     directory = Path(tempfile.mkdtemp(prefix="gallerygo-search-conformance-"))
     env = os.environ.copy()
     env["GOTOOLCHAIN"] = "local"

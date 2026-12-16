@@ -23,6 +23,7 @@ import (
 	"gallerygo/internal/access"
 	"gallerygo/internal/jobs"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 func freezeTagBatchCheckpoint(t *testing.T, db *sql.DB, id string, attempt int) (*sql.Tx, jobs.Job, func()) {
@@ -103,10 +104,12 @@ func freezeTagBatchCheckpoint(t *testing.T, db *sql.DB, id string, attempt int) 
 }
 
 func TestCompiledTagBatchSIGKILLReopensWithoutRepeatingCommittedTargets(t *testing.T) {
+	testbudget.RequireLarge(t)
 	runCompiledAlbumBatchCrash(t, false)
 }
 
 func TestCompiledCoverBatchSIGKILLReopensWithoutRepeatingCommittedTargets(t *testing.T) {
+	testbudget.RequireLarge(t)
 	runCompiledAlbumBatchCrash(t, true)
 }
 

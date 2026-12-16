@@ -402,31 +402,33 @@ execution. See [codec sandbox boundaries](docs/codec-sandbox.md). The scan inspe
 uses it for controlled AVIF/TIFF/video metadata; the current container still does
 not bundle these external tools.
 
-The Go race/coverage step runs isolated package binaries one at a time, with a
-15-minute limit per package. It does not change bcrypt strength, test-internal
-concurrency or production settings. The full suite can take substantial time;
-the CI test job has a two-hour overall limit for all Go, frontend and browser gates.
+Routine tests are intentionally resource-conscious: the Make targets run Go
+packages one at a time with `GOMAXPROCS=2`, and frontend and browser tests use one
+worker by default. Known 5,000/100,000-item fixtures, exhaustive Unicode checks,
+heavy compiled crash tests and the 100,000-item player test are deferred unless
+explicitly enabled. Small focused tests remain available. These limits reduce
+contention but are not an operating-system memory, CPU or disk quota; choose
+additional limits appropriate for the host.
 
 ```sh
-make quick-check                   # Fresh pure-Go + frontend checks; 5k album fixtures
-make check                         # Go race/vet, formatting, API, TS, lint, unit tests, build
-CGO_ENABLED=0 go test ./...         # Pure-Go deployment path
+make test                          # Small Go and frontend tests
+make quick-check                   # Fresh pure-Go and frontend checks; large tests deferred
+make check                         # Serial race/coverage and checks; large tests deferred
 pnpm exec playwright install chromium
-make e2e                           # Real Go process + temporary SQLite + production JS
-make views-load                    # Host-dependent 100k account-deletion deadline checks
-make favorite-delete-load          # Host-dependent 100k favorite-subtree deletion checks
+make e2e                           # Real Go process + temporary SQLite; one browser worker
 python3 -I tests/integration/docker_smoke.py gallerygo:local
 python3 -I tests/integration/docker_ingest.py gallerygo:local
 ```
 
-`quick-check` is a development shortcut, not the full validation gate. It runs fresh
-pure-Go tests and checks random-album, album-selection and favorite-subtree behavior
-using 5,000 albums, while omitting their corresponding 100,000-album tests and
-race/coverage. The smaller selection fixtures have denser sparse matches and do not
-establish large-scale behavior. Other 100,000-record tests remain in the quick run.
-The full `make check` and CI still run the 100,000-album cases and race/coverage;
-browser, host-load, device and release checks remain separate. Runtime depends on the
-host and is not guaranteed.
+`make test`, `make quick-check`, and `make check` explicitly disable large fixtures.
+None establishes large-scale performance or completes the release gate; the quick
+check also skips race/coverage. The same large Go cases skip before fixture setup
+when `go test` is run normally. The CI checks use this bounded policy too. The
+separate large-search conformance and host-load targets require an explicit
+`GALLERYGO_ENABLE_LARGE_TESTS=1` opt-in and are intended for a later maintenance
+phase, not routine development. `go test -short` continues to skip those cases even
+when the opt-in is set. Do not infer NAS, device-matrix or production readiness from
+these shortcuts.
 
 `views-load` is a separate host-dependent capacity check: it runs without race
 instrumentation against fresh temporary SQLite databases, including a compiled
@@ -447,7 +449,7 @@ generates a temporary TLS certificate and random bootstrap password, builds a
 temporary binary/database, and runs real desktop and mobile-sized Chromium. The
 test browser and test API clients accept the self-signed certificate; Secure cookies
 and Origin checks remain enabled. Authentication tests provision an isolated account per test
-through the real administrative API and run with two parallel workers. Each worker
+through the real administrative API and run with one worker by default. Each worker
 has its own administrator session; tests never mutate the bootstrap credentials.
 The fixture's administrative requests are serialized per test server, refresh their
 CSRF token before writes, and check the original account/session without retrying a

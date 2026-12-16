@@ -18,6 +18,7 @@ import (
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
@@ -311,6 +312,7 @@ func TestFavoriteCollectionsServiceOwnershipReceiptsEventsAndRealFavorites(t *te
 }
 
 func TestFavoriteCollectionsService100KUsesScopedSparseParentKeysets(t *testing.T) {
+	testbudget.RequireLarge(t)
 	f := newCollectionFixture(t)
 	ctx := t.Context()
 	sparse, err := f.service.CreateFavoriteCollection(ctx, f.owner, "Sparse", nil, store.NewID())

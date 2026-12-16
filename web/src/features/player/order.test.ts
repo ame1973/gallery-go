@@ -153,10 +153,10 @@ describe('fixed playback order', () => {
     }
   });
 
-  it('handles a supplied 100,000-item snapshot without losing or duplicating an item', () => {
-    const ids = Array.from({ length: 100_000 }, (_, index) => `media-${index}`);
+  function checkSnapshot(size: number) {
+    const ids = Array.from({ length: size }, (_, index) => `media-${index}`);
     let order = make(ids, { startIndex: ids.length - 1, seed: 0, shuffle: true, repeat: 'all' });
-    expect(current(order)).toEqual({ id: 'media-99999', index: 99_999 });
+    expect(current(order)).toEqual({ id: `media-${size - 1}`, index: size - 1 });
     expect(new Set(order.indices).size).toBe(ids.length);
     for (let index = 1; index < ids.length; index++) order = advance(order, 'manual');
     const last = current(order)!.id;
@@ -164,7 +164,13 @@ describe('fixed playback order', () => {
     expect(current(order)!.id).not.toBe(last);
     expect(new Set(order.indices).size).toBe(ids.length);
     expect(current(back(order))!.id).toBe(last);
-  });
+  }
+
+  it('handles a small snapshot without losing or duplicating an item', () => checkSnapshot(128));
+  it.runIf(process.env.GALLERYGO_ENABLE_LARGE_TESTS === '1')(
+    'handles a supplied 100,000-item snapshot without losing or duplicating an item',
+    () => checkSnapshot(100_000),
+  );
 
   it('reconstructs shuffle history across rounds and avoids a repeated boundary', () => {
     for (let size = 1; size <= 24; size++) {

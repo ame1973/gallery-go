@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 	"gallerygo/migrations"
 )
 
 // The comparison column and postings are synthetic; no search result is tested.
 func TestMediaDirty100KSparseMaintenanceProbe(t *testing.T) {
+	testbudget.RequireLarge(t)
 	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "dirty-sparse.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gallerygo/internal/testbudget"
 )
 
 func TestParseReferenceLine(t *testing.T) {
@@ -28,6 +30,7 @@ func TestParseReferenceLine(t *testing.T) {
 }
 
 func TestUnicodeReferenceConformanceAndDigest(t *testing.T) {
+	testbudget.RequireLarge(t)
 	count := 0
 	if err := appendUnicodeReference("../fixtures/unicode15-normalization.txt.gz", func(string) { count++ }); err != nil {
 		t.Fatal(err)

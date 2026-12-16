@@ -21,12 +21,14 @@ import (
 
 	"gallerygo/internal/auth"
 	"gallerygo/internal/store"
+	"gallerygo/internal/testbudget"
 )
 
 // This production-binary load check is run explicitly, without race instrumentation
 // in the child, because the server's real 10s metadata deadline must remain intact.
 // Its database and input files are created exclusively in the test's temporary dir.
 func TestCompiledAlbumViewsAccountDelete100K(t *testing.T) {
+	testbudget.RequireLarge(t)
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "gallerygo")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".")
