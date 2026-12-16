@@ -18,6 +18,10 @@ data. Video inspection requires a trusted system FFprobe and mandatory Linux
 isolation; the current container still does not bundle external codecs. Metadata
 and original downloads do not establish full image/video decoding or playback.
 
+The optional [image layout observation](sources.md#source-local-image-layout-checks)
+can report pre-existing private source directories without writing them; it does not
+establish readiness or generate previews.
+
 **Source-local image variants remain unimplemented.** The intended layout places
 image temporary files and verified variants in each source's `.gallerygo/tmp/` and
 `.gallerygo/variants/`; the private staging protocol described below instead uses the

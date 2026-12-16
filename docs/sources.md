@@ -137,6 +137,40 @@ with their CSRF responses and refuse known context changes. Server authorization
 source configuration fencing still apply. These checks do not resolve delayed browser
 cookie ordering or make the current development build safe for sensitive data.
 
+## Source-local image layout checks
+
+The optional `gallerygo doctor --image-storage --config config.yaml` observes each
+configured source label and its pre-existing image storage layout, in addition to the
+ordinary database and schema checks. On Linux amd64/arm64 it requires a readable
+confined source marker and existing `.gallerygo/`, `.gallerygo/tmp/`, and
+`.gallerygo/variants/` directories. These three directories must each be owned by
+the effective service user with mode `0700`. Symlinks and mount crossings on the
+inspected directory paths are rejected; the marker may use a confined symlink but
+cannot cross a mount or resolve into the reserved tree. Other nested source mounts
+are not surveyed. Linux `openat2` and accessible `/proc/self/fd` are required;
+unsupported hosts or kernels fail closed. An intentionally nested bind mount of
+`.gallerygo/` is **not supported by this diagnostic** and is reported `unavailable`,
+even if an administrator configured it correctly.
+
+On completion, the command returns JSON containing root labels with `observed` or
+`unavailable`, not physical paths or marker names. An unavailable entry includes a
+safe reason: `SOURCE_UNAVAILABLE` for an inaccessible or changed source/marker,
+`IMAGE_LAYOUT_UNAVAILABLE` for missing or rejected directories, or
+`IMAGE_LAYOUT_UNSUPPORTED` on unsupported platforms. An unavailable `openat2` can
+be reported as `SOURCE_UNAVAILABLE` because the marker check also needs it; an
+unavailable `/proc/self/fd` is reported as a layout failure. The report does not
+distinguish every filesystem cause. If any configured layout is unavailable, the command writes the
+report and exits nonzero. An empty list means no sources were configured. A
+cooperative 30-second budget covers the layout checks; cancellation or expiry returns
+an error instead of an incomplete report. The check never creates or repairs a source,
+marker or directory, and never writes an image or test artifact.
+
+**Observed is not ready:** this point-in-time read does not establish writability,
+atomic rename, mount provenance or protection from later changes. It does not run a
+decoder, publish a variant, or verify a real NAS. It cannot guarantee a deadline for
+a stalled kernel filesystem call. Operators still need a verified source-local
+producer and the target-filesystem acceptance checks before relying on image storage.
+
 ## Declare storage outside the API
 
 The operator declares an allowlist in the private YAML configuration:

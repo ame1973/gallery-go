@@ -193,10 +193,17 @@ that same origin; keep Vite's `/api` proxy pointed at Go.
 | `gallerygo serve --config config.yaml`                            | Serve HTTP/assets and consume scans unless `worker.embedded: false`.   |
 | `gallerygo worker --config config.yaml`                           | Consume scans without a listener or web asset dependency.              |
 | `gallerygo doctor --config config.yaml`                           | Validate the migration history and run SQLite `quick_check`.           |
+| `gallerygo doctor --image-storage --config config.yaml`           | Also observe pre-existing private source-local image directories.      |
 | `gallerygo healthcheck --config config.yaml`                      | Request HTTP database/worker/observed-source readiness.                |
 | `gallerygo healthcheck --worker --config config.yaml`             | Check shared worker/source readiness from local SQLite, without HTTP.  |
 | `gallerygo bootstrap-admin --config config.yaml --username owner` | Create the first administrator using hidden password input; runs once. |
 | `gallerygo version`                                               | Print the build version.                                               |
+
+`doctor --image-storage` is a read-only, point-in-time layout observation, not a
+preview, writability test, atomic-rename test, or NAS acceptance. It reports only
+root labels, `observed` or `unavailable`, and a safe reason for failures; it does
+not create or modify source files or directories. See [source-local image layout checks](docs/sources.md#source-local-image-layout-checks)
+for the strict current limitations.
 
 `serve` and `worker` never silently run migrations. A missing, altered, or future
 migration blocks startup. Stop with Ctrl+C or SIGTERM for coordinated graceful shutdown.

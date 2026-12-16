@@ -180,7 +180,10 @@ docker compose -f deploy/compose.yaml exec app healthcheck --config /app/config/
   recent source observations. Source warnings return 200/degraded without disabling
   metadata; missing required workers or failed checks return 503.
 - `healthcheck --worker` checks shared worker/source readiness without HTTP or assets.
-- `doctor` checks migration history and SQLite integrity.
+- `doctor` checks migration history and SQLite integrity. The optional
+  `doctor --image-storage` also observes pre-existing private source directories;
+  it does not test writing, atomic rename or NAS compatibility. See
+  [source-local image layout checks](../docs/sources.md#source-local-image-layout-checks).
 - Logs are structured JSON on stderr. API failures include a request ID.
 
 Source observations are bounded database reads, not live NAS I/O in HTTP or proof

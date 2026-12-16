@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Add an optional read-only `doctor --image-storage` observation for pre-existing
+  source-local image directories; it does not enable previews or prove writability.
+
 - Add a staged browser workflow for creating groups, adding accounts and granting
   library access, preserving existing groups and rejecting stale versions.
 
