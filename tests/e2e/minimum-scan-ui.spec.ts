@@ -67,12 +67,68 @@ isolatedTest(
     expect(sourceResponse.status()).toBe(201);
     const source = (await sourceResponse.json()) as components['schemas']['Source'];
     expect(source.scan_generation).toBe(0);
-    const accepted = await api.post('/api/v2/admin/scans', {
-      headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      data: { source_id: source.id, mode: 'full' },
+    await page.goto('/login');
+    await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
+    await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    await page.goto(`/admin/sources/${encodeURIComponent(source.id)}/details`);
+    await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
+    const scanRequests: string[] = [];
+    page.on('request', (entry) => {
+      if (entry.method() === 'POST' && new URL(entry.url()).pathname === '/api/v2/admin/scans') {
+        scanRequests.push(entry.url());
+      }
     });
+
+    // A source configuration change rotates the administrator scope. The old
+    // page must refresh its identity before it can request the updated source.
+    const currentSource = await api.get(`/api/v2/admin/sources/${source.id}`);
+    expect(currentSource.status()).toBe(200);
+    const changedSource = await api.patch(`/api/v2/admin/sources/${source.id}`, {
+      headers: { ...headers, 'If-Match': currentSource.headers().etag! },
+      data: { poll_interval_seconds: 70 },
+    });
+    expect(changedSource.status()).toBe(200);
+    const scopeRefresh = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Start full scan' }).click();
+    await scopeRefresh;
+    await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
+    expect(scanRequests).toHaveLength(0);
+
+    // A direct login changes the cookie without the built-in cross-tab hint.
+    // The stale page must still refuse a token from the replacement session.
+    const replacement = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(replacement.status()).toBe(200);
+    const sessionRefresh = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Start full scan' }).click();
+    await sessionRefresh;
+    await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
+    expect(scanRequests).toHaveLength(0);
+
+    const acceptedResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/scans',
+    );
+    await page.getByRole('button', { name: 'Start full scan' }).click();
+    const accepted = await acceptedResponse;
     expect(accepted.status()).toBe(202);
     const initial = (await accepted.json()) as components['schemas']['Job'];
+    expect(scanRequests).toHaveLength(1);
+    await expect(page.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      `/admin/jobs/${encodeURIComponent(initial.id)}/details`,
+    );
     let job = initial;
     await expect
       .poll(
@@ -99,6 +155,9 @@ isolatedTest(
       skipped: 0,
       cancelled: 0,
     });
+    await page.getByRole('link', { name: 'View scan job' }).click();
+    await expect(page.getByRole('heading', { name: 'Job details' })).toBeVisible();
+    await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible();
 
     const albumsResponse = await api.get('/api/v2/albums');
     expect(albumsResponse.status()).toBe(200);

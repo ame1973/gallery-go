@@ -1,11 +1,11 @@
-# Read-only source configuration
+# Source configuration and scanning
 
 Administrators can register declared source roots, configure folder mapping and
 safety policies, and inspect root reachability through the HTTPS API. They can
 also [enqueue durable scan intents](jobs.md), which the embedded or standalone
 [native worker](workers.md) can execute. Enabled consumers also schedule active
-registrations automatically. A read-only administrator browser shows the existing
-registrations; source changes and checks remain API-only.
+registrations automatically. The administrator browser can request a full scan
+for a registered source; registration, configuration and checks remain API-only.
 Registration and reachability endpoints do no synchronous scanning; background
 policy dispatch is separate. A fresh installation has no indexed media until
 healthy scan publication.
@@ -43,8 +43,8 @@ sessions receive `401 UNAUTHENTICATED`. Authorization is rechecked in transactio
 
 This development build has unresolved authentication limitations and does not yet
 produce normal previews. Use only a disposable local test image and account; do not
-expose the server to the Internet or connect sensitive media. The source-registration
-and scan controls are currently API-only.
+expose the server to the Internet or connect sensitive media. Source registration
+is currently API-only; an active registered source can then be scanned in the browser.
 
 1. Prepare a disposable source directory containing a readable regular marker and at
    least one supported test PNG in a subdirectory such as `Album/`. The application
@@ -69,12 +69,13 @@ and scan controls are currently API-only.
    JSON `{ "library_id": "<library-id>", "root_name": "demo", "minimum_files": 1 }`.
    Retain the returned source `id`. Omitting `mapping` uses album depth 1 and person
    depth 0; see [folder mapping](#folder-mapping). Registration alone does not scan.
-6. Send `POST /admin/scans` with a new `Idempotency-Key` and JSON
-   `{ "mode": "full", "source_id": "<source-id>" }`. The `202` response is a queued
-   acceptance, not a completed scan. Take the job ID from the response body or
-   `Location` header, then follow `GET /admin/jobs/{job_id}` until it reaches a
-   terminal state; check `status` and the individual work counts, not just `done`.
-   A failed or dead job needs inspection, not an assumed success. See [job controls](jobs.md).
+6. In the administrator browser, open the registered source, choose **Start full
+   scan**, then **View scan job**. Alternatively, send `POST /admin/scans` with a
+   new `Idempotency-Key` and JSON `{ "mode": "full", "source_id": "<source-id>" }`.
+   A `202` response is acceptance, not a completed scan. Follow the job until it
+   reaches a terminal state; check `status` and the individual work counts, not just
+   `done`. A failed or dead job needs inspection, not an assumed success. See
+   [job controls](jobs.md).
 7. Once the scan succeeds and publishes the sample, sign in as the administrator and
    open `/albums`, then the generated album and media detail. No group grant is needed
    for this administrator's active, consistent source. If its actual account has
@@ -97,18 +98,31 @@ or marker becomes unavailable; never use a failed check as permission to purge f
 Administrators can choose **Sources** or open `/admin/sources` to browse live,
 30-item source pages and inspect one source's recorded state, configuration match,
 mapping, schedule and inventory generation. **Refresh** reads current metadata;
-it does not run a reachability check or scan. List and detail reads are separate,
-not an atomic snapshot. Old details are hidden while a request is pending or has
-failed; revocation is not detected instantly without another request. An expired or
-scope-changed cursor requires returning to the first page. Physical root paths,
-marker names and private configuration pins are not shown. Source creation, editing,
-checking and deletion remain available through the API, not this interface.
+it does not run a reachability check or scan. On an active, configured source,
+**Start full scan** requests a scan for that source only; **View scan job** opens
+its current job details. The worker still has to execute the job, and the result may
+fail. A source's last healthy observation is not a completed inventory.
+
+The browser makes one request with a fresh idempotency key and does not automatically
+retry. It schedules a 15-second deadline, which browser throttling or page suspension
+can delay. If the result is uncertain or the page is left during submission, the
+server may already have accepted the request: inspect **Jobs** before deciding to
+start another scan. Aborting a browser request does not cancel a committed job.
+
+List and detail reads are separate, not an atomic snapshot. Old details are hidden
+while a request is pending or has failed; revocation is not detected instantly
+without another request. An expired or scope-changed cursor requires returning to
+the first page. Physical root paths, marker names and private configuration pins
+are not shown. Source creation, editing, checking and deletion remain available
+through the API, not this interface.
 
 Each source read sends [account and scope expectations](authentication.md#optional-read-identity-expectations)
 from the current session and verifies both response echoes before showing results.
-Missing or mismatched echoes cause the interface to reject the response and recheck
-the session. This is not a mutation fence, does not distinguish same-account sessions,
-and does not resolve delayed authentication-cookie ordering.
+Missing or mismatched echoes are rejected and trigger session revalidation.
+The scan action also compares the displayed account, session and scope with its
+CSRF response and refuses known context changes. Server authorization and source
+configuration fencing still apply. These checks do not resolve delayed browser
+cookie ordering or make the current development build safe for sensitive data.
 
 ## Declare storage outside the API
 

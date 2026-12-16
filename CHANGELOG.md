@@ -4,6 +4,11 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ## Unreleased
 
+### Added
+
+- Let administrators request a full scan for an active configured source from its
+  detail page and open the accepted job; acceptance is not scan completion.
+
 ### Changed
 
 - Defer resource-intensive fixtures and exhaustive conformance checks by default;

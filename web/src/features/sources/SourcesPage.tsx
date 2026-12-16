@@ -4,7 +4,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser, User } from '../auth/api';
 import { Diagnostic, JobTime } from '../jobs/common';
 import { safeID } from '../library/api';
 import {
@@ -16,6 +16,7 @@ import {
 } from '../library/common';
 import { getSource, listSources } from './api';
 import type { Source } from './api';
+import { ScanSource } from './ScanSource';
 
 const diagnostics = new Set([
   'SOURCE_UNAVAILABLE',
@@ -219,7 +220,7 @@ export function SourcesPage() {
 }
 
 export function SourcePage() {
-  const user = useOutletContext<User>();
+  const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const { sourceId = '' } = useParams();
   const location = useLocation();
@@ -342,6 +343,15 @@ export function SourcePage() {
           </p>
         </section>
       )}
+      <ScanSource
+        key={JSON.stringify([user.id, user.scope_id, user.session_id, sourceId])}
+        actor={user}
+        source={
+          canRead && validID && validSearch && query.isSuccess && !query.isFetching
+            ? query.data
+            : undefined
+        }
+      />
     </main>
   );
 }

@@ -5,7 +5,8 @@ Source files stay on your storage. The current development build keeps metadata
 and private staged artifacts separately; its target image-variant layout is not
 yet implemented.
 
-**Development status:** this is not yet a production-ready private gallery.
+**Development status:** the 1.0 product milestone is incomplete; this is not yet
+a production-ready private gallery. The existing API remains at `/api/v2`.
 Database migrations, health checks, one-time administrator bootstrap, session-based login,
 password changes, session management, and three-language account pages work.
 Administrative account/session/audit, group grants, authorized metadata, source
@@ -157,9 +158,11 @@ library grants, and the last active administrator cannot be removed or disabled.
 [Job controls](docs/jobs.md) describe administrator-only source/all-source/album
 scan enqueue, durable history, truthful attempt counts, versioned cancellation, and
 safe retries. Administrators can choose **Jobs** or open `/admin/jobs` for a
-read-only, manually refreshed job/attempt/diagnostic browser; scan creation and
-job controls remain API-only. Choose **Sources** or open `/admin/sources` to inspect
-registered sources and their last recorded state; changes and checks remain API-only.
+read-only, manually refreshed job/attempt/diagnostic browser; job controls remain
+API-only. Choose **Sources** or open `/admin/sources` to inspect registered sources
+and request a full scan from an active, configured source's detail page. Follow
+**View scan job** for the actual result; registration, changes and reachability checks
+remain API-only. See [source setup](docs/sources.md#in-the-browser).
 Choose **Groups** or open `/admin/groups` to inspect permission-group metadata;
 changes to groups, memberships and access grants remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
