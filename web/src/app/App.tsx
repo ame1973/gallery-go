@@ -19,6 +19,9 @@ const JobsPage = lazy(() =>
 const JobPage = lazy(() =>
   import('../features/jobs/JobPage').then((module) => ({ default: module.JobPage })),
 );
+const LibrariesPage = lazy(() =>
+  import('../features/sources/LibrariesPage').then((module) => ({ default: module.LibrariesPage })),
+);
 const SourcesPage = lazy(() =>
   import('../features/sources/SourcesPage').then((module) => ({ default: module.SourcesPage })),
 );
@@ -92,6 +95,7 @@ export function App() {
               <Route path="/settings/security" element={<SecurityPage />} />
               <Route path="/admin/jobs" element={<JobsPage />} />
               <Route path="/admin/jobs/:jobId/details" element={<JobPage />} />
+              <Route path="/admin/libraries" element={<LibrariesPage />} />
               <Route path="/admin/sources" element={<SourcesPage />} />
               <Route path="/admin/sources/:sourceId/details" element={<SourcePage />} />
               <Route path="/admin/users" element={<UsersPage />} />

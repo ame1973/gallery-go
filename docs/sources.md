@@ -61,10 +61,11 @@ is currently API-only; an active registered source can then be scanned in the br
    subsequent mutations. The API paths below are relative to `/api/v2`. Do not place
    passwords, cookies, or CSRF values in command arguments, URLs, or shell history.
    See [authentication](authentication.md).
-4. Create a library using `POST /admin/libraries`, JSON `{ "name": "Demo" }` and a
-   new `Idempotency-Key`; retain the response `id`. The active library starts with no
-   regular-user grants. `GET /admin/source-roots` should list the declared `demo`
-   label, never the private filesystem path.
+4. In the administrator browser, choose **Libraries** and create a library named
+   `Demo`; its ID appears in the list. Alternatively use `POST /admin/libraries`
+   with a new `Idempotency-Key`. The active library starts with no regular-user
+   grants. `GET /admin/source-roots` should list the declared `demo` label, never
+   the private filesystem path.
 5. Register the root using `POST /admin/sources`, another new `Idempotency-Key`, and
    JSON `{ "library_id": "<library-id>", "root_name": "demo", "minimum_files": 1 }`.
    Retain the returned source `id`. Omitting `mapping` uses album depth 1 and person

@@ -96,6 +96,9 @@ export function LibraryNavigation() {
           <NavLink to="/admin/jobs">
             <FormattedMessage id="jobs.navigation" />
           </NavLink>
+          <NavLink to="/admin/libraries">
+            <FormattedMessage id="source.libraryNavigation" />
+          </NavLink>
           <NavLink to="/admin/sources">
             <FormattedMessage id="source.navigation" />
           </NavLink>

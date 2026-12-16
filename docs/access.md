@@ -33,6 +33,24 @@ album detail, the online personal rating controls and shared average use the sep
 view. Full home recommendations, metadata filters, favorite controls, full-size
 media viewing and offline mode are separate unfinished features.
 
+## Library administration screen
+
+An active administrator can choose **Libraries** or open `/admin/libraries` to
+browse a bounded, live list of libraries and create an active library. New
+libraries have **no regular-user grants** and contain no files until a source is
+registered and scanned. Group membership and library grants still require the API;
+this screen does not create or change them. Pagination is account-and-scope bound;
+return to the first page after a scope change.
+
+The browser checks account and scope echoes for library reads and compares the
+current account, scope and session with the CSRF response before creating a
+library. It uses a new idempotency key for the request and does not automatically
+retry. If the response is uncertain or the page is left during submission, the
+library may already exist: check all library pages before starting another request.
+Its scheduled 15-second deadline can be delayed by browser throttling or page
+suspension, and aborting the request does not guarantee server cancellation. These
+checks do not fix delayed cookie ordering; do not use sensitive data in this build.
+
 ## Permission groups screen
 
 An active administrator can choose **Groups** or open `/admin/groups` to view a
@@ -79,9 +97,10 @@ send the exact configured `Origin` and session-bound `X-CSRF-Token` on mutations
 See [authentication.md](authentication.md) and [administration.md](administration.md).
 JSON is strict, UTF-8, and bounded to 16 KiB; null and unknown fields are rejected.
 
-1. Create a library using `POST /admin/libraries` with `{ "name": "..." }` and an
-   `Idempotency-Key`. It starts active unless `active:false` is supplied, but has
-   **no grants**. Creating a library does not import any files.
+1. Create a library in the **Libraries** screen, or use `POST /admin/libraries`
+   with `{ "name": "..." }` and an `Idempotency-Key`. It starts active unless
+   `active:false` is supplied through the API, but has **no grants**. Creating a
+   library does not import any files.
 2. Create groups using `POST /admin/groups` with `{ "name": "..." }` and a new
    idempotency key. Names are trimmed, 1..100 Unicode characters and at most 400
    UTF-8 bytes, without control characters. Group names are unique and case-sensitive.

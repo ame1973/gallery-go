@@ -54,12 +54,56 @@ isolatedTest(
     const roots = await api.get('/api/v2/admin/source-roots');
     expect(roots.status()).toBe(200);
     expect(await roots.json()).toMatchObject({ items: [{ root_name: 'minimum-flow' }] });
-    const libraryResponse = await api.post('/api/v2/admin/libraries', {
-      headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      data: { name: 'Isolated real scan' },
+    await page.goto('/login');
+    await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
+    await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    await page.getByRole('link', { name: 'Libraries', exact: true }).click();
+    await expect(page.getByText('No libraries are available on this page.')).toBeVisible();
+    const libraryWrites: string[] = [];
+    page.on('request', (entry) => {
+      if (
+        entry.method() === 'POST' &&
+        new URL(entry.url()).pathname === '/api/v2/admin/libraries'
+      ) {
+        libraryWrites.push(entry.url());
+      }
     });
-    expect(libraryResponse.status()).toBe(201);
-    const library = (await libraryResponse.json()) as components['schemas']['Library'];
+
+    // A cookie change without a cooperating-tab hint must not create a library
+    // using a different session than the one displayed by the form.
+    const replacementForLibrary = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(replacementForLibrary.status()).toBe(200);
+    const librarySessionRefresh = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await page.getByLabel('Library name').fill('Isolated real scan');
+    await page.getByRole('button', { name: 'Create library', exact: true }).click();
+    await librarySessionRefresh;
+    await expect(page.getByLabel('Library name')).toBeVisible();
+    expect(libraryWrites).toHaveLength(0);
+
+    await page.getByLabel('Library name').fill('Isolated real scan');
+    const libraryResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/libraries',
+    );
+    await page.getByRole('button', { name: 'Create library', exact: true }).click();
+    const createdLibrary = await libraryResponse;
+    expect(createdLibrary.status()).toBe(201);
+    const library = (await createdLibrary.json()) as components['schemas']['Library'];
+    expect(libraryWrites).toHaveLength(1);
+    await expect(page.getByText('Created library Isolated real scan.')).toBeVisible();
+    const policy = await api.get(`/api/v2/admin/libraries/${library.id}/access`);
+    expect(policy.status()).toBe(200);
+    expect(await policy.json()).toMatchObject({ group_ids: [] });
+
     const sourceResponse = await api.post('/api/v2/admin/sources', {
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
       data: { library_id: library.id, root_name: 'minimum-flow', minimum_files: 1 },
@@ -67,11 +111,6 @@ isolatedTest(
     expect(sourceResponse.status()).toBe(201);
     const source = (await sourceResponse.json()) as components['schemas']['Source'];
     expect(source.scan_generation).toBe(0);
-    await page.goto('/login');
-    await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
-    await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
     await page.goto(`/admin/sources/${encodeURIComponent(source.id)}/details`);
     await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
     const scanRequests: string[] = [];

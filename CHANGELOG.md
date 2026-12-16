@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators list and create active libraries in the browser; new
+  libraries remain ungranted to regular users.
+
 - Let administrators request a full scan for an active configured source from its
   detail page and open the accepted job; acceptance is not scan completion.
 
