@@ -134,9 +134,18 @@ export function SourcesPage() {
           </p>
         </div>
         {canRead && valid && (
-          <button className="button button-secondary" disabled={query.isFetching} onClick={reload}>
-            <FormattedMessage id="source.refresh" />
-          </button>
+          <div>
+            <Link className="button" to="/admin/sources/new">
+              <FormattedMessage id="source.registerTitle" />
+            </Link>{' '}
+            <button
+              className="button button-secondary"
+              disabled={query.isFetching}
+              onClick={reload}
+            >
+              <FormattedMessage id="source.refresh" />
+            </button>
+          </div>
         )}
       </div>
       {user.role !== 'admin' || !user.active ? (

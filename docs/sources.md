@@ -1,11 +1,12 @@
 # Source configuration and scanning
 
-Administrators can register declared source roots, configure folder mapping and
-safety policies, and inspect root reachability through the HTTPS API. They can
-also [enqueue durable scan intents](jobs.md), which the embedded or standalone
-[native worker](workers.md) can execute. Enabled consumers also schedule active
-registrations automatically. The administrator browser can request a full scan
-for a registered source; registration, configuration and checks remain API-only.
+Administrators can register declared source roots in the browser, configure
+advanced mapping and safety policies through the HTTPS API, and inspect root
+reachability through that API. They can also [enqueue durable scan intents](jobs.md),
+which the embedded or standalone [native worker](workers.md) can execute. Enabled
+consumers schedule active registrations automatically. The browser can register a
+source and request its full scan; later configuration changes and checks remain
+API-only.
 Registration and reachability endpoints do no synchronous scanning; background
 policy dispatch is separate. A fresh installation has no indexed media until
 healthy scan publication.
@@ -44,7 +45,7 @@ sessions receive `401 UNAUTHENTICATED`. Authorization is rechecked in transactio
 This development build has unresolved authentication limitations and does not yet
 produce normal previews. Use only a disposable local test image and account; do not
 expose the server to the Internet or connect sensitive media. Source registration
-is currently API-only; an active registered source can then be scanned in the browser.
+and a full scan can be requested in the browser after configuring the declared root.
 
 1. Prepare a disposable source directory containing a readable regular marker and at
    least one supported test PNG in a subdirectory such as `Album/`. The application
@@ -56,20 +57,23 @@ is currently API-only; an active registered source can then be scanned in the br
    this manual-only example. Leave both `worker.embedded` and `worker.required` set
    to `true`, migrate, bootstrap an administrator once, and start `serve` behind a
    trusted HTTPS reverse proxy matching `base_url`. See [deployment](../deploy/readme.md).
-3. Sign in as the bootstrap administrator using an HTTPS client with a cookie jar;
-   read `/auth/csrf` and send the exact configured `Origin` and `X-CSRF-Token` on
-   subsequent mutations. The API paths below are relative to `/api/v2`. Do not place
-   passwords, cookies, or CSRF values in command arguments, URLs, or shell history.
-   See [authentication](authentication.md).
+3. Sign in as the bootstrap administrator in the browser. For API alternatives,
+   use an HTTPS client with a cookie jar, read `/auth/csrf`, and send the configured
+   `Origin` and `X-CSRF-Token` on mutations. API paths below are relative to
+   `/api/v2`. Do not put passwords, cookies, or CSRF values in command arguments,
+   URLs, or shell history. See [authentication](authentication.md).
 4. In the administrator browser, choose **Libraries** and create a library named
    `Demo`; its ID appears in the list. Alternatively use `POST /admin/libraries`
    with a new `Idempotency-Key`. The active library starts with no regular-user
    grants. `GET /admin/source-roots` should list the declared `demo` label, never
    the private filesystem path.
-5. Register the root using `POST /admin/sources`, another new `Idempotency-Key`, and
-   JSON `{ "library_id": "<library-id>", "root_name": "demo", "minimum_files": 1 }`.
-   Retain the returned source `id`. Omitting `mapping` uses album depth 1 and person
-   depth 0; see [folder mapping](#folder-mapping). Registration alone does not scan.
+5. Choose **Sources**, then **Register source**. Select the declared `demo` label
+   and the active `Demo` library, keep the minimum at 1, and submit. The form selects
+   only configured labels, not filesystem paths. Alternatively, use `POST /admin/sources`
+   with a new `Idempotency-Key` and JSON containing the library ID, `root_name`
+   set to `demo`, and `minimum_files` set to 1. Both use album depth 1 and person
+   depth 0; see [folder mapping](#folder-mapping). Registration does no synchronous
+   scan; an enabled scheduler may enqueue one separately.
 6. In the administrator browser, open the registered source, choose **Start full
    scan**, then **View scan job**. Alternatively, send `POST /admin/scans` with a
    new `Idempotency-Key` and JSON `{ "mode": "full", "source_id": "<source-id>" }`.
@@ -98,31 +102,39 @@ or marker becomes unavailable; never use a failed check as permission to purge f
 
 Administrators can choose **Sources** or open `/admin/sources` to browse live,
 30-item source pages and inspect one source's recorded state, configuration match,
-mapping, schedule and inventory generation. **Refresh** reads current metadata;
-it does not run a reachability check or scan. On an active, configured source,
+mapping, schedule and inventory generation. **Register source** offers bounded,
+independently paginated lists of declared root labels and active libraries. It uses
+the default album/person depths (1/0), a 60-second poll and 86,400-second full-scan
+interval. Set a whole-number full-scan minimum from 1 to 1,000,000,000; the browser
+starts at 1, while the API also supports 0. It does not create roots, markers, files
+or grants. If a configured root is missing from the list, check the server's private
+YAML and the next page. Registration only records configuration; it does not prove
+reachability or scan completion. **Refresh** reads current metadata; it does not
+run a reachability check or scan. On an active, configured source,
 **Start full scan** requests a scan for that source only; **View scan job** opens
 its current job details. The worker still has to execute the job, and the result may
 fail. A source's last healthy observation is not a completed inventory.
 
-The browser makes one request with a fresh idempotency key and does not automatically
-retry. It schedules a 15-second deadline, which browser throttling or page suspension
-can delay. If the result is uncertain or the page is left during submission, the
-server may already have accepted the request: inspect **Jobs** before deciding to
-start another scan. Aborting a browser request does not cancel a committed job.
+Registration and scan requests use fresh idempotency keys and are not retried
+automatically. Each schedules a 15-second deadline, which browser throttling or page
+suspension can delay. If registration is uncertain or the page is left during
+submission, check all **Sources** pages before trying again. If a scan result is
+uncertain, inspect **Jobs** before starting another scan. A browser abort does not
+guarantee server cancellation or cancel a committed job.
 
 List and detail reads are separate, not an atomic snapshot. Old details are hidden
 while a request is pending or has failed; revocation is not detected instantly
 without another request. An expired or scope-changed cursor requires returning to
 the first page. Physical root paths, marker names and private configuration pins
-are not shown. Source creation, editing, checking and deletion remain available
-through the API, not this interface.
+are not shown. Source editing, checking and deletion remain available through the
+API, not this interface.
 
 Each source read sends [account and scope expectations](authentication.md#optional-read-identity-expectations)
 from the current session and verifies both response echoes before showing results.
 Missing or mismatched echoes are rejected and trigger session revalidation.
-The scan action also compares the displayed account, session and scope with its
-CSRF response and refuses known context changes. Server authorization and source
-configuration fencing still apply. These checks do not resolve delayed browser
+Registration and scan actions also compare the displayed account, session and scope
+with their CSRF responses and refuse known context changes. Server authorization and
+source configuration fencing still apply. These checks do not resolve delayed browser
 cookie ordering or make the current development build safe for sensitive data.
 
 ## Declare storage outside the API

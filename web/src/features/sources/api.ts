@@ -13,10 +13,10 @@ function integer(value: number, minimum: number, maximum = Number.MAX_SAFE_INTEG
   return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
-function validSource(source: Source) {
+export function validSource(value: unknown): value is Source {
+  if (!value || typeof value !== 'object') return false;
+  const source = value as Source;
   return (
-    source !== null &&
-    typeof source === 'object' &&
     safeID(source.id) &&
     safeID(source.library_id) &&
     typeof source.root_name === 'string' &&

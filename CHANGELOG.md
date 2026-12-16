@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators register a declared source against an active library in the
+  browser, without entering filesystem paths or granting access.
+
 - Let administrators list and create active libraries in the browser; new
   libraries remain ungranted to regular users.
 

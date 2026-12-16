@@ -161,10 +161,10 @@ safe retries. Administrators can choose **Jobs** or open `/admin/jobs` for a
 read-only, manually refreshed job/attempt/diagnostic browser; job controls remain
 API-only. Choose **Libraries** or open `/admin/libraries` to list and create active
 libraries with no regular-user grants. Choose **Sources** or open `/admin/sources`
-to inspect registered sources and request a full scan from an active, configured
-source's detail page. Follow
-**View scan job** for the actual result; registration, changes and reachability checks
-remain API-only. See [source setup](docs/sources.md#in-the-browser).
+to register a declared root, inspect sources and request a full scan from an active,
+configured source's detail page. Follow **View scan job** for the actual result;
+source editing and reachability checks remain API-only. See
+[source setup](docs/sources.md#in-the-browser).
 Choose **Groups** or open `/admin/groups` to inspect permission-group metadata;
 changes to groups, memberships and access grants remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
@@ -230,9 +230,9 @@ is not an enabled renderer, READY publisher or orphan collector; see
 Source names are unique labels of 1..64 UTF-8 bytes without
 control characters; mount markers are normalized root-relative paths. GalleryGo
 does not create source roots or mount markers.
-Declare roots in YAML, then use the [source API](docs/sources.md) to register a
-library/mapping, inspect reachability, or deactivate a source. These operations do
-not scan or purge files synchronously. For a first run with a disposable test image,
+Declare roots in YAML, then register one through the browser or [source API](docs/sources.md).
+Advanced mapping, reachability checks and deactivation remain API operations. These
+actions do not scan or purge files synchronously. For a first run with a disposable test image,
 see the [isolated source demonstration](docs/sources.md#first-source-isolated-local-demonstration).
 Enabled consumers automatically schedule
 active registered sources for initial/periodic full scans and intervening polls.

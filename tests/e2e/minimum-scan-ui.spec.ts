@@ -104,14 +104,47 @@ isolatedTest(
     expect(policy.status()).toBe(200);
     expect(await policy.json()).toMatchObject({ group_ids: [] });
 
-    const sourceResponse = await api.post('/api/v2/admin/sources', {
-      headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      data: { library_id: library.id, root_name: 'minimum-flow', minimum_files: 1 },
+    await page.getByRole('link', { name: 'Sources', exact: true }).click();
+    await page.getByRole('link', { name: 'Register source', exact: true }).click();
+    await page.getByLabel('Declared source').selectOption('minimum-flow');
+    await page.getByLabel('Active library').selectOption(library.id);
+    expect(await page.getByLabel('Minimum files for a full scan').inputValue()).toBe('1');
+    const sourceWrites: string[] = [];
+    page.on('request', (entry) => {
+      if (entry.method() === 'POST' && new URL(entry.url()).pathname === '/api/v2/admin/sources') {
+        sourceWrites.push(entry.url());
+      }
     });
-    expect(sourceResponse.status()).toBe(201);
-    const source = (await sourceResponse.json()) as components['schemas']['Source'];
-    expect(source.scan_generation).toBe(0);
-    await page.goto(`/admin/sources/${encodeURIComponent(source.id)}/details`);
+
+    // The registration form must not submit after an unannounced session switch.
+    const replacementForSource = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(replacementForSource.status()).toBe(200);
+    const sourceSessionRefresh = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Register source', exact: true }).click();
+    await sourceSessionRefresh;
+    await expect(page.getByLabel('Declared source')).toBeVisible();
+    expect(sourceWrites).toHaveLength(0);
+
+    await page.getByLabel('Declared source').selectOption('minimum-flow');
+    await page.getByLabel('Active library').selectOption(library.id);
+    const sourceResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/sources',
+    );
+    await page.getByRole('button', { name: 'Register source', exact: true }).click();
+    const registered = await sourceResponse;
+    expect(registered.status()).toBe(201);
+    const source = (await registered.json()) as components['schemas']['Source'];
+    expect(sourceWrites).toHaveLength(1);
+    expect(source).toMatchObject({ scan_generation: 0, minimum_files: 1, library_id: library.id });
+    await page.getByRole('link', { name: 'View source details' }).click();
     await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
     const scanRequests: string[] = [];
     page.on('request', (entry) => {
