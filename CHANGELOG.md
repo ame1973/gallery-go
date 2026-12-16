@@ -17,6 +17,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Prevent late security-page logout and password completions from overwriting a
+  newer known identity or password scope; revalidate the session instead. This
+  does not fix delayed browser cookie responses.
+
 - Reject an old CSRF token when a scope changes between token issuance and HTTP
   authentication. Clients must still compare the token response to the page context;
   delayed authentication-cookie responses remain unresolved.

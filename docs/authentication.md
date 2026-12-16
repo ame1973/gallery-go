@@ -209,6 +209,17 @@ and retains the confirmation through the expected scope rotation. A later accoun
 session or scope change clears that confirmation; a new password submission clears
 it before sending another request.
 
+Before applying a successful logout completion, the security page checks that the
+known account and session still match the action; it checks again after cancelling
+queries. Password completions also require the response's account and session to
+match, the known scope to be the original or expected new scope, and the known
+account version not to be newer. On a mismatch, the page revalidates the current
+session read instead of overwriting its cache. If the cached session is already
+unauthenticated or revalidation confirms it, the page removes other cached queries.
+These are guards against overwriting a **known** newer identity, not a browser-wide
+ordering guarantee: a delayed `Set-Cookie` response can still change the actual
+cookie before revalidation, and an inactive session query may not immediately refetch.
+
 The security page sends [read identity expectations](#optional-read-identity-expectations)
 for each session-list page and requires both matching response echoes. It hides
 previous rows and the confirmation dialog during a refresh or revocation, then

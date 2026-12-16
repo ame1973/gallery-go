@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { UseMutationResult } from '@tanstack/react-query';
+import type { QueryClient, UseMutationResult } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
@@ -10,11 +10,39 @@ import { useNavigate, useOutletContext } from 'react-router';
 import { LibraryNavigation, useRevalidateReadIdentity } from '../library/common';
 import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
-import { APIError, changePassword, errorMessage, revokeSession, signOut } from './api';
+import {
+  APIError,
+  changePassword,
+  errorMessage,
+  revokeSession,
+  signOut,
+  validSessionActor,
+} from './api';
 import type { AuthenticatedUser, Session, SessionActor } from './api';
 import type { components } from '../../lib/api/schema';
 import { listSessions } from './session-read';
 import { passwordSchema } from './forms';
+
+function sameSession(current: AuthenticatedUser | null | undefined, actor: SessionActor) {
+  return (
+    current != null &&
+    validSessionActor(current) &&
+    validSessionActor(actor) &&
+    current.id === actor.id &&
+    current.session_id === actor.session_id
+  );
+}
+
+// Invalidate the session read after a stale completion. If its cached result
+// is unauthenticated, discard private queries without touching a newer session.
+async function refreshAfterStaleCompletion(client: QueryClient) {
+  await client.invalidateQueries({ queryKey: ['auth', 'me'] });
+  if (client.getQueryData<AuthenticatedUser | null>(['auth', 'me']) === null) {
+    client.removeQueries({
+      predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me',
+    });
+  }
+}
 
 export function SecurityPage() {
   const user = useOutletContext<AuthenticatedUser>();
@@ -23,8 +51,18 @@ export function SecurityPage() {
   const navigate = useNavigate();
   const logout = useMutation({
     mutationFn: signOut,
-    onSuccess: async () => {
+    onSuccess: async (_result, actor) => {
+      const isCurrent = () =>
+        sameSession(queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']), actor);
+      if (!isCurrent()) {
+        await refreshAfterStaleCompletion(queryClient);
+        return;
+      }
       await queryClient.cancelQueries();
+      if (!isCurrent()) {
+        await refreshAfterStaleCompletion(queryClient);
+        return;
+      }
       queryClient.clear();
       queryClient.setQueryData(['auth', 'me'], null);
       await navigate('/login', { replace: true });
@@ -116,14 +154,31 @@ function PasswordForm({
       actor: SessionActor;
       input: components['schemas']['PasswordRequest'];
     }) => changePassword(actor, input),
-    onSuccess: async (user) => {
-      form.reset();
+    onSuccess: async (updated, { actor }) => {
+      const canApply = () => {
+        const current = queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
+        return (
+          sameSession(current, actor) &&
+          sameSession(updated, actor) &&
+          (current?.scope_id === actor.scope_id || current?.scope_id === updated.scope_id) &&
+          current.version <= updated.version
+        );
+      };
+      if (!canApply()) {
+        await refreshAfterStaleCompletion(queryClient);
+        return;
+      }
       await queryClient.cancelQueries();
+      if (!canApply()) {
+        await refreshAfterStaleCompletion(queryClient);
+        return;
+      }
+      form.reset();
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me',
       });
-      onSaved(user);
-      queryClient.setQueryData(['auth', 'me'], user);
+      onSaved(updated);
+      queryClient.setQueryData(['auth', 'me'], updated);
     },
   });
   useRevalidateReadIdentity(mutation.error);
