@@ -106,11 +106,7 @@ func TestCompiledAlbumViewsAccountDelete100K(t *testing.T) {
 	}
 	api := &scanHTTPSClient{t: t, client: client, origin: proxy.URL}
 	api.request("POST", "/auth/login", map[string]string{"username": "owner", "password": password}, 200, nil)
-	var csrf struct {
-		Token string `json:"token"`
-	}
-	api.request("GET", "/auth/csrf", nil, 200, &csrf)
-	api.csrf = csrf.Token
+	api.refreshCSRF()
 	var user auth.User
 	headers := api.request("POST", "/admin/users", map[string]any{"username": "load-user", "password": rand.Text(), "role": "user", "active": true}, 201, &user)
 	etag := headers.Get("ETag")
@@ -177,6 +173,7 @@ func TestCompiledAlbumViewsAccountDelete100K(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		api.refreshCSRF()
 		req.Header.Set("Origin", proxy.URL)
 		req.Header.Set("X-CSRF-Token", api.csrf)
 		req.Header.Set("If-Match", etag)

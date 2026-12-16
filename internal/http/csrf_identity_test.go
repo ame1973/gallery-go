@@ -102,7 +102,7 @@ func TestCSRFResponseBindsIdentityAndSession(t *testing.T) {
 	), 200)
 	changedScope := csrfIdentity(t, handler, otherClient.cookie)
 	if membership.ScopeID == other.ScopeID || changedScope["user_id"] != other.ID ||
-		changedScope["scope_id"] != membership.ScopeID || changedScope["token"] != second["token"] ||
+		changedScope["scope_id"] != membership.ScopeID || changedScope["token"] == second["token"] ||
 		changedScope["session_id"] != second["session_id"] {
 		t.Fatal("CSRF response did not reflect a live-session scope change")
 	}

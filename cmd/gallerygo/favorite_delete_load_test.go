@@ -86,11 +86,7 @@ func TestCompiledFavoriteDelete100K(t *testing.T) {
 	waitFavoriteLoadServer(t, upstream.String())
 	api := &scanHTTPSClient{t: t, client: client, origin: proxy.URL}
 	api.request("POST", "/auth/login", map[string]string{"username": "owner", "password": password}, 200, nil)
-	var csrf struct {
-		Token string `json:"token"`
-	}
-	api.request("GET", "/auth/csrf", nil, 200, &csrf)
-	api.csrf = csrf.Token
+	api.refreshCSRF()
 	var owner auth.User
 	api.request("GET", "/auth/me", nil, 200, &owner)
 	var root access.FavoriteCollection
@@ -145,6 +141,7 @@ func TestCompiledFavoriteDelete100K(t *testing.T) {
 	key := store.NewID()
 	extra := http.Header{"If-Match": {etag}, "Idempotency-Key": {key}}
 	body := map[string]string{"action": access.FavoriteDeleteRemove, "confirmation_token": preview.ConfirmationToken}
+	api.refreshCSRF()
 	killFavoriteDeleteAfterWALSpill(t, db, path+"-wal", client, proxy.URL, api.csrf, root.ID, etag, key, preview.ConfirmationToken, kill)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)

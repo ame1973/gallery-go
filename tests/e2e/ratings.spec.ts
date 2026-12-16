@@ -172,8 +172,19 @@ test('HTTPS personal ratings keep actor revisions and refresh aggregates through
       ).status(),
     ).toBe(200);
     expect((await context.request.get(path)).status()).toBe(404);
+    const stale = await context.request.put(path, { headers: firstHeaders, data: { rating: 5 } });
+    expect(stale.status()).toBe(403);
+    expect(await stale.json()).toMatchObject({ code: 'CSRF_REJECTED' });
+    const refreshed = (await (await context.request.get('/api/v2/auth/csrf')).json()) as {
+      token: string;
+    };
     expect(
-      (await context.request.put(path, { headers: firstHeaders, data: { rating: 5 } })).status(),
+      (
+        await context.request.put(path, {
+          headers: { ...firstHeaders, 'X-CSRF-Token': refreshed.token },
+          data: { rating: 5 },
+        })
+      ).status(),
     ).toBe(404);
     // Account removal must refresh even a vote whose album is now hidden from it.
     const beforeDelete = (await (

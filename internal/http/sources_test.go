@@ -100,6 +100,7 @@ func TestSourceHTTPCreateCheckMappingReplayAndEmptyDeletion(t *testing.T) {
 	if err != nil || cancelled.Status != "cancelled" {
 		t.Fatal("source change did not atomically invalidate work", cancelled, err)
 	}
+	f.admin.csrf = csrfIdentity(t, f.handler, f.admin.cookie)["token"]
 	removed := f.admin.request("DELETE", path, nil, resourceETag("source", source.ID, updated.Version), "")
 	if removed.Code != 204 {
 		t.Fatal(removed.Code, removed.Body.String())
@@ -109,6 +110,7 @@ func TestSourceHTTPCreateCheckMappingReplayAndEmptyDeletion(t *testing.T) {
 	if err != nil || string(marker) != "isolated mount marker" {
 		t.Fatal("source deletion touched the read-only root", err)
 	}
+	f.admin.csrf = csrfIdentity(t, f.handler, f.admin.cookie)["token"]
 	defaults := responseSource(t, f, f.admin.request("POST", "/api/v2/admin/sources", map[string]any{"library_id": f.first.ID, "root_name": "photos"}, "", store.NewID()), 201)
 	if defaults.Mapping != library.DefaultMapping() {
 		t.Fatal("omitted mapping did not use creation defaults", defaults.Mapping)

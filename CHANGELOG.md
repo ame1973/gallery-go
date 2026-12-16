@@ -6,11 +6,20 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Changed
 
+- Bind CSRF tokens to both session and authorization scope. Existing login sessions
+  remain valid, but clients must fetch a new token after a scope change or upgrade.
+- Serialize shared browser-test administrator requests and refresh their CSRF tokens
+  without retrying failures; raw contexts remain available for negative tests.
+
 - Require Go 1.27.5 and use the matching digest-pinned official Go build image.
 - Use Node.js 26.15.0 for local development, CI, and the digest-pinned web build
   image; align the workspace's Node type definitions and check the toolchain pins.
 
 ### Fixed
+
+- Reject an old CSRF token when a scope changes between token issuance and HTTP
+  authentication. Clients must still compare the token response to the page context;
+  delayed authentication-cookie responses remain unresolved.
 
 - Bind protected HTTP write transactions to the session, account and scope captured
   at authentication, rejecting changes before transactional authorization. This

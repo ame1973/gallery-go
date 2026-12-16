@@ -39,8 +39,13 @@ test('HTTPS album views keep personal and shared counts truthful through replay 
         ).status(),
       ).toBe(200);
     }
-    const csrf = (await (await context.request.get('/api/v2/auth/csrf')).json()) as {
+    const csrfResponse = await context.request.get('/api/v2/auth/csrf');
+    expect(csrfResponse.status()).toBe(200);
+    const csrf = (await csrfResponse.json()) as {
       token: string;
+      user_id: string;
+      scope_id: string;
+      session_id: string;
     };
     const ownHeaders = { Origin: headers.Origin, 'X-CSRF-Token': csrf.token };
     const initial = await context.request.get(path);
@@ -103,7 +108,22 @@ test('HTTPS album views keep personal and shared counts truthful through replay 
       ).status(),
     ).toBe(204);
     expect((await context.request.get(path)).status()).toBe(404);
-    expect((await context.request.post(path, { headers: firstHeaders })).status()).toBe(404);
+    const stale = await context.request.post(path, { headers: firstHeaders });
+    expect(stale.status()).toBe(403);
+    expect(await stale.json()).toMatchObject({ code: 'CSRF_REJECTED' });
+    const refreshedResponse = await context.request.get('/api/v2/auth/csrf');
+    expect(refreshedResponse.status()).toBe(200);
+    const refreshed = (await refreshedResponse.json()) as typeof csrf;
+    expect(refreshed).toMatchObject({ user_id: account.user.id, session_id: csrf.session_id });
+    expect(refreshed.scope_id).not.toBe(csrf.scope_id);
+    expect(refreshed.token).not.toBe(csrf.token);
+    expect(
+      (
+        await context.request.post(path, {
+          headers: { ...firstHeaders, 'X-CSRF-Token': refreshed.token },
+        })
+      ).status(),
+    ).toBe(404);
     const userPath = `/api/v2/admin/users/${account.user.id}`;
     const user = await api.get(userPath);
     expect(

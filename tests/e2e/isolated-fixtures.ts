@@ -7,6 +7,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { APIRequestContext } from '@playwright/test';
 import { expect, test as base } from './fixtures';
+import { testOperator } from './test-operator';
+import { withTestOperatorLock } from './operator-serialization.mjs';
 
 type IsolatedServer = { origin: string; password: string; scanSource: string | null };
 
@@ -151,24 +153,40 @@ export const isolatedTest = base.extend<
   ],
   administrator: [
     async ({ playwright, isolatedServer }, use) => {
-      const api = await playwright.request.newContext({
+      const raw = await playwright.request.newContext({
         baseURL: isolatedServer.origin,
         ignoreHTTPSErrors: true,
         extraHTTPHeaders: { Origin: isolatedServer.origin },
       });
       try {
-        const login = await api.post('/api/v2/auth/login', {
-          data: { username: 'e2e-owner', password: isolatedServer.password },
-        });
-        expect(login.status()).toBe(200);
-        const csrf = await api.get('/api/v2/auth/csrf');
-        expect(csrf.status()).toBe(200);
-        const { token } = (await csrf.json()) as { token: string };
-        const headers = { Origin: isolatedServer.origin, 'X-CSRF-Token': token };
-        await use({ api, headers });
+        const identity = await withTestOperatorLock(
+          isolatedServer.origin,
+          isolatedServer.password,
+          async () => {
+            const login = await raw.post('/api/v2/auth/login', {
+              data: { username: 'e2e-owner', password: isolatedServer.password },
+            });
+            expect(login.status()).toBe(200);
+            const csrf = await raw.get('/api/v2/auth/csrf');
+            expect(csrf.status()).toBe(200);
+            return (await csrf.json()) as { token: string; user_id: string; session_id: string };
+          },
+        );
+        if (!identity.token || !identity.user_id || !identity.session_id) {
+          throw new Error('Isolated test administrator identity is incomplete');
+        }
+        const headers = { Origin: isolatedServer.origin, 'X-CSRF-Token': identity.token };
+        const api = testOperator(
+          raw,
+          isolatedServer.origin,
+          isolatedServer.password,
+          identity,
+          headers,
+        );
+        await use({ api, raw, headers });
         expect((await api.post('/api/v2/auth/logout', { headers })).status()).toBe(204);
       } finally {
-        await api.dispose();
+        await raw.dispose();
       }
     },
     { scope: 'worker' },

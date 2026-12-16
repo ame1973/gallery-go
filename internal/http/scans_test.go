@@ -56,6 +56,7 @@ func TestScanHTTPSelectionNullabilityReplayAndConfigurationCancellation(t *testi
 			t.Fatal("source edit failed to cancel a related scan intent", current)
 		}
 	}
+	f.admin.csrf = csrfIdentity(t, f.handler, f.admin.cookie)["token"]
 	replay := decodeResponse[jobs.Job](t, f.admin.request("POST", "/api/v2/admin/scans", body, "", key), 202)
 	if replay.ID != first.ID || replay.Status != "queued" {
 		t.Fatal("accepted-result replay lost historical semantics", replay)

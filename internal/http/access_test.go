@@ -191,6 +191,7 @@ func TestAccessHTTPScopesInvalidateCursorsAndInactiveLibrariesStayManageable(t *
 	decodeResponse[access.Library](t, admin.request("GET", path, nil, "", ""), 200)
 	expectCode(t, viewer.request("GET", "/api/v2/libraries?cursor="+*page.NextCursor, nil, "", ""), 400, "INVALID_CURSOR")
 	seedHTTPAlbum(t, db, first.ID, "Retained")
+	admin.csrf = csrfIdentity(t, h, admin.cookie)["token"]
 	expectCode(t, admin.request("DELETE", path, nil, resourceETag("library", first.ID, inactive.Version), ""), 409, "LIBRARY_NOT_EMPTY")
 	libraries := decodeResponse[listPage[access.Library]](t, admin.request("GET", "/api/v2/admin/libraries", nil, "", ""), 200)
 	ids := []string{}

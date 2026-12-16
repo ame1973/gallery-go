@@ -63,11 +63,19 @@ func digest(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// The CSRF token is stable for a session but unavailable to JavaScript until an
-// authenticated same-origin response returns it. Only its hash is stored in SQLite.
-func csrfToken(sessionToken string) string {
+// csrfRootToken retains the session verifier used by existing database rows.
+// The root itself is never returned to clients; only its hash is stored.
+func csrfRootToken(sessionToken string) string {
 	mac := hmac.New(sha256.New, []byte(sessionToken))
 	mac.Write([]byte("gallerygo:v2:csrf"))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// scopedCSRFToken is distinct for each authenticated session and account scope.
+func scopedCSRFToken(sessionToken, scopeID string) string {
+	mac := hmac.New(sha256.New, []byte(sessionToken))
+	mac.Write([]byte("gallerygo:v2:csrf:scope\x00"))
+	mac.Write([]byte(scopeID))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 

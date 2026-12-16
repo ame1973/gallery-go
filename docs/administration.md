@@ -11,8 +11,10 @@ source configuration and reachability checks are in [sources.md](sources.md).
 Creating a regular account does not grant access to a library.
 
 Use an HTTPS client with cookie support. Sign in as an active administrator and
-obtain the session-bound CSRF token as described in [authentication.md](authentication.md).
-Send the configured `Origin` and `X-CSRF-Token` on every mutation. Do not place
+obtain the session-and-scope-bound CSRF token as described in
+[authentication.md](authentication.md). Refresh the account and token after a
+scope change; do not automatically replay a stale action. Send the configured
+`Origin` and `X-CSRF-Token` on every mutation. Do not place
 passwords or cookie tokens in URLs, command-line arguments, or shell history.
 
 All paths below are relative to `/api/v2`. Responses are private and `no-store`.

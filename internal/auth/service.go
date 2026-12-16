@@ -50,9 +50,21 @@ type Session struct {
 	csrfHash   string
 }
 
-func (s Session) CSRFToken() string { return csrfToken(s.Token) }
+func (s Session) CSRFToken() string {
+	if !validToken(s.Token) || s.User.ScopeID == "" {
+		return ""
+	}
+	return scopedCSRFToken(s.Token, s.User.ScopeID)
+}
 func (s Session) ValidCSRF(value string) bool {
-	return validToken(value) && subtle.ConstantTimeCompare([]byte(s.csrfHash), []byte(digest(value))) == 1
+	if !validToken(value) || !validToken(s.Token) || s.User.ScopeID == "" {
+		return false
+	}
+	verifier := digest(csrfRootToken(s.Token))
+	if subtle.ConstantTimeCompare([]byte(s.csrfHash), []byte(verifier)) != 1 {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(s.CSRFToken()), []byte(value)) == 1
 }
 
 type Service struct {
@@ -176,7 +188,7 @@ func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, 
 	}
 	now := s.now().UTC().Truncate(time.Millisecond)
 	session := Session{ID: store.NewID(), Token: token(), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(s.policy.Absolute), UserAgent: userAgent, IPAddress: ip, User: user, Current: true}
-	session.csrfHash = digest(session.CSRFToken())
+	session.csrfHash = digest(csrfRootToken(session.Token))
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(id_hash,id,user_id,csrf_hash,created_at,last_seen_at,expires_at,user_agent,ip_address) VALUES(?,?,?,?,?,?,?,?,?)`, digest(session.Token), session.ID, user.ID, session.csrfHash, now.UnixMilli(), now.UnixMilli(), session.ExpiresAt.UnixMilli(), userAgent, ip); err != nil {
 		return Session{}, err
 	}
@@ -463,7 +475,7 @@ func (s *Service) ChangePassword(ctx context.Context, current Session, oldPasswo
 	oldToken := current.Token
 	oldScope := current.User.ScopeID
 	current.Token = token()
-	current.csrfHash = digest(current.CSRFToken())
+	current.csrfHash = digest(csrfRootToken(current.Token))
 	current.User.Version++
 	current.User.ScopeID = token()
 	current.LastSeenAt = now

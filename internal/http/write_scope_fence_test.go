@@ -59,8 +59,10 @@ func TestWriteScopeChangeRejectsRatingBeforeAnyMutation(t *testing.T) {
 	if err != nil || ratings != 0 || changes != 0 || audit != 0 || receipts != 0 {
 		t.Fatalf("rejected rating had effects: ratings=%d changes=%d audit=%d receipts=%d err=%v", ratings, changes, audit, receipts, err)
 	}
-	// A new HTTP request takes a fresh scope snapshot; the same session remains valid.
-	fresh := f.reader.request(http.MethodPut, path, map[string]int{"rating": 5}, initial.Header().Get("ETag"), key)
+	// Refresh the scope-bound CSRF token; the same login session remains valid.
+	freshClient := f.reader
+	freshClient.csrf = csrfIdentity(t, f.http, freshClient.cookie)["token"]
+	fresh := freshClient.request(http.MethodPut, path, map[string]int{"rating": 5}, initial.Header().Get("ETag"), key)
 	if value := decodeResponse[access.AlbumRating](t, fresh, http.StatusOK); value.Rating == nil || *value.Rating != 5 {
 		t.Fatal("fresh rating did not succeed", value)
 	}
@@ -95,6 +97,7 @@ func TestWriteScopeChangeRejectsAdminCreateBeforeJournalOrReceipt(t *testing.T) 
 	if err != nil || groups != 0 || changes != 0 || audit != 0 || receipts != 0 {
 		t.Fatalf("rejected group had effects: groups=%d changes=%d audit=%d receipts=%d err=%v", groups, changes, audit, receipts, err)
 	}
+	admin.csrf = csrfIdentity(t, router, admin.cookie)["token"]
 	decodeResponse[access.Group](t, admin.request(http.MethodPost, path, map[string]string{"name": "Stale administrator group"}, "", key), http.StatusCreated)
 }
 
@@ -120,6 +123,7 @@ func TestWriteScopeChangeRejectsLogoutWithoutClearingCookie(t *testing.T) {
 	if result := admin.request(http.MethodGet, "/api/v2/auth/me", nil, "", ""); result.Code != http.StatusOK {
 		t.Fatalf("rejected logout revoked the session: %d", result.Code)
 	}
+	admin.csrf = csrfIdentity(t, router, admin.cookie)["token"]
 	if result := admin.request(http.MethodPost, "/api/v2/auth/logout", nil, "", ""); result.Code != http.StatusNoContent {
 		t.Fatalf("fresh logout returned %d", result.Code)
 	}
@@ -199,8 +203,10 @@ func TestWriteScopeChangeRejectsHistoricalRatingReceiptReplay(t *testing.T) {
 	if strings.Contains(response.Body.String(), `"rating":4`) || response.Header().Get("ETag") != "" {
 		t.Fatal("scope mismatch returned the historical receipt")
 	}
-	// A request authenticated after the scope change can replay the same receipt.
-	replay := f.reader.request(http.MethodPut, path, map[string]int{"rating": 4}, initial.Header().Get("ETag"), key)
+	// A refreshed scope-bound token can replay the same receipt.
+	freshClient := f.reader
+	freshClient.csrf = csrfIdentity(t, f.http, freshClient.cookie)["token"]
+	replay := freshClient.request(http.MethodPut, path, map[string]int{"rating": 4}, initial.Header().Get("ETag"), key)
 	value := decodeResponse[access.AlbumRating](t, replay, http.StatusOK)
 	if value.Rating == nil || *value.Rating != 4 || value.Version != 2 || replay.Header().Get("ETag") != first.Header().Get("ETag") {
 		t.Fatalf("fresh receipt replay returned unexpected state: %+v", value)

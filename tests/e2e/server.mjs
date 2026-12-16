@@ -75,6 +75,7 @@ const fixtureSources = projects.flatMap((project) =>
     'album-metadata',
     'ratings',
     'rating-ui',
+    'csrf-scope-ui',
     'views',
     'favorites',
     'favorite-collections',

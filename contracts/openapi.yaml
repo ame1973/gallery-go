@@ -15,8 +15,10 @@ info:
     mutations, identify a same-account session, or fix delayed authentication-cookie ordering.
     Protected transactions, including mutations, compare the session, account and scope at
     their authorization snapshot to HTTP authentication. A still-valid mismatched session
-    returns 409; a revoked session or disabled account returns 401. This does not bind an
-    earlier page or CSRF response: scope changes before authentication can still affect a mutation.
+    returns 409; a revoked session or disabled account returns 401. CSRF tokens are bound
+    to the session and scope at issuance, and stale tokens return 403 after a scope change.
+    Clients must compare the CSRF response identity with the displayed page; fetching a new
+    token without doing so does not bind that page. Delayed cookie ordering remains unresolved.
   license:
     name: MIT
     identifier: MIT
@@ -381,12 +383,12 @@ paths:
   /auth/csrf:
     get:
       operationId: getCsrf
-      summary: Obtain the current session's CSRF token
+      summary: Obtain the current session and scope's CSRF token
       tags: [Authentication]
       security: [{ sessionCookie: [] }]
       responses:
         '200':
-          description: A session-bound token and its account, scope, and non-credential session identity.
+          description: A session-and-scope-bound token and its account, scope, and non-credential session identity. Refresh after a session or scope change; pre-upgrade session-only tokens no longer work.
           content:
             application/json:
               schema:
@@ -2006,6 +2008,7 @@ components:
       name: X-CSRF-Token
       in: header
       required: true
+      description: Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use.
       schema: { type: string, minLength: 43, maxLength: 43 }
   responses:
     FavoriteCollection:

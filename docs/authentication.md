@@ -48,17 +48,26 @@ underscores, or hyphens, starting with a letter or digit.
 3. The response sets `__Host-gallerygo_session` with Secure, HttpOnly, SameSite=Lax,
    Path=/, no Domain, and a random 256-bit value. The database stores only a hash.
 4. Read `GET /api/v2/auth/me` to validate the current server-side account.
-5. Read `GET /api/v2/auth/csrf`; send its `token` as `X-CSRF-Token` on all subsequent
-   authenticated unsafe requests, together with the same-origin browser request.
+5. Before an authenticated unsafe request, read `GET /api/v2/auth/csrf`, check its
+   account, session and scope against the displayed context, and send its `token` as
+   `X-CSRF-Token` together with the same-origin browser request.
 6. `POST /api/v2/auth/logout` revokes the current session and expires its cookie.
 
-The CSRF token is session-bound, stable until session rotation, and never saved in
-localStorage. Login, `/auth/me`, and a successful password change return a
-`session_id` identifying the authenticated session. The CSRF response returns that
-same non-credential `session_id`, `user_id`, and `scope_id` with its token. Session
-IDs are distinct from cookie tokens and cannot authenticate a request. General
-administrator account responses do not include a current session ID. Duplicate
-session cookies are rejected.
+The CSRF token is bound to the session and its current authorization scope. It is
+stable only until either changes and is never saved in localStorage. An old token
+returns `403 CSRF_REJECTED` after a scope change even when the session remains valid;
+refresh the account and obtain a fresh token before deciding whether to try again.
+Login, `/auth/me`, and a successful password change return a `session_id` identifying
+the authenticated session. The CSRF response returns that same non-credential
+`session_id`, `user_id`, and `scope_id` with its token. Session IDs are distinct from
+cookie tokens and cannot authenticate a request. General administrator account
+responses do not include a current session ID. Duplicate session cookies are rejected.
+
+Upgrading from the earlier session-only token format does not revoke existing login
+sessions or require a database migration, but previously issued CSRF tokens stop
+working immediately. Each client must obtain a new scope-bound token. The database
+retains the existing hash of an internal session-derived verifier, not the cookie,
+the verifier itself, or the scope-bound CSRF token.
 
 These fields describe the same session snapshot as their accompanying response;
 `/auth/me` and `/auth/csrf` do not acquire an additional transaction. Before the
@@ -74,14 +83,15 @@ retry, and discards its pending command when a known session changes. A mismatch
 requires a fresh session and rating read; an earlier uncertain write may already
 have succeeded. See [ratings](ratings.md#in-the-album-browser).
 
-This is a client-side check, not a server-side precondition binding the page's scope
-to the mutation. A grant change can rotate a scope after that comparison while
-retaining the same session and token. If it happens before HTTP authentication,
-the request may still succeed under the new authority. If it commits between HTTP
-authentication and the transaction's authorization snapshot, the check below
-rejects it. Other API clients and future mutation screens may not use this
-comparison. These identifiers do not prevent delayed cookie responses or
-authenticate an account.
+The comparison binds the displayed page to the token response. If a scope change
+commits after that response but before HTTP authentication, the old token is rejected;
+if it commits between authentication and the transaction's authorization snapshot,
+the transaction check below rejects the request. The write and a concurrent scope
+change are otherwise ordered by SQLite's writer lock. A client that obtains a fresh
+token after an identity change without comparing the response to its page may still
+act on stale context. Other API clients and future mutation screens may not use this
+comparison. These checks do not prevent delayed cookie responses or authenticate an
+account by themselves.
 
 A successful login revokes the unrevoked session matching its supplied previous
 session cookie, even when it belongs to another account or has already expired.
@@ -112,8 +122,9 @@ the order. Media authorization is rechecked before content is served, but not
 continuously during an already started stream; file-integrity or transport errors
 can still abort it. `/auth/me` and
 `/auth/csrf` return the middleware result without an additional transactional read.
-This fence begins at middleware authentication, not the page's earlier CSRF
-comparison, and does not resolve delayed cookie response ordering.
+The transaction fence begins at middleware authentication; the scope-bound CSRF
+token separately covers a scope change after token issuance and before that point.
+Neither resolves delayed cookie response ordering.
 
 ## Optional read identity expectations
 
@@ -204,10 +215,10 @@ previous rows and the confirmation dialog during a refresh or revocation, then
 re-reads the list after the result without automatically retrying the mutation.
 Its cache and forms also reset when a known session ID changes. Reads remain bound
 only to account and scope, not to a server-validated expected session. The separate
-client-side CSRF identity comparison described above reduces stale-session actions,
-but does not bind the page's scope to the write transaction and cannot fix delayed
-cookie responses. The middleware-to-transaction fence and the same-browser
-ordering limitations above still apply.
+client-side CSRF identity comparison described above connects the displayed page to
+the session-and-scope-bound token. It cannot fix delayed cookie responses, and
+other clients must perform their own comparison. The transaction fence and the
+same-browser ordering limitations above still apply.
 
 All JSON request bodies are bounded to 16 KiB and reject unknown fields, duplicate
 keys, incorrect field casing, explicit null fields, trailing JSON, and excessive

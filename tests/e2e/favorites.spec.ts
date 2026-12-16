@@ -45,8 +45,14 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
       ).status(),
     ).toBe(200);
     const csrfResponse = await context.request.get('/api/v2/auth/csrf');
-    const { token } = (await csrfResponse.json()) as { token: string };
-    const ownHeaders = { Origin: headers.Origin, 'X-CSRF-Token': token };
+    expect(csrfResponse.status()).toBe(200);
+    const csrf = (await csrfResponse.json()) as {
+      token: string;
+      user_id: string;
+      scope_id: string;
+      session_id: string;
+    };
+    const ownHeaders = { Origin: headers.Origin, 'X-CSRF-Token': csrf.token };
     const initial = await context.request.get(path);
     expect(initial.status()).toBe(200);
     expect(initial.headers()['cache-control']).toBe('private, no-store');
@@ -190,9 +196,23 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
       ).status(),
     ).toBe(200);
     expect((await context.request.get(path)).status()).toBe(404);
-    expect((await context.request.put(path, { headers: firstHeaders, data: {} })).status()).toBe(
-      404,
-    );
+    const stale = await context.request.put(path, { headers: firstHeaders, data: {} });
+    expect(stale.status()).toBe(403);
+    expect(await stale.json()).toMatchObject({ code: 'CSRF_REJECTED' });
+    const refreshedResponse = await context.request.get('/api/v2/auth/csrf');
+    expect(refreshedResponse.status()).toBe(200);
+    const refreshed = (await refreshedResponse.json()) as typeof csrf;
+    expect(refreshed).toMatchObject({ user_id: account.user.id, session_id: csrf.session_id });
+    expect(refreshed.scope_id).not.toBe(csrf.scope_id);
+    expect(refreshed.token).not.toBe(csrf.token);
+    expect(
+      (
+        await context.request.put(path, {
+          headers: { ...firstHeaders, 'X-CSRF-Token': refreshed.token },
+          data: {},
+        })
+      ).status(),
+    ).toBe(404);
     const userPath = `/api/v2/admin/users/${account.user.id}`;
     current = await api.get(userPath);
     expect(

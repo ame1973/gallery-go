@@ -349,7 +349,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Obtain the current session's CSRF token */
+        /** Obtain the current session and scope's CSRF token */
         get: operations["getCsrf"];
         put?: never;
         post?: never;
@@ -2617,6 +2617,7 @@ export interface components {
         AlbumCursor: string;
         /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
         Origin: string;
+        /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
         Csrf: string;
     };
     requestBodies: never;
@@ -2809,6 +2810,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -2879,6 +2881,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -2925,6 +2928,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -2975,6 +2979,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3098,6 +3103,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -3145,7 +3151,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A session-bound token and its account, scope, and non-credential session identity. */
+            /** @description A session-and-scope-bound token and its account, scope, and non-credential session identity. Refresh after a session or scope change; pre-upgrade session-only tokens no longer work. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3168,6 +3174,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path?: never;
@@ -3221,6 +3228,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3271,6 +3279,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3321,6 +3330,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description The exact strong ETag from the account response. Wildcards, weak tags, and lists are rejected. A stale version returns 409 VERSION_CONFLICT. */
                 "If-Match": components["parameters"]["UserIfMatch"];
@@ -3350,6 +3360,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description The exact strong ETag from the account response. Wildcards, weak tags, and lists are rejected. A stale version returns 409 VERSION_CONFLICT. */
                 "If-Match": components["parameters"]["UserIfMatch"];
@@ -3377,6 +3388,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description The exact strong ETag from the account response. Wildcards, weak tags, and lists are rejected. A stale version returns 409 VERSION_CONFLICT. */
                 "If-Match": components["parameters"]["UserIfMatch"];
@@ -3433,6 +3445,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -3534,6 +3547,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3582,6 +3596,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -3609,6 +3624,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -3634,6 +3650,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -3657,6 +3674,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3691,6 +3709,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -3725,6 +3744,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3759,6 +3779,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -3991,6 +4012,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4014,6 +4036,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4062,6 +4085,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4112,6 +4136,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4143,6 +4168,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4197,6 +4223,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4245,6 +4272,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4272,6 +4300,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4312,6 +4341,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description The exact strong ETag from the account response. Wildcards, weak tags, and lists are rejected. A stale version returns 409 VERSION_CONFLICT. */
                 "If-Match": components["parameters"]["UserIfMatch"];
@@ -4362,6 +4392,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4410,6 +4441,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4437,6 +4469,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4477,6 +4510,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4517,6 +4551,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description Exact strong ETag from the target resource. Wildcards, weak tags, lists, other resource tags, and stale versions are rejected. Copy the returned tag unchanged; a personal rating tag binds both account and album and is not interchangeable with the shared album tag. */
                 "If-Match": components["parameters"]["ResourceIfMatch"];
@@ -4693,6 +4728,7 @@ export interface operations {
             header: {
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4743,6 +4779,7 @@ export interface operations {
                 "If-Match": components["parameters"]["ResourceIfMatch"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4776,6 +4813,7 @@ export interface operations {
                 "If-Match": components["parameters"]["ResourceIfMatch"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
                 /** @description A unique request key, scoped to the calling account and retained for 24 hours. Reuse only for the identical operation, body, and original precondition. UUIDs are recommended; credentials must never be used as keys. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -4846,6 +4884,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -4873,6 +4912,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -4911,6 +4951,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -4938,6 +4979,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {
@@ -4974,6 +5016,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
                 /** @description Must exactly match the configured HTTPS origin; browsers supply this automatically. */
                 Origin: components["parameters"]["Origin"];
+                /** @description Session-and-scope-bound token from /auth/csrf. A stale token is rejected after a scope change; compare the response identity to the action context before use. */
                 "X-CSRF-Token": components["parameters"]["Csrf"];
             };
             path: {

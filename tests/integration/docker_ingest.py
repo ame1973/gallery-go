@@ -121,6 +121,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
 class API:
     def __init__(self, origin, certificate):
         self.origin, self.csrf = origin, ""
+        self.identity = None
         context = ssl.create_default_context(cafile=str(certificate))
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
@@ -128,7 +129,17 @@ class API:
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
         )
 
+    def refresh_csrf(self):
+        current, _ = self.request("GET", "/auth/csrf")
+        identity = (current["user_id"], current["session_id"])
+        if self.identity is not None:
+            assert identity == self.identity, "Container test session changed unexpectedly"
+        self.identity = identity
+        self.csrf = current["token"]
+
     def request(self, method, path, body=None, status=200, headers=None, raw=False):
+        if method not in ("GET", "HEAD") and path != "/auth/login":
+            self.refresh_csrf()
         fields = dict(headers or {})
         data = None if body is None else json.dumps(body).encode()
         if data is not None:
@@ -248,8 +259,7 @@ def run(image, directory, embedded):
         docker("exec", "-i", container, "gallerygo", "bootstrap-admin", "--config",
                "/app/config/integration.yaml", "--username", "owner", "--password-stdin", input=secret + "\n")
         api.request("POST", "/auth/login", {"username": "owner", "password": secret})
-        token, _ = api.request("GET", "/auth/csrf")
-        api.csrf = token["token"]
+        api.refresh_csrf()
         library, _ = api.request("POST", "/admin/libraries", {"name": "Isolated container ingestion"}, status=201)
         registration, _ = api.request("POST", "/admin/sources", {
             "library_id": library["id"], "root_name": "fixture", "minimum_files": 2,

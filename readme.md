@@ -48,11 +48,11 @@ indexes, and verification on the target NAS remain release blockers. See
 clear a newer session, including when both sessions belong to the same account.
 Stale pages can also act against a different current account in the same browser.
 Security-page and rating actions compare their displayed account, scope, and session
-with the CSRF response. A protected transaction also checks that the session,
-account and scope at its authorization snapshot match HTTP authentication. This does
-not bind the page's scope to that authentication: a change before it can still affect
-a stale action. Other clients and future mutation screens can remain affected. These
-ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
+with the CSRF response. The token is bound to that session and scope, and protected
+transactions also recheck the authenticated snapshot. A client that obtains a new
+token after an identity change without comparing it to its displayed page can still
+act on stale context. Other clients and future mutation screens can remain affected.
+These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and
 cannot cover unobserved rollback or failed persistence. See [authentication
 limitations](docs/authentication.md#known-limitations).
@@ -442,12 +442,15 @@ host-dependent and does not establish arbitrary-scale or power-loss behavior.
 E2E starts an isolated HTTPS proxy on `127.0.0.1:4318` and a Go server on
 `127.0.0.1:4319`; both ports must be free, and OpenSSL must be installed. The harness
 generates a temporary TLS certificate and random bootstrap password, builds a
-temporary binary/database, and runs real desktop and mobile-sized Chromium. Only
-the test browser ignores the self-signed certificate; Secure cookies and Origin
-checks remain enabled. Authentication tests provision an isolated account per test
+temporary binary/database, and runs real desktop and mobile-sized Chromium. The
+test browser and test API clients accept the self-signed certificate; Secure cookies
+and Origin checks remain enabled. Authentication tests provision an isolated account per test
 through the real administrative API and run with two parallel workers. Each worker
 has its own administrator session; tests never mutate the bootstrap credentials.
-Before serving, Node's built-in SQLite module seeds only the newly created temporary
+The fixture's administrative requests are serialized per test server, refresh their
+CSRF token before writes, and check the original account/session without retrying a
+failure. Browser actions and raw contexts used for negative CSRF cases remain
+independent. Before serving, Node's built-in SQLite module seeds only the newly created temporary
 DB with project-isolated ACL/media metadata and real generated PNG fixtures. Source
 fixtures are read-only files; a separate missing-marker fixture verifies outages.
 This uses Node's test-only built-in SQLite module, which may emit an experimental

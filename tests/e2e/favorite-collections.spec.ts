@@ -39,10 +39,15 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
         ).status(),
       ).toBe(200);
     }
-    const csrf = (await (await context.request.get('/api/v2/auth/csrf')).json()) as {
+    const csrfResponse = await context.request.get('/api/v2/auth/csrf');
+    expect(csrfResponse.status()).toBe(200);
+    const csrf = (await csrfResponse.json()) as {
       token: string;
+      user_id: string;
+      scope_id: string;
+      session_id: string;
     };
-    const ownHeaders = { Origin: headers.Origin, 'X-CSRF-Token': csrf.token };
+    let ownHeaders = { Origin: headers.Origin, 'X-CSRF-Token': csrf.token };
     const createKey = randomUUID();
     const rootResponse = await context.request.post(path, {
       headers: { ...ownHeaders, 'Idempotency-Key': createKey },
@@ -235,11 +240,25 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
     expect((await albums({ favorite_unfiled: 'true' })).items).toEqual([]);
     expect((await context.request.get(`${path}/${root.id}`)).status()).toBe(200);
     expect((await context.request.get(`${path}?${continued}`)).status()).toBe(400);
-    const deleteHeaders = {
+    const staleHeaders = {
       ...ownHeaders,
       'If-Match': renamed.headers().etag!,
       'Idempotency-Key': randomUUID(),
     };
+    const staleToken = await context.request.delete(`${path}/${root.id}`, {
+      headers: staleHeaders,
+      data: { action: 'remove_favorites', confirmation_token: oldConfirmation.confirmation_token },
+    });
+    expect(staleToken.status()).toBe(403);
+    expect(await staleToken.json()).toMatchObject({ code: 'CSRF_REJECTED' });
+    const refreshedResponse = await context.request.get('/api/v2/auth/csrf');
+    expect(refreshedResponse.status()).toBe(200);
+    const refreshed = (await refreshedResponse.json()) as typeof csrf;
+    expect(refreshed).toMatchObject({ user_id: account.user.id, session_id: csrf.session_id });
+    expect(refreshed.scope_id).not.toBe(csrf.scope_id);
+    expect(refreshed.token).not.toBe(csrf.token);
+    ownHeaders = { ...ownHeaders, 'X-CSRF-Token': refreshed.token };
+    const deleteHeaders = { ...staleHeaders, 'X-CSRF-Token': refreshed.token };
     const staleDelete = await context.request.delete(`${path}/${root.id}`, {
       headers: deleteHeaders,
       data: { action: 'remove_favorites', confirmation_token: oldConfirmation.confirmation_token },
@@ -296,6 +315,13 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
           ).status(),
         ).toBe(200);
       }
+      const restoredCsrfResponse = await context.request.get('/api/v2/auth/csrf');
+      expect(restoredCsrfResponse.status()).toBe(200);
+      const restoredCsrf = (await restoredCsrfResponse.json()) as typeof csrf;
+      expect(restoredCsrf).toMatchObject({ user_id: account.user.id, session_id: csrf.session_id });
+      expect(restoredCsrf.scope_id).not.toBe(refreshed.scope_id);
+      expect(restoredCsrf.token).not.toBe(refreshed.token);
+      ownHeaders = { ...ownHeaders, 'X-CSRF-Token': restoredCsrf.token };
       const restoredFavorite = await context.request.get(favoritePath);
       expect(restoredFavorite.status()).toBe(200);
       expect(await restoredFavorite.json()).toMatchObject({

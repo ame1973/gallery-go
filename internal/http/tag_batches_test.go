@@ -60,6 +60,7 @@ func TestTagBatchHTTPAcceptanceHistoryAndSourceConfigurationCancellation(t *test
 	if !reflect.DeepEqual(history, targets) {
 		t.Fatal("source edit mutated historical targets", history, targets)
 	}
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
 	replayed := f.admin.request("POST", path, body, "", key)
 	if old := decodeResponse[jobs.Job](t, replayed, 202); old.ID != accepted.ID || old.Status != "queued" || replayed.Header().Get("ETag") != response.Header().Get("ETag") {
 		t.Fatal("historical receipt was mistaken for current job state", old)

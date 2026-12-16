@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -112,14 +113,61 @@ func TestScanHTTPSClientBudgetCoversMetadataDeadline(t *testing.T) {
 	}
 }
 
+func TestScanHTTPSClientRefreshesCSRFWithoutRetry(t *testing.T) {
+	var reads, writes atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/csrf":
+			reads.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": "fresh", "user_id": "owner", "session_id": "session"})
+		case "/api/v2/admin/test":
+			writes.Add(1)
+			if r.Header.Get("X-CSRF-Token") != "fresh" || r.Header.Get("Origin") != "https://"+r.Host {
+				t.Error("test mutation did not use the refreshed token and origin")
+			}
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected test request %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client := &scanHTTPSClient{t: t, client: server.Client(), origin: server.URL, csrf: "stale", csrfUser: "owner", csrfSession: "session"}
+	client.request(http.MethodPost, "/admin/test", nil, http.StatusForbidden, nil)
+	if reads.Load() != 1 || writes.Load() != 1 || client.csrf != "fresh" {
+		t.Fatal("compiled test client retried or failed to refresh its token", reads.Load(), writes.Load())
+	}
+}
+
 type scanHTTPSClient struct {
-	t            *testing.T
-	client       *http.Client
-	origin, csrf string
+	t                     *testing.T
+	client                *http.Client
+	origin, csrf          string
+	csrfUser, csrfSession string
+}
+
+func (c *scanHTTPSClient) refreshCSRF() {
+	c.t.Helper()
+	var response struct {
+		Token     string `json:"token"`
+		UserID    string `json:"user_id"`
+		SessionID string `json:"session_id"`
+	}
+	c.request(http.MethodGet, "/auth/csrf", nil, http.StatusOK, &response)
+	if response.Token == "" || response.UserID == "" || response.SessionID == "" {
+		c.t.Fatal("CSRF response omitted its token or session identity")
+	}
+	if c.csrfUser != "" && (response.UserID != c.csrfUser || response.SessionID != c.csrfSession) {
+		c.t.Fatal("compiled test client account or session changed")
+	}
+	c.csrfUser, c.csrfSession, c.csrf = response.UserID, response.SessionID, response.Token
 }
 
 func (c *scanHTTPSClient) request(method, path string, body any, want int, result any, extra ...http.Header) http.Header {
 	c.t.Helper()
+	if method != http.MethodGet && method != http.MethodHead && c.csrf != "" {
+		c.refreshCSRF()
+	}
 	var input io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -624,11 +672,7 @@ func TestCompiledCLIHTTPSNativeIngestionInEmbeddedAndStandaloneModes(t *testing.
 			}
 			api := &scanHTTPSClient{t: t, client: client, origin: proxy.URL}
 			api.request("POST", "/auth/login", map[string]string{"username": "owner", "password": password}, 200, nil)
-			var csrf struct {
-				Token string `json:"token"`
-			}
-			api.request("GET", "/auth/csrf", nil, 200, &csrf)
-			api.csrf = csrf.Token
+			api.refreshCSRF()
 			if !embedded {
 				api.request("GET", "/health/ready", nil, 503, nil)
 			}

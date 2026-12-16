@@ -216,11 +216,7 @@ func runCompiledAlbumBatchCrash(t *testing.T, covers bool) {
 	waitCLIListener(t, address)
 	api := &scanHTTPSClient{t: t, client: client, origin: proxy.URL}
 	api.request("POST", "/auth/login", map[string]string{"username": "owner", "password": password}, 200, nil)
-	var csrf struct {
-		Token string `json:"token"`
-	}
-	api.request("GET", "/auth/csrf", nil, 200, &csrf)
-	api.csrf = csrf.Token
+	api.refreshCSRF()
 	var accepted jobs.Job
 	if covers {
 		request := access.CoverBatchRequest{Targets: []access.CoverBatchSelection{}}

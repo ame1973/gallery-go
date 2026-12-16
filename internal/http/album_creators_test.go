@@ -37,6 +37,7 @@ func TestAlbumCreatorHTTPModesHistoryScopesAndSourceOutage(t *testing.T) {
 	if changed.Version != 2 || changed.Mode != "person" || changed.PersonID == nil || *changed.PersonID != "manual-creator" || changed.MappedPersonID == nil || *changed.MappedPersonID != "mapped-creator" || changed.OverridePersonID == nil || *changed.OverridePersonID != "manual-creator" {
 		t.Fatal("manual association lost provenance or version", changed)
 	}
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
 	meAfter := decodeResponse[auth.User](t, f.reader.request("GET", "/api/v2/auth/me", nil, "", ""), 200)
 	if meAfter.ScopeID == meBefore.ScopeID {
 		t.Fatal("creator graph removal did not invalidate old aggregate/snapshot scope")
@@ -59,6 +60,7 @@ func TestAlbumCreatorHTTPModesHistoryScopesAndSourceOutage(t *testing.T) {
 	if none.Mode != "none" || none.PersonID != nil || none.OverridePersonID != nil || none.MappedPersonID == nil || none.Version != 3 {
 		t.Fatal("explicit no-creator mode lost indexed fallback", none)
 	}
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
 	if err := os.Rename(f.source, f.source+"-unmounted"); err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +69,7 @@ func TestAlbumCreatorHTTPModesHistoryScopesAndSourceOutage(t *testing.T) {
 	if restored.PersonID == nil || *restored.PersonID != "mapped-creator" || restored.Mode != "mapped" || restored.OverridePersonID != nil || restored.Version != 4 {
 		t.Fatal("mapped restoration probed missing source or lost provenance", restored)
 	}
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
 	replayed := f.admin.request("PUT", path, body, initial.Header().Get("ETag"), key)
 	if value := decodeResponse[access.AlbumCreator](t, replayed, 200); !reflect.DeepEqual(value, changed) || replayed.Header().Get("ETag") != response.Header().Get("ETag") {
 		t.Fatal("creator history was retargeted by newer choices", value, changed)

@@ -34,6 +34,7 @@ func verifyCompiledPersonMapping(t *testing.T, api *scanHTTPSClient, source libr
 	if err != nil {
 		t.Fatal(err)
 	}
+	api.refreshCSRF()
 	request.Header.Set("Origin", api.origin)
 	request.Header.Set("X-CSRF-Token", api.csrf)
 	request.Header.Set("Content-Type", "application/json")

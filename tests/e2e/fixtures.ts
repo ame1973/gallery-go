@@ -2,6 +2,8 @@ import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { components } from '../../web/src/lib/api/schema';
+import { testOperator } from './test-operator';
+import { withTestOperatorLock } from './operator-serialization.mjs';
 
 export type Account = {
   user: components['schemas']['User'];
@@ -10,6 +12,7 @@ export type Account = {
 
 export type Administrator = {
   api: APIRequestContext;
+  raw: APIRequestContext;
   headers: { Origin: string; 'X-CSRF-Token': string };
 };
 
@@ -19,24 +22,30 @@ export const test = base.extend<{ account: Account }, { administrator: Administr
       const password = process.env.GALLERYGO_TEST_PASSWORD;
       if (!password) throw new Error('Missing generated test bootstrap password');
       const origin = 'https://127.0.0.1:4318';
-      const api = await playwright.request.newContext({
+      const raw = await playwright.request.newContext({
         baseURL: origin,
         ignoreHTTPSErrors: true,
         extraHTTPHeaders: { Origin: origin },
       });
       try {
-        const login = await api.post('/api/v2/auth/login', {
-          data: { username: 'e2e-owner', password },
+        const identity = await withTestOperatorLock(origin, password, async () => {
+          const login = await raw.post('/api/v2/auth/login', {
+            data: { username: 'e2e-owner', password },
+          });
+          expect(login.status()).toBe(200);
+          const response = await raw.get('/api/v2/auth/csrf');
+          expect(response.status()).toBe(200);
+          return (await response.json()) as { token: string; user_id: string; session_id: string };
         });
-        expect(login.status()).toBe(200);
-        const response = await api.get('/api/v2/auth/csrf');
-        expect(response.status()).toBe(200);
-        const { token } = (await response.json()) as { token: string };
-        const headers = { Origin: origin, 'X-CSRF-Token': token };
-        await use({ api, headers });
+        if (!identity.token || !identity.user_id || !identity.session_id) {
+          throw new Error('Test administrator identity is incomplete');
+        }
+        const headers = { Origin: origin, 'X-CSRF-Token': identity.token };
+        const api = testOperator(raw, origin, password, identity, headers);
+        await use({ api, raw, headers });
         expect((await api.post('/api/v2/auth/logout', { headers })).status()).toBe(204);
       } finally {
-        await api.dispose();
+        await raw.dispose();
       }
     },
     { scope: 'worker' },
