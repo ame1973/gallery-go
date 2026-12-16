@@ -1,0 +1,304 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../app/App';
+import type { components } from '../../lib/api/schema';
+
+type User = components['schemas']['AuthenticatedUser'];
+const original: User = {
+  id: 'original-account',
+  username: 'original',
+  role: 'user',
+  active: true,
+  scope_id: 'original-scope',
+  session_id: 'original-session',
+  version: 1,
+  download_original: false,
+};
+const replacement: User = {
+  ...original,
+  id: 'replacement-account',
+  username: 'replacement',
+  scope_id: 'replacement-scope',
+  session_id: 'replacement-session',
+};
+const sameAccount: User = { ...original, session_id: 'replacement-session' };
+const marker = ['private-cache', 'newer-login'];
+const conflict = 'Your account changed during this request. Refresh and try again.';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function setup(initial?: User | null) {
+  let server: User | null = original;
+  const pending: Array<(response: Response) => void> = [];
+  const fetch = vi.fn(async (request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith('/auth/login')) {
+      return new Promise<Response>((resolve) => pending.push(resolve));
+    }
+    if (path.endsWith('/auth/me')) {
+      return server ? Response.json(server) : new Response(null, { status: 401 });
+    }
+    if (path.endsWith('/auth/sessions')) {
+      if (!server) return new Response(null, { status: 401 });
+      return Response.json(
+        { items: [], next_cursor: null, has_more: false },
+        {
+          headers: {
+            'X-GalleryGo-Expected-User': server.id,
+            'X-GalleryGo-Expected-Scope': server.scope_id,
+          },
+        },
+      );
+    }
+    throw new Error(`Unexpected request: ${request.method} ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  if (initial !== undefined) client.setQueryData(['auth', 'me'], initial);
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/login']}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const release = (response: Response) => {
+    const resolve = pending.shift();
+    if (!resolve) throw new Error('No pending login');
+    resolve(response);
+  };
+  return {
+    client,
+    fetch,
+    unmount: view.unmount,
+    release,
+    setCurrent(user: User | null) {
+      server = user;
+      act(() => client.setQueryData(['auth', 'me'], user));
+    },
+    setServer(user: User | null) {
+      server = user;
+    },
+    async finish(response: Response) {
+      await act(async () => release(response));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    },
+  };
+}
+
+async function startLogin(fetch: ReturnType<typeof setup>['fetch'], count = 1) {
+  await screen.findByRole('heading', { name: /^Sign in$/ });
+  const username = screen.getByLabelText('Username');
+  const password = screen.getByLabelText('Password', { exact: true });
+  await userEvent.clear(username);
+  await userEvent.clear(password);
+  await userEvent.type(username, 'original');
+  await userEvent.type(password, 'a private login password');
+  await userEvent.click(screen.getByRole('button', { name: /^Sign in$/ }));
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([request]) => request.url.endsWith('/auth/login')),
+    ).toHaveLength(count),
+  );
+}
+
+function holdCancellation(client: QueryClient) {
+  const real = client.cancelQueries.bind(client);
+  let resume!: () => void;
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const call = vi.spyOn(client, 'cancelQueries').mockImplementation(async (...args) => {
+    await real(...args);
+    await held;
+  });
+  return { call, resume };
+}
+
+describe('login completion identity', () => {
+  it('accepts an ordinary login when the known session has not changed', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    await app.finish(Response.json(original));
+    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(original);
+  });
+
+  it.each([
+    ['another account', replacement],
+    ['another session of the same account', sameAccount],
+  ])('does not overwrite %s after an older login response', async (_label, next) => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.setCurrent(next);
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(next);
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+    expect(screen.queryByRole('heading', { name: 'Account security' })).not.toBeInTheDocument();
+  });
+
+  it('clears private queries if the newer known state is logged out', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.setCurrent(null);
+    app.client.setQueryData(marker, 'private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toBeNull();
+    expect(app.client.getQueryData(marker)).toBeUndefined();
+  });
+
+  it('rejects a result after the known identity changes away and back', async () => {
+    const app = setup(original);
+    await startLogin(app.fetch);
+    app.setCurrent(replacement);
+    app.setCurrent(original);
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
+  it('rejects a result when the cached query was replaced with equivalent data', async () => {
+    const app = setup(original);
+    await startLogin(app.fetch);
+    act(() => {
+      app.client.removeQueries({ queryKey: ['auth', 'me'], exact: true });
+      app.client.setQueryData(['auth', 'me'], original);
+    });
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
+  it('rejects a result if a previously absent auth query appears and disappears', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.setCurrent(replacement);
+    act(() => app.client.removeQueries({ queryKey: ['auth', 'me'], exact: true }));
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
+  it('rejects a result if the same query is reset and returns to its initial count', async () => {
+    const app = setup(original);
+    await startLogin(app.fetch);
+    app.setCurrent(replacement);
+    await act(async () => app.client.resetQueries({ queryKey: ['auth', 'me'], exact: true }));
+    app.setCurrent(original);
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
+  it.each([
+    ['success', () => Response.json(original), false],
+    ['failure', () => Response.json({ code: 'INVALID_CREDENTIALS' }, { status: 401 }), false],
+    ['stale completion', () => Response.json(original), true],
+  ])('releases the query-cache observer after login %s', async (_label, response, stale) => {
+    const app = setup();
+    const cache = app.client.getQueryCache();
+    const originalSubscribe = cache.subscribe.bind(cache);
+    let active = 0;
+    const observe = vi.spyOn(cache, 'subscribe').mockImplementation((listener) => {
+      active++;
+      const unsubscribe = originalSubscribe(listener);
+      return () => {
+        active--;
+        unsubscribe();
+      };
+    });
+    await startLogin(app.fetch);
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect(active).toBe(1);
+    if (stale) app.setCurrent(replacement);
+    await app.finish(response());
+    await waitFor(() => expect(active).toBe(0));
+  });
+
+  it('rechecks the known session after cancelling prior queries', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    const held = holdCancellation(app.client);
+    await act(async () => app.release(Response.json(original)));
+    await waitFor(() => expect(held.call).toHaveBeenCalled());
+    app.setCurrent(replacement);
+    app.client.setQueryData(marker, 'newer private data');
+    await act(async () => held.resume());
+    await waitFor(() => expect(app.client.isMutating()).toBe(0));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(replacement);
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
+  it('keeps observing after the login page unmounts and releases the observer', async () => {
+    const app = setup();
+    const cache = app.client.getQueryCache();
+    const originalSubscribe = cache.subscribe.bind(cache);
+    let active = 0;
+    vi.spyOn(cache, 'subscribe').mockImplementation((listener) => {
+      active++;
+      const unsubscribe = originalSubscribe(listener);
+      return () => {
+        active--;
+        unsubscribe();
+      };
+    });
+    await startLogin(app.fetch);
+    app.unmount();
+    app.setCurrent(replacement);
+    app.client.setQueryData(marker, 'newer private data');
+    await app.finish(Response.json(original));
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(replacement);
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+    await waitFor(() => expect(active).toBe(0));
+  });
+
+  it('rejects a login response with an incomplete session identity', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.client.setQueryData(marker, 'private data');
+    await app.finish(Response.json({ ...original, session_id: '' }));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBe('private data');
+  });
+
+  it('replaces a previous conflict with a later invalid-credentials error', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.setCurrent(replacement);
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    await startLogin(app.fetch, 2);
+    await app.finish(Response.json({ code: 'INVALID_CREDENTIALS' }, { status: 401 }));
+    expect(await screen.findByText('The username or password is incorrect.')).toBeInTheDocument();
+    expect(screen.queryByText(conflict)).not.toBeInTheDocument();
+  });
+
+  it('allows a deliberate retry after the known identity changed', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.setCurrent(replacement);
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    app.setServer(original);
+    await startLogin(app.fetch, 2);
+    await app.finish(Response.json(original));
+    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(original);
+  });
+});

@@ -51,9 +51,10 @@ Security-page and rating actions compare their displayed account, scope, and ses
 with the CSRF response. The token is bound to that session and scope, and protected
 transactions also recheck the authenticated snapshot. A client that obtains a new
 token after an identity change without comparing it to its displayed page can still
-act on stale context. Security-page logout and password completions also revalidate
-rather than overwrite a newer known identity. Other clients and future mutation
-screens can remain affected, and delayed cookie responses are not fixed.
+act on stale context. Login, logout and password completions also avoid overwriting
+certain newer known session-cache updates and request revalidation instead. Other
+clients and future mutation screens can remain affected, and delayed cookie
+responses are not fixed.
 These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and
 cannot cover unobserved rollback or failed persistence. See [authentication

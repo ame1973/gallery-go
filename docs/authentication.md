@@ -53,6 +53,19 @@ underscores, or hyphens, starting with a letter or digit.
    `X-CSRF-Token` together with the same-origin browser request.
 6. `POST /api/v2/auth/logout` revokes the current session and expires its cookie.
 
+The login page captures its known `/auth/me` query and successful-update count when
+submitting credentials, then observes query-cache changes until that attempt settles.
+Before applying the result, and again after cancelling previous queries, it rejects
+known identity changes, including a query that was replaced or changed and restored;
+it also validates the returned session identity. The observer is released after the
+attempt succeeds or fails, even if the login page unmounts. A mismatch marks the
+session query stale, preserves a newer known identity, clears other cached queries if
+the known session is unauthenticated, and shows a conflict instead of automatically
+retrying. The login may already have succeeded and set a cookie; refresh the session
+before choosing what to do. An inactive query may not immediately refetch. These
+checks do not observe an unknown cookie change or prevent a delayed `Set-Cookie`
+response.
+
 The CSRF token is bound to the session and its current authorization scope. It is
 stable only until either changes and is never saved in localStorage. An old token
 returns `403 CSRF_REJECTED` after a scope change even when the session remains valid;

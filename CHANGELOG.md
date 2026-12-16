@@ -21,6 +21,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Prevent an older login completion from overwriting a newer known session-cache
+  update; require a fresh decision instead of replaying the login automatically.
+  Delayed browser cookie responses remain a separate unresolved risk.
+
 - Prevent late security-page logout and password completions from overwriting a
   newer known identity or password scope; revalidate the session instead. This
   does not fix delayed browser cookie responses.

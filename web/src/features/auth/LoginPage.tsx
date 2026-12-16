@@ -1,26 +1,74 @@
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useNavigate } from 'react-router';
 import { Field } from '../../components/ui/field';
-import { errorMessage, signIn } from './api';
+import { errorMessage, signIn, validSessionActor } from './api';
+import type { components } from '../../lib/api/schema';
 import { loginSchema } from './forms';
+import { refreshAfterStaleCompletion } from './session-completion';
+
+function authSnapshot(client: QueryClient) {
+  const query = client.getQueryCache().find({ queryKey: ['auth', 'me'], exact: true });
+  return { query, updates: query?.state.dataUpdateCount, data: query?.state.data };
+}
+
+// Observe transitions as well as the final snapshot so an absent -> present ->
+// absent query, or a reset back to the original state, cannot hide a change.
+function observeAuth(client: QueryClient) {
+  const initial = authSnapshot(client);
+  let changed = false;
+  const same = () => {
+    const current = authSnapshot(client);
+    return (
+      current.query === initial.query &&
+      current.updates === initial.updates &&
+      current.data === initial.data
+    );
+  };
+  const unsubscribe = client.getQueryCache().subscribe(() => {
+    if (!same()) changed = true;
+  });
+  return { unchanged: () => !changed && same(), dispose: unsubscribe };
+}
+
+type LoginAttempt = {
+  input: components['schemas']['LoginRequest'];
+  observation: ReturnType<typeof observeAuth>;
+};
 
 export function LoginPage() {
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [contextChanged, setContextChanged] = useState(false);
   const form = useForm({ resolver: zodResolver(loginSchema) });
   const login = useMutation({
-    mutationFn: signIn,
-    onSuccess: async (user) => {
-      // Private query data never survives an account change.
+    mutationFn: ({ input }: LoginAttempt) => signIn(input),
+    onSuccess: async (user, { observation }) => {
+      const current = () => observation.unchanged();
+      const rejectStale = async () => {
+        setContextChanged(true);
+        await refreshAfterStaleCompletion(queryClient);
+      };
+      if (!validSessionActor(user) || !current()) {
+        await rejectStale();
+        return;
+      }
+      // Private query data never survives an accepted account change.
       await queryClient.cancelQueries();
+      if (!current()) {
+        await rejectStale();
+        return;
+      }
       queryClient.clear();
       queryClient.setQueryData(['auth', 'me'], user);
       await navigate('/settings/security', { replace: true });
     },
+    onSettled: (_user, _error, { observation }) => observation.dispose(),
   });
   const label = (id: string) => intl.formatMessage({ id });
 
@@ -33,7 +81,13 @@ export function LoginPage() {
         <p className="intro">
           <FormattedMessage id="auth.signInDescription" />
         </p>
-        <form noValidate onSubmit={form.handleSubmit((input) => login.mutate(input))}>
+        <form
+          noValidate
+          onSubmit={form.handleSubmit((input) => {
+            setContextChanged(false);
+            login.mutate({ input, observation: observeAuth(queryClient) });
+          })}
+        >
           <Field
             id="username"
             label={label('auth.username')}
@@ -59,9 +113,9 @@ export function LoginPage() {
                 : undefined
             }
           />
-          {login.isError && (
+          {(login.isError || contextChanged) && (
             <p className="error-message" role="alert">
-              {label(errorMessage(login.error))}
+              {label(contextChanged ? 'auth.conflict' : errorMessage(login.error))}
             </p>
           )}
           <button className="button" disabled={login.isPending} type="submit">

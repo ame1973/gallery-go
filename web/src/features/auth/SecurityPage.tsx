@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { QueryClient, UseMutationResult } from '@tanstack/react-query';
+import type { UseMutationResult } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
@@ -22,6 +22,7 @@ import type { AuthenticatedUser, Session, SessionActor } from './api';
 import type { components } from '../../lib/api/schema';
 import { listSessions } from './session-read';
 import { passwordSchema } from './forms';
+import { refreshAfterStaleCompletion } from './session-completion';
 
 function sameSession(current: AuthenticatedUser | null | undefined, actor: SessionActor) {
   return (
@@ -31,17 +32,6 @@ function sameSession(current: AuthenticatedUser | null | undefined, actor: Sessi
     current.id === actor.id &&
     current.session_id === actor.session_id
   );
-}
-
-// Invalidate the session read after a stale completion. If its cached result
-// is unauthenticated, discard private queries without touching a newer session.
-async function refreshAfterStaleCompletion(client: QueryClient) {
-  await client.invalidateQueries({ queryKey: ['auth', 'me'] });
-  if (client.getQueryData<AuthenticatedUser | null>(['auth', 'me']) === null) {
-    client.removeQueries({
-      predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me',
-    });
-  }
 }
 
 export function SecurityPage() {
