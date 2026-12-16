@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +29,7 @@ const marker = ['private-cache', 'newer-login'];
 const conflict = 'Your account changed during this request. Refresh and try again.';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -273,7 +274,8 @@ describe('login completion identity', () => {
     await startLogin(app.fetch);
     app.client.setQueryData(marker, 'private data');
     await app.finish(Response.json({ ...original, session_id: '' }));
-    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in could not be confirmed');
+    expect(screen.getByRole('link', { name: 'Check current session' })).toBeInTheDocument();
     expect(app.client.getQueryData(marker)).toBe('private data');
   });
 
@@ -287,6 +289,86 @@ describe('login completion identity', () => {
     await app.finish(Response.json({ code: 'INVALID_CREDENTIALS' }, { status: 401 }));
     expect(await screen.findByText('The username or password is incorrect.')).toBeInTheDocument();
     expect(screen.queryByText(conflict)).not.toBeInTheDocument();
+  });
+
+  it('releases its observer even if session revalidation is still pending', async () => {
+    const app = setup();
+    const cache = app.client.getQueryCache();
+    const originalSubscribe = cache.subscribe.bind(cache);
+    let active = 0;
+    vi.spyOn(cache, 'subscribe').mockImplementation((listener) => {
+      active++;
+      const unsubscribe = originalSubscribe(listener);
+      return () => {
+        active--;
+        unsubscribe();
+      };
+    });
+    const refresh = vi
+      .spyOn(app.client, 'invalidateQueries')
+      .mockImplementation(() => new Promise<void>(() => {}));
+    await startLogin(app.fetch);
+    await app.finish(Response.json({ code: 'INTERNAL_ERROR' }, { status: 500 }));
+    expect(refresh).toHaveBeenCalled();
+    expect(active).toBe(0);
+    expect(await screen.findByRole('link', { name: 'Check current session' })).toBeInTheDocument();
+  });
+
+  it('bounds an unanswered login and lets the user check a session that may exist', async () => {
+    const app = setup(null);
+    const cache = app.client.getQueryCache();
+    const originalSubscribe = cache.subscribe.bind(cache);
+    let active = 0;
+    vi.spyOn(cache, 'subscribe').mockImplementation((listener) => {
+      active++;
+      const unsubscribe = originalSubscribe(listener);
+      return () => {
+        active--;
+        unsubscribe();
+      };
+    });
+    await screen.findByRole('heading', { name: /^Sign in$/ });
+    await userEvent.type(screen.getByLabelText('Username'), 'original');
+    await userEvent.type(
+      screen.getByLabelText('Password', { exact: true }),
+      'a private login password',
+    );
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Sign in$/ }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(
+      app.fetch.mock.calls.filter(([request]) => request.url.endsWith('/auth/login')),
+    ).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const timedRequest = app.fetch.mock.calls.find(([request]) =>
+      request.url.endsWith('/auth/login'),
+    );
+    expect(timedRequest?.[0].signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(
+      await screen.findByText(
+        'Sign-in could not be confirmed and may have succeeded. Check the current session before trying again.',
+      ),
+    ).toBeInTheDocument();
+    const requests = app.fetch.mock.calls.filter(([request]) =>
+      request.url.endsWith('/auth/login'),
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]![0].signal.aborted).toBe(true);
+    await waitFor(() => expect(active).toBe(0));
+    await act(async () => app.release(Response.json(original)));
+    expect(screen.getByRole('heading', { name: /^Sign in$/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Check current session' }));
+    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(original);
+    expect(
+      app.fetch.mock.calls.filter(([request]) => request.url.endsWith('/auth/login')),
+    ).toHaveLength(1);
   });
 
   it('allows a deliberate retry after the known identity changed', async () => {

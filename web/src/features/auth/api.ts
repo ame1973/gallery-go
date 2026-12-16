@@ -66,13 +66,53 @@ export async function sessionSecurityHeaders(actor: SessionActor, signal?: Abort
   return { Origin: window.location.origin, 'X-CSRF-Token': data.token };
 }
 
+const loginDeadline = 15_000;
+// The server emits these rejections before creating a session. Other responses
+// may originate from an intermediary and do not establish the login outcome.
+const knownLoginRejections: Readonly<Record<number, string>> = {
+  400: 'INVALID_JSON',
+  401: 'INVALID_CREDENTIALS',
+  403: 'ORIGIN_REJECTED',
+  409: 'VERSION_CONFLICT',
+  413: 'BODY_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
+  422: 'VALIDATION_FAILED',
+  429: 'RATE_LIMITED',
+};
+
 export async function signIn(body: components['schemas']['LoginRequest']) {
-  const { data, error } = await api.POST('/auth/login', {
-    body,
-    params: { header: { Origin: window.location.origin } },
+  const controller = new AbortController();
+  let timer = 0;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = window.setTimeout(() => {
+      controller.abort();
+      reject(new APIError('LOGIN_UNCERTAIN'));
+    }, loginDeadline);
   });
-  if (!data) throw failure(error);
-  return data;
+  try {
+    const { data, error, response } = await Promise.race([
+      api.POST('/auth/login', {
+        body,
+        signal: controller.signal,
+        params: { header: { Origin: window.location.origin } },
+      }),
+      deadline,
+    ]);
+    if (!data) {
+      const knownRejection = knownLoginRejections[response.status];
+      if (!knownRejection || error?.code !== knownRejection) {
+        throw new APIError('LOGIN_UNCERTAIN', error?.request_id);
+      }
+      throw failure(error);
+    }
+    if (!validSessionActor(data)) throw new APIError('LOGIN_UNCERTAIN');
+    return data;
+  } catch (error) {
+    if (error instanceof APIError) throw error;
+    throw new APIError('LOGIN_UNCERTAIN');
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export async function signOut(actor: SessionActor) {
@@ -111,6 +151,8 @@ export function errorMessage(error: unknown) {
   switch (error.code) {
     case 'INVALID_CREDENTIALS':
       return 'auth.invalidCredentials';
+    case 'LOGIN_UNCERTAIN':
+      return 'auth.loginUncertain';
     case 'RATE_LIMITED':
       return 'auth.rateLimited';
     case 'ORIGIN_REJECTED':

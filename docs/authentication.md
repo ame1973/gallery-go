@@ -53,6 +53,18 @@ underscores, or hyphens, starting with a letter or digit.
    `X-CSRF-Token` together with the same-origin browser request.
 6. `POST /api/v2/auth/logout` revokes the current session and expires its cookie.
 
+The browser schedules a 15-second sign-in deadline and does not automatically
+retry the request. Timer throttling or page suspension can delay that deadline.
+A timeout, transport failure, unrecognized response, or successful response with
+an invalid session identity may occur after the server committed the login. The
+page reports the result as uncertain and offers **Check current session**; use it
+before deciding whether to submit credentials again. That check waits for an
+in-flight `/auth/me` revalidation instead of redirecting immediately from a
+cached anonymous result.
+Aborting the browser request does not guarantee server cancellation or prevent a
+late response from affecting a cookie. This browser deadline does not change API
+server deadlines or impose a timeout on other clients.
+
 The login page captures its known `/auth/me` query and successful-update count when
 submitting credentials, then observes query-cache changes until that attempt settles.
 Before applying the result, and again after cancelling previous queries, it rejects

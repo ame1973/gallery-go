@@ -108,6 +108,36 @@ test('a real HTTPS session cannot mutate without same-origin CSRF', async ({
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
+test('an uncertain login offers a fresh session check without automatically retrying', async ({
+  page,
+  context,
+  account,
+}) => {
+  await page.goto('/settings/security');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  let attempts = 0;
+  await page.route('**/api/v2/auth/login', async (route) => {
+    attempts += 1;
+    await route.abort('failed');
+  });
+  await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
+  expect(attempts).toBe(1);
+
+  // A separate real HTTPS login models a session that exists after an uncertain
+  // response; it does not claim that the intercepted browser request succeeded.
+  const established = await context.request.post('/api/v2/auth/login', {
+    headers: { Origin: 'https://127.0.0.1:4318' },
+    data: { username: account.user.username, password: account.password },
+  });
+  expect(established.status()).toBe(200);
+  await page.getByRole('link', { name: 'Check current session' }).click();
+  await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+  expect(attempts).toBe(1);
+});
+
 test('a stale security page cannot sign out a newer session of the same account', async ({
   page,
   context,

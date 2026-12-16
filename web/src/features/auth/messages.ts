@@ -46,6 +46,9 @@ const en = {
   'auth.usernameRule': 'Use a username of 3–64 letters, digits, dots, underscores, or hyphens.',
   'auth.passwordMismatch': 'The new passwords do not match.',
   'auth.invalidCredentials': 'The username or password is incorrect.',
+  'auth.loginUncertain':
+    'Sign-in could not be confirmed and may have succeeded. Check the current session before trying again.',
+  'auth.checkSession': 'Check current session',
   'auth.rateLimited': 'Too many attempts. Wait 15 minutes before trying again.',
   'auth.originRejected': 'Open the HTTPS address configured for this server before signing in.',
   'auth.csrfRejected': 'The security token changed. Try the action again.',
@@ -109,6 +112,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.usernameRule': '使用者名稱須為 3–64 個英文字母、數字、句點、底線或連字號。',
     'auth.passwordMismatch': '兩次輸入的新密碼不一致。',
     'auth.invalidCredentials': '使用者名稱或密碼不正確。',
+    'auth.loginUncertain':
+      '無法確認是否已登入，伺服器可能已完成登入。請先檢查目前的工作階段，再決定是否重試。',
+    'auth.checkSession': '檢查目前的工作階段',
     'auth.rateLimited': '嘗試次數過多，請等待 15 分鐘後再試。',
     'auth.originRejected': '請先開啟伺服器設定的 HTTPS 網址，再進行登入。',
     'auth.csrfRejected': '安全權杖已變更，請再試一次。',
@@ -165,6 +171,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.usernameRule': '用户名须为 3–64 个英文字母、数字、句点、下划线或连字符。',
     'auth.passwordMismatch': '两次输入的新密码不一致。',
     'auth.invalidCredentials': '用户名或密码不正确。',
+    'auth.loginUncertain':
+      '无法确认是否已登录，服务器可能已完成登录。请先检查当前会话，再决定是否重试。',
+    'auth.checkSession': '检查当前会话',
     'auth.rateLimited': '尝试次数过多，请等待 15 分钟后重试。',
     'auth.originRejected': '请先打开服务器配置的 HTTPS 地址，再进行登录。',
     'auth.csrfRejected': '安全令牌已更改，请重试。',

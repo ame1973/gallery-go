@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useNavigate } from 'react-router';
 import { Field } from '../../components/ui/field';
-import { errorMessage, signIn, validSessionActor } from './api';
+import { APIError, errorMessage, signIn, validSessionActor } from './api';
 import type { components } from '../../lib/api/schema';
 import { loginSchema } from './forms';
 import { refreshAfterStaleCompletion } from './session-completion';
@@ -48,6 +48,12 @@ export function LoginPage() {
   const form = useForm({ resolver: zodResolver(loginSchema) });
   const login = useMutation({
     mutationFn: ({ input }: LoginAttempt) => signIn(input),
+    retry: false,
+    onError: (error) => {
+      if (error instanceof APIError && error.code === 'LOGIN_UNCERTAIN') {
+        void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+      }
+    },
     onSuccess: async (user, { observation }) => {
       const current = () => observation.unchanged();
       const rejectStale = async () => {
@@ -116,6 +122,14 @@ export function LoginPage() {
           {(login.isError || contextChanged) && (
             <p className="error-message" role="alert">
               {label(contextChanged ? 'auth.conflict' : errorMessage(login.error))}
+              {!contextChanged &&
+                login.error instanceof APIError &&
+                login.error.code === 'LOGIN_UNCERTAIN' && (
+                  <>
+                    {' '}
+                    <Link to="/settings/security">{label('auth.checkSession')}</Link>
+                  </>
+                )}
             </p>
           )}
           <button className="button" disabled={login.isPending} type="submit">

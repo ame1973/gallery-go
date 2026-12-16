@@ -12,7 +12,8 @@ export function RequireSession() {
     networkMode: 'always',
     refetchInterval: 60_000,
   });
-  if (user.isPending)
+  // A cached anonymous result is not authoritative while revalidation is running.
+  if (user.isPending || (user.data === null && user.isFetching))
     return (
       <main>
         <p role="status">

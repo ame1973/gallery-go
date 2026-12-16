@@ -21,6 +21,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Schedule a browser login deadline and show an uncertain-result recovery path on
+  timeouts, transport failures and unrecognized responses, without automatic retries.
+  Checking an existing session now waits for a cached anonymous state to revalidate.
+
 - Prevent an older login completion from overwriting a newer known session-cache
   update; require a fresh decision instead of replaying the login automatically.
   Delayed browser cookie responses remain a separate unresolved risk.
