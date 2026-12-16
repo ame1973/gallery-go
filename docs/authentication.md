@@ -193,6 +193,11 @@ authentication-response ordering across browser accounts.
 - `DELETE /api/v2/auth/sessions/{session_id}` revokes one owned session. Hidden or
   nonexistent sessions return 404; revoking the current session expires its cookie.
 
+After a successful password change, the security page clears the password fields
+and retains the confirmation through the expected scope rotation. A later account,
+session or scope change clears that confirmation; a new password submission clears
+it before sending another request.
+
 The security page sends [read identity expectations](#optional-read-identity-expectations)
 for each session-list page and requires both matching response echoes. It hides
 previous rows and the confirmation dialog during a refresh or revocation, then

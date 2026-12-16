@@ -60,10 +60,7 @@ export function SecurityPage() {
         <FormattedMessage id="auth.galleryPending" />
       </p>
       <div className="security-layout">
-        <PasswordForm
-          key={JSON.stringify(['password', user.id, user.scope_id, user.session_id])}
-          user={user}
-        />
+        <PasswordPanel key={JSON.stringify(['password', user.id, user.session_id])} user={user} />
         <SessionList
           key={JSON.stringify(['sessions', user.id, user.scope_id, user.session_id])}
           user={user}
@@ -73,7 +70,41 @@ export function SecurityPage() {
   );
 }
 
-function PasswordForm({ user }: { user: AuthenticatedUser }) {
+// Keep the confirmation across the password operation's own scope rotation,
+// while discarding form inputs and confirmation on any other identity change.
+function PasswordPanel({ user }: { user: AuthenticatedUser }) {
+  const [observedScope, setObservedScope] = useState(user.scope_id);
+  const [confirmedScope, setConfirmedScope] = useState<string | null>(null);
+  if (observedScope !== user.scope_id) {
+    setObservedScope(user.scope_id);
+    if (confirmedScope !== user.scope_id) setConfirmedScope(null);
+  }
+  return (
+    <PasswordForm
+      key={user.scope_id}
+      user={user}
+      confirmed={confirmedScope === user.scope_id}
+      onStart={() => setConfirmedScope(null)}
+      onSaved={(updated) => {
+        if (updated.id === user.id && updated.session_id === user.session_id) {
+          setConfirmedScope(updated.scope_id);
+        }
+      }}
+    />
+  );
+}
+
+function PasswordForm({
+  user,
+  confirmed,
+  onStart,
+  onSaved,
+}: {
+  user: AuthenticatedUser;
+  confirmed: boolean;
+  onStart: () => void;
+  onSaved: (user: AuthenticatedUser) => void;
+}) {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const form = useForm({ resolver: zodResolver(passwordSchema) });
@@ -91,6 +122,7 @@ function PasswordForm({ user }: { user: AuthenticatedUser }) {
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me',
       });
+      onSaved(user);
       queryClient.setQueryData(['auth', 'me'], user);
     },
   });
@@ -106,7 +138,10 @@ function PasswordForm({ user }: { user: AuthenticatedUser }) {
       </p>
       <form
         noValidate
-        onSubmit={form.handleSubmit((input) => mutation.mutate({ actor: user, input }))}
+        onSubmit={form.handleSubmit((input) => {
+          onStart();
+          mutation.mutate({ actor: user, input });
+        })}
       >
         <Field
           id="current-password"
@@ -152,7 +187,7 @@ function PasswordForm({ user }: { user: AuthenticatedUser }) {
             {label(errorMessage(mutation.error))}
           </p>
         )}
-        {mutation.isSuccess && (
+        {confirmed && (
           <p role="status">
             <FormattedMessage id="auth.passwordSaved" />
           </p>

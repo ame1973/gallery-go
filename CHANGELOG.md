@@ -16,6 +16,9 @@ All notable public changes are recorded here. This project uses Conventional Com
   at authentication, rejecting changes before transactional authorization. This
   does not bind the page's earlier CSRF context or fix delayed cookie responses.
 
+- Keep the password-change confirmation visible after its expected scope rotation,
+  while clearing it and the form on later account, session or scope changes.
+
 - Reject original downloads, source mount markers, and still-image worker inputs
   that resolve through a symlink into source-root `.gallerygo/`. The shared source
   reader requires no-follow/no-cross-mount Linux `openat2`; cached variants and
