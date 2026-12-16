@@ -106,8 +106,9 @@ HTTPS `base_url` (default `https://localhost:8443`). A local Caddy example is in
 [deploy/readme.md](deploy/readme.md). Do not disable Secure cookies or Origin checks.
 
 Administrators can create active regular users under **Accounts**; these users
-start without library grants or original-download permission. Grant setup still
-requires the access API; see [docs/administration.md](docs/administration.md).
+start without library grants or original-download permission. Use **Groups → Set up
+access** to add a group membership and library grant as separate steps; see
+[docs/access.md](docs/access.md).
 
 At `/login`, enter the bootstrapped account credentials. `/settings/security` lets
 you change your password, inspect active sessions, revoke another session with a
@@ -169,8 +170,9 @@ to register a declared root, inspect sources and request a full scan from an act
 configured source's detail page. Follow **View scan job** for the actual result;
 source editing and reachability checks remain API-only. See
 [source setup](docs/sources.md#in-the-browser).
-Choose **Groups** or open `/admin/groups` to inspect permission-group metadata;
-changes to groups, memberships and access grants remain API-only. See
+Choose **Groups** or open `/admin/groups` to inspect permission-group metadata and
+use **Set up access** for group creation, account membership and library grants.
+Renaming, deletion, removals and album restrictions remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
 A healthy source observation is not proof of a completed inventory. Enqueue returns
 durable queued acceptance, not ingestion.

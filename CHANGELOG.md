@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Add a staged browser workflow for creating groups, adding accounts and granting
+  library access, preserving existing groups and rejecting stale versions.
+
 - Let administrators create active regular accounts in the browser, initially
   without library grants or original-download permission.
 

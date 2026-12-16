@@ -1,3 +1,4 @@
+import { accessMessages } from '../features/access/messages';
 import { authMessages } from '../features/auth/messages';
 import { jobMessages } from '../features/jobs/messages';
 import { libraryMessages } from '../features/library/messages';
@@ -15,6 +16,7 @@ const en = {
   ...sourceMessages.en,
   ...userMessages.en,
   ...groupMessages.en,
+  ...accessMessages.en,
   language: 'Language',
   pageLoading: 'Loading page…',
   title: 'Service connection',
@@ -51,6 +53,7 @@ export const messages: Record<Locale, Messages> = {
     ...sourceMessages['zh-TW'],
     ...userMessages['zh-TW'],
     ...groupMessages['zh-TW'],
+    ...accessMessages['zh-TW'],
     language: '語言',
     pageLoading: '正在載入頁面…',
     title: '服務連線',
@@ -81,6 +84,7 @@ export const messages: Record<Locale, Messages> = {
     ...sourceMessages['zh-CN'],
     ...userMessages['zh-CN'],
     ...groupMessages['zh-CN'],
+    ...accessMessages['zh-CN'],
     language: '语言',
     pageLoading: '正在加载页面…',
     title: '服务连接',

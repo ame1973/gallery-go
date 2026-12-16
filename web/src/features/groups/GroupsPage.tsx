@@ -106,9 +106,18 @@ export function GroupsPage() {
           </p>
         </div>
         {canRead && valid && (
-          <button className="button button-secondary" disabled={query.isFetching} onClick={reload}>
-            <FormattedMessage id="groups.refresh" />
-          </button>
+          <div>
+            <Link className="button" to="/admin/access">
+              <FormattedMessage id="access.navigation" />
+            </Link>{' '}
+            <button
+              className="button button-secondary"
+              disabled={query.isFetching}
+              onClick={reload}
+            >
+              <FormattedMessage id="groups.refresh" />
+            </button>
+          </div>
         )}
       </div>
       {user.role !== 'admin' || !user.active ? (

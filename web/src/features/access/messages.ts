@@ -1,0 +1,137 @@
+const en = {
+  'access.navigation': 'Set up access',
+  'access.title': 'Set up library access',
+  'access.description':
+    'Create a group, add an account, and grant the group access to a library. Each step is a separate change.',
+  'access.loading': 'Loading access settings…',
+  'access.sending': 'Saving access change…',
+  'access.readError': 'Access settings could not be loaded. Refresh and try again.',
+  'access.reload': 'Refresh access settings',
+  'access.warning':
+    'Changes are not atomic across steps. If the page resets, a session changes, or a request cannot be confirmed, refresh and inspect the current settings before trying again. These steps do not grant original downloads or override album restrictions.',
+  'access.createTitle': '1. Create a group',
+  'access.createNote':
+    'A new group has no members or grants. Names are unique and must contain 1–100 characters, at most 400 UTF-8 bytes, without control characters.',
+  'access.groupName': 'New group name',
+  'access.create': 'Create group',
+  'access.selectGroup': '2. Select a group',
+  'access.group': 'Permission group',
+  'access.noGroups': 'No groups on this page. Create one or use another page.',
+  'access.addUserTitle': '3. Add an account to the group',
+  'access.userWarning':
+    'This account can receive every permission already granted to the selected group, not just the library below. Check the group before adding the account.',
+  'access.user': 'Active regular account',
+  'access.currentGroups': 'Current group IDs',
+  'access.none': 'None',
+  'access.selected': 'Selected',
+  'access.addUser': 'Add account to group',
+  'access.grantTitle': '4. Grant library access to the group',
+  'access.grantWarning':
+    'Every current and future member of the selected group can gain access to this library. Existing groups are preserved. Album restrictions may still deny access.',
+  'access.library': 'Active library',
+  'access.grant': 'Grant group library access',
+  'access.setChanged':
+    'This setting could not be verified or changed since the list was loaded. Refresh before continuing.',
+  'access.already': 'The selected group is already present.',
+  'access.full': 'This setting already contains the maximum of 100 groups.',
+  'access.success': 'Change confirmed. Refresh to inspect current settings before the next step.',
+  'access.changed':
+    'The session or context changed; the request may have completed. Refresh and inspect the current settings.',
+  'access.conflict':
+    'The setting changed before the request could be applied. Refresh and inspect it before trying again.',
+  'access.invalid':
+    'The input or selected group was rejected. Refresh and check the current settings.',
+  'access.taken': 'That group name is already in use. Refresh and choose another name.',
+  'access.unavailable': 'A secure request identifier is unavailable. No group was created.',
+  'access.uncertain':
+    'The result could not be confirmed and may have completed. Refresh and inspect the current settings before trying again.',
+};
+type Messages = Record<keyof typeof en, string>;
+export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
+  en,
+  'zh-TW': {
+    'access.navigation': '設定存取權限',
+    'access.title': '設定圖庫存取權限',
+    'access.description': '建立群組、新增帳號，並將圖庫授權給群組。每個步驟都是獨立變更。',
+    'access.loading': '正在載入存取設定…',
+    'access.sending': '正在儲存存取變更…',
+    'access.readError': '無法載入存取設定，請重新整理後再試。',
+    'access.reload': '重新整理存取設定',
+    'access.warning':
+      '各步驟不會以單一交易完成。若頁面重設、工作階段變更或無法確認結果，請先重新整理並檢查目前設定，再決定是否重試。這些步驟不授予原始檔下載權限，也不會覆蓋相簿限制。',
+    'access.createTitle': '1. 建立群組',
+    'access.createNote':
+      '新群組沒有成員或授權。名稱不可重複，須為 1–100 個字元、最多 400 個 UTF-8 位元組，且不能包含控制字元。',
+    'access.groupName': '新群組名稱',
+    'access.create': '建立群組',
+    'access.selectGroup': '2. 選擇群組',
+    'access.group': '權限群組',
+    'access.noGroups': '此頁沒有群組。請建立群組或瀏覽其他頁。',
+    'access.addUserTitle': '3. 將帳號加入群組',
+    'access.userWarning':
+      '此帳號可能取得所選群組已有的所有權限，不限於下方圖庫。加入帳號前請先檢查群組。',
+    'access.user': '已啟用的一般帳號',
+    'access.currentGroups': '目前的群組 ID',
+    'access.none': '無',
+    'access.selected': '已選擇',
+    'access.addUser': '將帳號加入群組',
+    'access.grantTitle': '4. 將圖庫授權給群組',
+    'access.grantWarning':
+      '所選群組的所有現有及未來成員都可能取得此圖庫權限。現有群組會保留；相簿限制仍可能拒絕存取。',
+    'access.library': '已啟用的圖庫',
+    'access.grant': '授予群組圖庫存取權',
+    'access.setChanged': '無法驗證此設定，或它在清單載入後已變更。請先重新整理。',
+    'access.already': '所選群組已在清單中。',
+    'access.full': '此設定已有最多 100 個群組。',
+    'access.success': '變更已確認。請先重新整理並檢查目前設定，再進行下一步。',
+    'access.changed': '工作階段或操作內容已變更，請求可能已完成。請重新整理並檢查目前設定。',
+    'access.conflict': '設定在套用前已變更。請先重新整理並檢查，再決定是否重試。',
+    'access.invalid': '輸入或所選群組未被接受。請重新整理並檢查目前設定。',
+    'access.taken': '此群組名稱已被使用。請重新整理並選擇其他名稱。',
+    'access.unavailable': '無法產生安全的請求識別碼，尚未建立群組。',
+    'access.uncertain':
+      '無法確認結果，請求可能已完成。請先重新整理並檢查目前設定，再決定是否重試。',
+  },
+  'zh-CN': {
+    'access.navigation': '设置访问权限',
+    'access.title': '设置图库访问权限',
+    'access.description': '创建群组、添加账号，并将图库授权给群组。每个步骤都是独立变更。',
+    'access.loading': '正在加载访问设置…',
+    'access.sending': '正在保存访问变更…',
+    'access.readError': '无法加载访问设置，请刷新后重试。',
+    'access.reload': '刷新访问设置',
+    'access.warning':
+      '各步骤不会以单一事务完成。如果页面重置、会话变更或无法确认结果，请先刷新并检查当前设置，再决定是否重试。这些步骤不授予原始文件下载权限，也不会覆盖相册限制。',
+    'access.createTitle': '1. 创建群组',
+    'access.createNote':
+      '新群组没有成员或授权。名称不可重复，须为 1–100 个字符、最多 400 个 UTF-8 字节，且不能包含控制字符。',
+    'access.groupName': '新群组名称',
+    'access.create': '创建群组',
+    'access.selectGroup': '2. 选择群组',
+    'access.group': '权限群组',
+    'access.noGroups': '此页没有群组。请创建群组或浏览其他页。',
+    'access.addUserTitle': '3. 将账号加入群组',
+    'access.userWarning':
+      '此账号可能取得所选群组已有的所有权限，不限于下方图库。加入账号前请先检查群组。',
+    'access.user': '已启用的普通账号',
+    'access.currentGroups': '当前群组 ID',
+    'access.none': '无',
+    'access.selected': '已选择',
+    'access.addUser': '将账号加入群组',
+    'access.grantTitle': '4. 将图库授权给群组',
+    'access.grantWarning':
+      '所选群组的所有现有及未来成员都可能取得此图库权限。现有群组会保留；相册限制仍可能拒绝访问。',
+    'access.library': '已启用的图库',
+    'access.grant': '授予群组图库访问权',
+    'access.setChanged': '无法验证此设置，或它在列表加载后已变更。请先刷新。',
+    'access.already': '所选群组已在列表中。',
+    'access.full': '此设置已有最多 100 个群组。',
+    'access.success': '变更已确认。请先刷新并检查当前设置，再进行下一步。',
+    'access.changed': '会话或操作内容已变更，请求可能已完成。请刷新并检查当前设置。',
+    'access.conflict': '设置在应用前已变更。请先刷新并检查，再决定是否重试。',
+    'access.invalid': '输入或所选群组未被接受。请刷新并检查当前设置。',
+    'access.taken': '此群组名称已被使用。请刷新并选择其他名称。',
+    'access.unavailable': '无法生成安全的请求标识符，尚未创建群组。',
+    'access.uncertain': '无法确认结果，请求可能已完成。请先刷新并检查当前设置，再决定是否重试。',
+  },
+};

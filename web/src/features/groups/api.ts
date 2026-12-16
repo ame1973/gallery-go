@@ -22,7 +22,7 @@ function failure(result: Failure): never {
   throw new APIError(code ?? 'INTERNAL_ERROR', result.error?.request_id);
 }
 
-function validGroup(value: unknown): value is Group {
+export function validGroup(value: unknown): value is Group {
   if (!value || typeof value !== 'object') return false;
   const group = value as Partial<Group>;
   return (

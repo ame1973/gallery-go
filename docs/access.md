@@ -2,7 +2,7 @@
 
 Library and album access are deny-by-default and enforced in SQL, not by hiding
 links in the frontend. A basic session-protected album and media-metadata browser is
-available at `/albums`; complete catalog and permission-management screens remain
+available at `/albums`; some catalog and permission-management screens remain
 under development. Indexed metadata can also be queried through the APIs described
 here; inventory scanning is documented in [sources.md](sources.md).
 
@@ -38,9 +38,9 @@ media viewing and offline mode are separate unfinished features.
 An active administrator can choose **Libraries** or open `/admin/libraries` to
 browse a bounded, live list of libraries and create an active library. New
 libraries have **no regular-user grants** and contain no files until a source is
-registered and scanned. Group membership and library grants still require the API;
-this screen does not create or change them. Pagination is account-and-scope bound;
-return to the first page after a scope change.
+registered and scanned. Use **Groups → Set up access** to create a group, add an
+active regular account, and grant that group library access. Pagination is
+account-and-scope bound; return to the first page after a scope change.
 
 The browser checks account and scope echoes for library reads and compares the
 current account, scope and session with the CSRF response before creating a
@@ -61,10 +61,29 @@ synchronized snapshot. Reads use the optional
 [account and scope expectations](authentication.md#optional-read-identity-expectations)
 and reject missing or mismatched response echoes before displaying group data.
 
-The screen does not create, rename or delete groups or change memberships and
-resource grants. Use the management API described below for those operations.
-Read identity checks are not mutation fences and do not resolve delayed
-authentication-cookie ordering.
+Choose **Set up access** to create a group, add an active regular account to it,
+and grant it an active library. These are separate operations, not an atomic
+workflow. The two add operations preserve the existing group IDs; they cannot remove
+memberships or grants. Each selection is limited to a 30-item page; use **Next
+page** and **First page** within the relevant section to find further items.
+Current membership and policy IDs are displayed before writing. A setting containing
+100 groups cannot accept another group. Group renaming, deletion, removal of
+memberships or grants, and album restriction management still require the API.
+
+**Review the group before granting access:** adding an account to a group may give
+it access to other resources already granted to that group; granting the group a
+library may grant it to every current and future group member. Album restrictions
+and original-download policy still apply. These steps do not bypass either rule.
+
+The page checks account/scope read echoes and compares the current account, session
+and scope against its CSRF response before each write. The group-creation request
+uses a fresh idempotency key. Membership and library writes use the exact strong
+ETag read for the displayed setting; a concurrent change is rejected rather than
+overwritten. There is no automatic retry. If the page resets, a session changes, a
+request times out, or its result is otherwise uncertain, refresh and inspect current
+settings before trying again. A browser deadline may be delayed by throttling or
+suspension, and aborting does not guarantee server cancellation. These protections
+do not resolve delayed authentication-cookie ordering.
 
 ## Authorization rules
 
@@ -101,13 +120,15 @@ JSON is strict, UTF-8, and bounded to 16 KiB; null and unknown fields are reject
    with `{ "name": "..." }` and an `Idempotency-Key`. It starts active unless
    `active:false` is supplied through the API, but has **no grants**. Creating a
    library does not import any files.
-2. Create groups using `POST /admin/groups` with `{ "name": "..." }` and a new
-   idempotency key. Names are trimmed, 1..100 Unicode characters and at most 400
+2. Create a group in **Groups → Set up access**, or use `POST /admin/groups` with
+   `{ "name": "..." }` and a new idempotency key. Names are trimmed, 1..100 Unicode characters and at most 400
    UTF-8 bytes, without control characters. Group names are unique and case-sensitive.
-3. Read `GET /admin/users/{user_id}/groups` and its user ETag. Replace memberships
+3. Add an active regular account on the setup screen, or read
+   `GET /admin/users/{user_id}/groups` and its user ETag. Replace memberships
    using `PUT` on the same URL with an explicit `{ "group_ids": [...] }` array and
    that tag in `If-Match`.
-4. Read `GET /admin/libraries/{library_id}/access` and its library ETag. Replace the
+4. Grant a group access on the setup screen, or read
+   `GET /admin/libraries/{library_id}/access` and its library ETag. Replace the
    library grants using `PUT` on the same URL with `{ "group_ids": [...] }` and
    `If-Match`. An empty array denies every regular user.
 5. Optionally read `GET /admin/albums/{album_id}/access` and use its album ETag to

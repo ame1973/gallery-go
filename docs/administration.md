@@ -1,9 +1,9 @@
 # Administrative accounts
 
 The Accounts screen lets active administrators list accounts and create regular users.
-The Groups screen provides read-only group metadata; see [access.md](access.md).
-Account editing, group management, and audit history are currently available through
-the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
+The Groups screen provides group metadata and an access setup flow; see [access.md](access.md).
+Account editing, advanced group management, and audit history are currently available
+through the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
 grants and resource ACLs are described in [access.md](access.md), and protected
 content serving is described in [media.md](media.md). Durable job history and
 cancellation/retry controls are described in [jobs.md](jobs.md); registry-selected
@@ -34,8 +34,8 @@ or scope changes, refresh the session and restart pagination. A cursor belongs t
 one account and scope, and does not represent a synchronized snapshot.
 
 The screen does not edit, disable or delete accounts, reset passwords,
-manage groups, revoke sessions, or display audit events. Use the API below for those
-operations until their dedicated screens are available. The screen uses the optional
+remove group memberships, revoke sessions, or display audit events. Use the API below
+for those operations until their dedicated screens are available. The screen uses the optional
 [read identity expectations](authentication.md#optional-read-identity-expectations)
 to reject responses with missing or changed account/scope echoes. This is not a
 mutation fence and does not fix delayed authentication-cookie ordering.
@@ -45,8 +45,8 @@ mutation fence and does not fix delayed authentication-cookie ordering.
 On **Accounts**, choose **Create account**, enter a username and new password, and
 confirm the password. The screen creates only active regular users; it does not
 create administrators, grant any library access, or allow original downloads. Grant
-access separately using the [access API](access.md) before expecting the user to
-see a library. Usernames are normalized to lowercase; passwords are not trimmed.
+access separately using the [access setup screen](access.md#permission-groups-screen)
+before expecting the user to see a library. Usernames are normalized to lowercase; passwords are not trimmed.
 The form validates password length in Unicode characters and UTF-8 bytes. The app
 does not persist the password in browser storage or place it in a URL or query
 cache. Browser memory and the in-flight request may retain copies; the form clears
