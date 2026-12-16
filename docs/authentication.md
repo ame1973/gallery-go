@@ -60,9 +60,13 @@ an invalid session identity may occur after the server committed the login. The
 page reports the result as uncertain and offers **Check current session**; use it
 before deciding whether to submit credentials again. That check waits for an
 in-flight `/auth/me` revalidation instead of redirecting immediately from a
-cached anonymous result.
+cached anonymous result. The browser also schedules a 15-second deadline for
+session checks; if one times out, the page shows a connection error and offers
+**Check again** rather than treating the timeout as a logout. Timer throttling or
+page suspension can delay that deadline as well.
+
 Aborting the browser request does not guarantee server cancellation or prevent a
-late response from affecting a cookie. This browser deadline does not change API
+late response from affecting a cookie. These browser deadlines do not change API
 server deadlines or impose a timeout on other clients.
 
 The login page captures its known `/auth/me` query and successful-update count when

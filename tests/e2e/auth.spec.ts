@@ -138,6 +138,51 @@ test('an uncertain login offers a fresh session check without automatically retr
   expect(attempts).toBe(1);
 });
 
+test('a stalled session check offers a retry without assuming logout', async ({
+  page,
+  context,
+  account,
+}) => {
+  const established = await context.request.post('/api/v2/auth/login', {
+    headers: { Origin: 'https://127.0.0.1:4318' },
+    data: { username: account.user.username, password: account.password },
+  });
+  expect(established.status()).toBe(200);
+
+  let reads = 0;
+  let releaseFirst!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  await page.route('**/api/v2/auth/me', async (route) => {
+    reads++;
+    if (reads === 1) {
+      await firstRead;
+      // The page may already have aborted its request at the deadline.
+      await route.abort('failed').catch(() => {});
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.clock.install();
+    await page.goto('/settings/security');
+    await expect(page.getByText('Loading your account…')).toBeVisible();
+    await expect.poll(() => reads).toBe(1);
+    await page.clock.fastForward(15_000);
+    await page.clock.runFor(50);
+    await page.clock.resume();
+    await expect(page.getByRole('alert')).toContainText('The server could not be reached');
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+    releaseFirst();
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    expect(reads).toBe(2);
+  } finally {
+    releaseFirst();
+  }
+});
+
 test('a stale security page cannot sign out a newer session of the same account', async ({
   page,
   context,

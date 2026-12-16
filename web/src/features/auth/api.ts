@@ -20,11 +20,38 @@ function failure(problem?: Problem) {
   return new APIError(problem?.code ?? 'INTERNAL_ERROR', problem?.request_id);
 }
 
+const sessionReadDeadline = 15_000;
+
 export async function currentUser(signal?: AbortSignal) {
-  const result = await api.GET('/auth/me', { ...(signal ? { signal } : {}) });
-  if (result.response.status === 401) return null;
-  if (!result.data) throw failure(result.error);
-  return result.data;
+  const abortError = () => new DOMException('The request was aborted', 'AbortError');
+  if (signal?.aborted) throw abortError();
+  const controller = new AbortController();
+  let timer = 0;
+  let cancel = () => {};
+  // Settle before aborting, even when a transport ignores the abort signal.
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    cancel = () => {
+      reject(abortError());
+      controller.abort();
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    timer = window.setTimeout(() => {
+      reject(new APIError('SESSION_TIMEOUT'));
+      controller.abort();
+    }, sessionReadDeadline);
+  });
+  try {
+    const result = await Promise.race([
+      api.GET('/auth/me', { signal: controller.signal }),
+      interrupted,
+    ]);
+    if (result.response.status === 401) return null;
+    if (!result.data) throw failure(result.error);
+    return result.data;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 async function csrfIdentity(signal?: AbortSignal) {

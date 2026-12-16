@@ -56,6 +56,7 @@ certain newer known session-cache updates and request revalidation instead. Othe
 clients and future mutation screens can remain affected, and delayed cookie
 responses are not fixed. If sign-in cannot be confirmed, use **Check current
 session** before deciding whether to retry; the server may already have signed in.
+If the session check times out, use **Check again**; a timeout does not confirm logout.
 These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and
 cannot cover unobserved rollback or failed persistence. See [authentication

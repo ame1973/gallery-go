@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
@@ -16,7 +17,10 @@ const user: components['schemas']['AuthenticatedUser'] = {
   download_original: false,
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function setup() {
   let complete!: (response: Response) => void;
@@ -80,5 +84,69 @@ describe('cached anonymous session revalidation', () => {
     await complete(Response.json({ code: 'INTERNAL_ERROR' }, { status: 503 }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server could not be reached');
     expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
+  });
+
+  it('offers a retry after a stalled session check without applying its late result', async () => {
+    let reads = 0;
+    let firstRequest!: Request;
+    let completeFirst!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((request: Request) => {
+        const path = new URL(request.url).pathname;
+        if (path.endsWith('/auth/me')) {
+          reads++;
+          if (reads === 1) {
+            firstRequest = request;
+            return new Promise<Response>((resolve) => {
+              completeFirst = resolve;
+            });
+          }
+          return Promise.resolve(Response.json(user));
+        }
+        if (path.endsWith('/auth/sessions')) {
+          return Promise.resolve(
+            Response.json(
+              { items: [], next_cursor: null, has_more: false },
+              {
+                headers: {
+                  'X-GalleryGo-Expected-User': user.id,
+                  'X-GalleryGo-Expected-Scope': user.scope_id,
+                },
+              },
+            ),
+          );
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    client.setQueryData(['auth', 'me'], null);
+    vi.useFakeTimers();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/settings/security']}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText('Loading your account…')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(firstRequest.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server could not be reached');
+    expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    await act(async () => completeFirst(new Response(null, { status: 401 })));
+    expect(client.getQueryData(['auth', 'me'])).toEqual(user);
+    expect(screen.getByRole('heading', { name: 'Account security' })).toBeInTheDocument();
+    expect(reads).toBe(2);
   });
 });

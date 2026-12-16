@@ -21,6 +21,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Schedule a browser session-check deadline and offer a retry after a stalled
+  read without treating the timeout as a confirmed logout.
+
 - Schedule a browser login deadline and show an uncertain-result recovery path on
   timeouts, transport failures and unrecognized responses, without automatic retries.
   Checking an existing session now waits for a cached anonymous state to revalidate.
