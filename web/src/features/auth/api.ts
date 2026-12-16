@@ -1,5 +1,6 @@
 import { api } from '../../lib/api/client';
 import type { components } from '../../lib/api/schema';
+import { publishSessionHint } from './session-signal';
 
 export type User = components['schemas']['User'];
 export type AuthenticatedUser = components['schemas']['AuthenticatedUser'];
@@ -110,6 +111,7 @@ const knownLoginRejections: Readonly<Record<number, string>> = {
 export async function signIn(body: components['schemas']['LoginRequest']) {
   const controller = new AbortController();
   let timer = 0;
+  let mayHaveChanged = true;
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = window.setTimeout(() => {
       controller.abort();
@@ -130,6 +132,7 @@ export async function signIn(body: components['schemas']['LoginRequest']) {
       if (!knownRejection || error?.code !== knownRejection) {
         throw new APIError('LOGIN_UNCERTAIN', error?.request_id);
       }
+      mayHaveChanged = false;
       throw failure(error);
     }
     if (!validSessionActor(data)) throw new APIError('LOGIN_UNCERTAIN');
@@ -139,26 +142,35 @@ export async function signIn(body: components['schemas']['LoginRequest']) {
     throw new APIError('LOGIN_UNCERTAIN');
   } finally {
     window.clearTimeout(timer);
+    if (mayHaveChanged) publishSessionHint();
   }
 }
 
 export async function signOut(actor: SessionActor) {
-  const result = await api.POST('/auth/logout', {
-    params: { header: await sessionSecurityHeaders(actor) },
-  });
-  if (!result.response.ok) throw failure(result.error);
+  const header = await sessionSecurityHeaders(actor);
+  try {
+    const result = await api.POST('/auth/logout', { params: { header } });
+    if (!result.response.ok) throw failure(result.error);
+  } finally {
+    publishSessionHint();
+  }
 }
 
 export async function changePassword(
   actor: SessionActor,
   input: components['schemas']['PasswordRequest'],
 ) {
-  const { data, error } = await api.POST('/auth/password', {
-    body: { old_password: input.old_password, new_password: input.new_password },
-    params: { header: await sessionSecurityHeaders(actor) },
-  });
-  if (!data) throw failure(error);
-  return data;
+  const header = await sessionSecurityHeaders(actor);
+  try {
+    const { data, error } = await api.POST('/auth/password', {
+      body: { old_password: input.old_password, new_password: input.new_password },
+      params: { header },
+    });
+    if (!data) throw failure(error);
+    return data;
+  } finally {
+    publishSessionHint();
+  }
 }
 
 export async function revokeSession(actor: SessionActor, id: string) {

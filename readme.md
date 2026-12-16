@@ -54,8 +54,10 @@ token after an identity change without comparing it to its displayed page can st
 act on stale context. Login, logout and password completions also avoid overwriting
 certain newer known session-cache updates and request revalidation instead. Other
 clients and future mutation screens can remain affected, and delayed cookie
-responses are not fixed. If sign-in cannot be confirmed, use **Check current
-session** before deciding whether to retry; the server may already have signed in.
+responses are not fixed. Cooperating tabs also send best-effort session-change
+hints and revalidate with the server; those hints do not guarantee cookie ordering.
+If sign-in cannot be confirmed, use **Check current session** before deciding
+whether to retry; the server may already have signed in.
 If the session check times out, use **Check again**; a timeout does not confirm logout.
 These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and

@@ -183,6 +183,54 @@ test('a stalled session check offers a retry without assuming logout', async ({
   }
 });
 
+test('cooperating tabs revalidate after login, password change, and logout', async ({
+  page,
+  context,
+  account,
+}) => {
+  await login(page, account);
+  let reads = 0;
+  let releaseFirst!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  await page.route('**/api/v2/auth/me', async (route) => {
+    reads++;
+    if (reads === 1) await firstRead;
+    await route.continue().catch(() => {});
+  });
+  const other = await context.newPage();
+  try {
+    await login(other, account);
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await expect(page.getByText('Loading your account…')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toHaveCount(0);
+    releaseFirst();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    const beforePassword = (await (await context.request.get('/api/v2/auth/me')).json()) as {
+      scope_id: string;
+      session_id: string;
+    };
+    const refreshed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await updatePassword(other, account.password, account.password + '-changed');
+    const afterPassword = (await (await refreshed).json()) as {
+      scope_id: string;
+      session_id: string;
+    };
+    expect(afterPassword.session_id).toBe(beforePassword.session_id);
+    expect(afterPassword.scope_id).not.toBe(beforePassword.scope_id);
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(other.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  } finally {
+    releaseFirst();
+    await other.close();
+  }
+});
+
 test('a stale security page cannot sign out a newer session of the same account', async ({
   page,
   context,

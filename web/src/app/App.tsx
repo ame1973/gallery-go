@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes } from 'react-router';
 import { initialLocale, locales, messages } from '../lib/i18n';
 import type { Locale } from '../lib/i18n';
 import { RequireSession } from '../features/auth/RequireSession';
+import { useSessionHints } from '../features/auth/use-session-hints';
 import { ConnectionPage } from './ConnectionPage';
 
 const LoginPage = lazy(() =>
@@ -53,6 +54,7 @@ const PersonPage = lazy(() =>
 );
 
 export function App() {
+  const refreshingSession = useSessionHints();
   const [locale, setLocale] = useState<Locale>(initialLocale);
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -79,7 +81,14 @@ export function App() {
             <Route path="/status" element={<ConnectionPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/" element={<Navigate to="/settings/security" replace />} />
-            <Route element={<RequireSession />}>
+            <Route
+              element={
+                <RequireSession
+                  externalStatus={refreshingSession.status}
+                  retryExternal={refreshingSession.retry}
+                />
+              }
+            >
               <Route path="/settings/security" element={<SecurityPage />} />
               <Route path="/admin/jobs" element={<JobsPage />} />
               <Route path="/admin/jobs/:jobId/details" element={<JobPage />} />

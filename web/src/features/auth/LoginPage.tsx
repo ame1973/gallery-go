@@ -10,10 +10,16 @@ import { APIError, errorMessage, signIn, validSessionActor } from './api';
 import type { components } from '../../lib/api/schema';
 import { loginSchema } from './forms';
 import { refreshAfterStaleCompletion } from './session-completion';
+import { requestSessionRevalidation, sessionHintRevision } from './session-signal';
 
 function authSnapshot(client: QueryClient) {
   const query = client.getQueryCache().find({ queryKey: ['auth', 'me'], exact: true });
-  return { query, updates: query?.state.dataUpdateCount, data: query?.state.data };
+  return {
+    query,
+    updates: query?.state.dataUpdateCount,
+    data: query?.state.data,
+    hint: sessionHintRevision(),
+  };
 }
 
 // Observe transitions as well as the final snapshot so an absent -> present ->
@@ -26,13 +32,18 @@ function observeAuth(client: QueryClient) {
     return (
       current.query === initial.query &&
       current.updates === initial.updates &&
-      current.data === initial.data
+      current.data === initial.data &&
+      current.hint === initial.hint
     );
   };
   const unsubscribe = client.getQueryCache().subscribe(() => {
     if (!same()) changed = true;
   });
-  return { unchanged: () => !changed && same(), dispose: unsubscribe };
+  return {
+    unchanged: () => !changed && same(),
+    hintChanged: () => sessionHintRevision() !== initial.hint,
+    dispose: unsubscribe,
+  };
 }
 
 type LoginAttempt = {
@@ -58,7 +69,8 @@ export function LoginPage() {
       const current = () => observation.unchanged();
       const rejectStale = async () => {
         setContextChanged(true);
-        await refreshAfterStaleCompletion(queryClient);
+        if (observation.hintChanged()) requestSessionRevalidation();
+        else await refreshAfterStaleCompletion(queryClient);
       };
       if (!validSessionActor(user) || !current()) {
         await rejectStale();

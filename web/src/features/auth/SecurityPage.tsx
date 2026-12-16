@@ -23,6 +23,7 @@ import type { components } from '../../lib/api/schema';
 import { listSessions } from './session-read';
 import { passwordSchema } from './forms';
 import { refreshAfterStaleCompletion } from './session-completion';
+import { requestSessionRevalidation, sessionHintRevision } from './session-signal';
 
 function sameSession(current: AuthenticatedUser | null | undefined, actor: SessionActor) {
   return (
@@ -40,17 +41,22 @@ export function SecurityPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const logout = useMutation({
-    mutationFn: signOut,
-    onSuccess: async (_result, actor) => {
+    mutationFn: ({ actor }: { actor: SessionActor; hint: number }) => signOut(actor),
+    onSuccess: async (_result, { actor, hint }) => {
       const isCurrent = () =>
+        sessionHintRevision() === hint &&
         sameSession(queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']), actor);
+      const rejectStale = async () => {
+        if (sessionHintRevision() !== hint) requestSessionRevalidation();
+        else await refreshAfterStaleCompletion(queryClient);
+      };
       if (!isCurrent()) {
-        await refreshAfterStaleCompletion(queryClient);
+        await rejectStale();
         return;
       }
       await queryClient.cancelQueries();
       if (!isCurrent()) {
-        await refreshAfterStaleCompletion(queryClient);
+        await rejectStale();
         return;
       }
       queryClient.clear();
@@ -74,7 +80,7 @@ export function SecurityPage() {
         <button
           className="button button-secondary"
           disabled={logout.isPending}
-          onClick={() => logout.mutate(user)}
+          onClick={() => logout.mutate({ actor: user, hint: sessionHintRevision() })}
         >
           <FormattedMessage id={logout.isPending ? 'auth.signingOut' : 'auth.signOut'} />
         </button>
@@ -143,24 +149,30 @@ function PasswordForm({
     }: {
       actor: SessionActor;
       input: components['schemas']['PasswordRequest'];
+      hint: number;
     }) => changePassword(actor, input),
-    onSuccess: async (updated, { actor }) => {
+    onSuccess: async (updated, { actor, hint }) => {
       const canApply = () => {
         const current = queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
         return (
+          sessionHintRevision() === hint &&
           sameSession(current, actor) &&
           sameSession(updated, actor) &&
           (current?.scope_id === actor.scope_id || current?.scope_id === updated.scope_id) &&
           current.version <= updated.version
         );
       };
+      const rejectStale = async () => {
+        if (sessionHintRevision() !== hint) requestSessionRevalidation();
+        else await refreshAfterStaleCompletion(queryClient);
+      };
       if (!canApply()) {
-        await refreshAfterStaleCompletion(queryClient);
+        await rejectStale();
         return;
       }
       await queryClient.cancelQueries();
       if (!canApply()) {
-        await refreshAfterStaleCompletion(queryClient);
+        await rejectStale();
         return;
       }
       form.reset();
@@ -185,7 +197,7 @@ function PasswordForm({
         noValidate
         onSubmit={form.handleSubmit((input) => {
           onStart();
-          mutation.mutate({ actor: user, input });
+          mutation.mutate({ actor: user, input, hint: sessionHintRevision() });
         })}
       >
         <Field

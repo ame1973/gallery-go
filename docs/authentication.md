@@ -69,6 +69,17 @@ Aborting the browser request does not guarantee server cancellation or prevent a
 late response from affecting a cookie. These browser deadlines do not change API
 server deadlines or impose a timeout on other clients.
 
+Built-in tabs make a best-effort `BroadcastChannel` hint after a successful or
+uncertain sign-in and after logout or password-change requests finish. The hint
+contains no account information, password, cookie, or token. A receiving tab hides
+protected content, cancels reads, discards cached query results, and revalidates
+`/auth/me` against the server; the hint itself never authenticates a
+user. Pending login, logout, and password completions are fenced against hints.
+A failed revalidation shows an error and can be retried. Hints are not durable or
+guaranteed: unsupported, suspended, partitioned, or non-cooperating clients can
+miss them. They do not prevent delayed cookie responses or solve browser-wide
+session ordering.
+
 The login page captures its known `/auth/me` query and successful-update count when
 submitting credentials, then observes query-cache changes until that attempt settles.
 Before applying the result, and again after cancelling previous queries, it rejects

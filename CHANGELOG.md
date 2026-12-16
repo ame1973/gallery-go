@@ -21,6 +21,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Use best-effort cross-tab session-change hints to hide protected content and
+  revalidate against the server, without sending credentials or claiming to fix
+  delayed cookie ordering.
+
 - Schedule a browser session-check deadline and offer a retry after a stalled
   read without treating the timeout as a confirmed logout.
 
