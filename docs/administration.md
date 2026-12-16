@@ -1,9 +1,9 @@
-# Administrative account API
+# Administrative accounts
 
-The Accounts screen provides a read-only account directory for active administrators.
+The Accounts screen lets active administrators list accounts and create regular users.
 The Groups screen provides read-only group metadata; see [access.md](access.md).
-Account changes, group management, and audit history are currently available through
-the HTTPS API; dedicated mutation and audit screens are not implemented yet. Group
+Account editing, group management, and audit history are currently available through
+the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
 grants and resource ACLs are described in [access.md](access.md), and protected
 content serving is described in [media.md](media.md). Durable job history and
 cancellation/retry controls are described in [jobs.md](jobs.md); registry-selected
@@ -33,7 +33,7 @@ bounded, live pages, and **Refresh** to fetch the current page again. If the acc
 or scope changes, refresh the session and restart pagination. A cursor belongs to
 one account and scope, and does not represent a synchronized snapshot.
 
-The screen does not create, edit, disable or delete accounts, reset passwords,
+The screen does not edit, disable or delete accounts, reset passwords,
 manage groups, revoke sessions, or display audit events. Use the API below for those
 operations until their dedicated screens are available. The screen uses the optional
 [read identity expectations](authentication.md#optional-read-identity-expectations)
@@ -41,6 +41,27 @@ to reject responses with missing or changed account/scope echoes. This is not a
 mutation fence and does not fix delayed authentication-cookie ordering.
 
 ## Create an account
+
+On **Accounts**, choose **Create account**, enter a username and new password, and
+confirm the password. The screen creates only active regular users; it does not
+create administrators, grant any library access, or allow original downloads. Grant
+access separately using the [access API](access.md) before expecting the user to
+see a library. Usernames are normalized to lowercase; passwords are not trimmed.
+The form validates password length in Unicode characters and UTF-8 bytes. The app
+does not persist the password in browser storage or place it in a URL or query
+cache. Browser memory and the in-flight request may retain copies; the form clears
+its password fields when sending, and a browser password manager may offer to save
+them. Transmit credentials to the intended user through a secure channel.
+
+The screen requests a session-bound CSRF token, checks the displayed administrator's
+account, session and scope, and sends one creation request with a fresh idempotency
+key. It does not automatically retry. If a timeout, session change, transport error,
+malformed response, or navigation makes the result uncertain, check the account
+list before deciding whether to try again. A scheduled browser deadline can be
+delayed when the page is suspended. This does not solve delayed authentication-cookie
+ordering; observe the existing security warnings before deploying.
+
+The API also supports account creation with other roles or policies:
 
 `POST /admin/users` accepts:
 

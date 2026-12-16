@@ -22,7 +22,7 @@ function failure(result: Failure): never {
   throw new APIError(code ?? 'INTERNAL_ERROR', result.error?.request_id);
 }
 
-function validUser(value: unknown): value is User {
+export function validUser(value: unknown): value is User {
   if (!value || typeof value !== 'object') return false;
   const user = value as Partial<User>;
   return (

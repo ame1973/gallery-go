@@ -105,6 +105,10 @@ HTTPS `base_url` (default `https://localhost:8443`). A local Caddy example is in
 [deploy/Caddyfile](deploy/Caddyfile); certificate trust instructions are in
 [deploy/readme.md](deploy/readme.md). Do not disable Secure cookies or Origin checks.
 
+Administrators can create active regular users under **Accounts**; these users
+start without library grants or original-download permission. Grant setup still
+requires the access API; see [docs/administration.md](docs/administration.md).
+
 At `/login`, enter the bootstrapped account credentials. `/settings/security` lets
 you change your password, inspect active sessions, revoke another session with a
 confirmation dialog, and sign out. A password change rotates the current session

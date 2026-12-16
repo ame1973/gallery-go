@@ -33,6 +33,9 @@ const SourcesPage = lazy(() =>
 const SourcePage = lazy(() =>
   import('../features/sources/SourcesPage').then((module) => ({ default: module.SourcePage })),
 );
+const CreateUserPage = lazy(() =>
+  import('../features/users/CreateUserPage').then((module) => ({ default: module.CreateUserPage })),
+);
 const UserPage = lazy(() =>
   import('../features/users/UsersPage').then((module) => ({ default: module.UserPage })),
 );
@@ -105,6 +108,7 @@ export function App() {
               <Route path="/admin/sources/new" element={<CreateSourcePage />} />
               <Route path="/admin/sources/:sourceId/details" element={<SourcePage />} />
               <Route path="/admin/users" element={<UsersPage />} />
+              <Route path="/admin/users/new" element={<CreateUserPage />} />
               <Route path="/admin/users/:userId/details" element={<UserPage />} />
               <Route path="/admin/groups" element={<GroupsPage />} />
               <Route path="/admin/groups/:groupId/details" element={<GroupPage />} />

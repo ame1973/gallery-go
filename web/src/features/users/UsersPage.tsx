@@ -117,9 +117,18 @@ export function UsersPage() {
           </p>
         </div>
         {canRead && valid && (
-          <button className="button button-secondary" disabled={query.isFetching} onClick={reload}>
-            <FormattedMessage id="users.refresh" />
-          </button>
+          <div>
+            <Link className="button" to="/admin/users/new">
+              <FormattedMessage id="users.createSubmit" />
+            </Link>{' '}
+            <button
+              className="button button-secondary"
+              disabled={query.isFetching}
+              onClick={reload}
+            >
+              <FormattedMessage id="users.refresh" />
+            </button>
+          </div>
         )}
       </div>
       {user.role !== 'admin' || !user.active ? (

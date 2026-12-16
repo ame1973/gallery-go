@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators create active regular accounts in the browser, initially
+  without library grants or original-download permission.
+
 - Let administrators register a declared source against an active library in the
   browser, without entering filesystem paths or granting access.
 
