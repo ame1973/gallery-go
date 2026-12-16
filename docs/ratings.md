@@ -25,9 +25,11 @@ Before each rating write or retry, the browser compares the CSRF response's acco
 scope, and session to the page's originating context. A mismatch or rejected CSRF
 stops further retries and refreshes the account; reload the rating before deciding
 what to do. A previous uncertain attempt may already have committed. Changing the
-known session also discards the pending in-memory command. This is a client-side
-check, not an atomic server-side scope fence: a same-session grant change can occur
-after the comparison. Delayed authentication responses remain a separate risk.
+known session also discards the pending in-memory command. This client-side check
+does not bind the page's scope to the server transaction: a same-session grant
+change before HTTP authentication can still affect the request. A change committed
+between HTTP authentication and transactional authorization is rejected. Delayed
+authentication responses remain a separate risk.
 
 ## Read your vote
 

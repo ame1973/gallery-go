@@ -65,9 +65,7 @@ func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionContextKey{}, session)
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			ctx = auth.WithReadSnapshot(ctx, session)
-		}
+		ctx = auth.WithRequestSnapshot(ctx, session)
 		next(w, r.WithContext(ctx))
 	}
 }

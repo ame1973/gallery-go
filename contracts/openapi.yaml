@@ -13,6 +13,10 @@ info:
     intermediary strips both request headers, the read is unbound and no echo is returned.
     These optional identifiers do not replace the session or authorization and do not bind
     mutations, identify a same-account session, or fix delayed authentication-cookie ordering.
+    Protected transactions, including mutations, compare the session, account and scope at
+    their authorization snapshot to HTTP authentication. A still-valid mismatched session
+    returns 409; a revoked session or disabled account returns 401. This does not bind an
+    earlier page or CSRF response: scope changes before authentication can still affect a mutation.
   license:
     name: MIT
     identifier: MIT

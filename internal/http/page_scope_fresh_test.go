@@ -168,7 +168,7 @@ func TestMediaReadRejectsScopeChangeAfterAuthentication(t *testing.T) {
 	}
 }
 
-func TestUnsafeRequestsRetainFreshAuthoritySemantics(t *testing.T) {
+func TestUnsafeRequestsRejectScopeChangeAfterAuthentication(t *testing.T) {
 	db, router := authFixture(t)
 	cookie, csrf, _ := loginHTTP(t, router)
 	service, err := auth.New(db, auth.DefaultPolicy())
@@ -185,9 +185,9 @@ func TestUnsafeRequestsRetainFreshAuthoritySemantics(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		fresh, err := service.SessionInTx(r.Context(), tx, current)
-		if err != nil || fresh.User.ScopeID != "unsafe-new-scope" {
-			t.Fatalf("unsafe request did not use fresh authority: scope=%q error=%v", fresh.User.ScopeID, err)
+		if _, err := service.SessionInTx(r.Context(), tx, current); err != nil {
+			requestError(w, err)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -196,8 +196,10 @@ func TestUnsafeRequestsRetainFreshAuthoritySemantics(t *testing.T) {
 	request.Header.Set("Origin", testOrigin)
 	request.Header.Set("X-CSRF-Token", csrf)
 	response := httptest.NewRecorder()
+	response.Header().Set("X-Request-ID", "unsafe-scope-test")
 	protected(response, request)
-	if response.Code != http.StatusNoContent {
+	if response.Code != http.StatusConflict {
 		t.Fatalf("unsafe request returned status %d", response.Code)
 	}
+	assertProblem(t, response, http.StatusConflict)
 }

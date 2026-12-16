@@ -74,11 +74,14 @@ retry, and discards its pending command when a known session changes. A mismatch
 requires a fresh session and rating read; an earlier uncertain write may already
 have succeeded. See [ratings](ratings.md#in-the-album-browser).
 
-This is a client-side check, not a server-side scope precondition. A grant change
-can rotate a scope after the comparison while retaining the same session and token;
-such a request can still succeed under current authority. Other API clients and
-future mutation screens may not use this comparison. These identifiers do not
-prevent delayed cookie responses or authenticate an account.
+This is a client-side check, not a server-side precondition binding the page's scope
+to the mutation. A grant change can rotate a scope after that comparison while
+retaining the same session and token. If it happens before HTTP authentication,
+the request may still succeed under the new authority. If it commits between HTTP
+authentication and the transaction's authorization snapshot, the check below
+rejects it. Other API clients and future mutation screens may not use this
+comparison. These identifiers do not prevent delayed cookie responses or
+authenticate an account.
 
 A successful login revokes the unrevoked session matching its supplied previous
 session cookie, even when it belongs to another account or has already expired.
@@ -95,16 +98,22 @@ expiry. Defaults are a rolling 24-hour idle limit and a 30-day absolute limit.
 Administrators may shorten them with `auth.session_idle_timeout` and
 `auth.session_absolute_timeout`; neither can exceed the default maximum.
 
-For protected GET and HEAD requests that recheck authorization inside a SQLite
-transaction, the session ID, account ID, and scope captured by middleware must match
-that transaction's current session. If they differ, the request returns
-`409 VERSION_CONFLICT`; refresh the session and restart the read or pagination. An
-already established older committed snapshot can finish after a later change. Media
-authorization is rechecked before content is served, but not continuously during an
-already started stream; file-integrity or transport errors can still abort it.
-The `/auth/me` and `/auth/csrf` endpoints return the middleware result and do not
-perform an additional transactional read. These checks do not resolve delayed
-cookie response ordering.
+For protected HTTP requests that recheck authorization inside a SQLite transaction,
+the session ID, account ID, and scope captured by middleware must match that
+transaction's current session. This includes mutations as well as GET and HEAD
+reads. If a still-valid session's identity or scope differs, the request returns
+`409 VERSION_CONFLICT`; a revoked session or disabled account instead returns 401.
+Refresh the session and restart the operation. The transaction independently validates
+the session, active account, expiry, role and resource authorization as appropriate.
+An already established older committed read snapshot can finish after a later change.
+A write transaction holds SQLite's writer lock while authorizing and applying its
+mutation, so another scope writer must wait or fail; whichever commits first determines
+the order. Media authorization is rechecked before content is served, but not
+continuously during an already started stream; file-integrity or transport errors
+can still abort it. `/auth/me` and
+`/auth/csrf` return the middleware result without an additional transactional read.
+This fence begins at middleware authentication, not the page's earlier CSRF
+comparison, and does not resolve delayed cookie response ordering.
 
 ## Optional read identity expectations
 
@@ -191,8 +200,9 @@ re-reads the list after the result without automatically retrying the mutation.
 Its cache and forms also reset when a known session ID changes. Reads remain bound
 only to account and scope, not to a server-validated expected session. The separate
 client-side CSRF identity comparison described above reduces stale-session actions,
-but is not an atomic write fence and cannot fix delayed cookie responses. The
-same-browser action-ordering limitations above still apply.
+but does not bind the page's scope to the write transaction and cannot fix delayed
+cookie responses. The middleware-to-transaction fence and the same-browser
+ordering limitations above still apply.
 
 All JSON request bodies are bounded to 16 KiB and reject unknown fields, duplicate
 keys, incorrect field casing, explicit null fields, trailing JSON, and excessive

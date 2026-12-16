@@ -12,6 +12,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Bind protected HTTP write transactions to the session, account and scope captured
+  at authentication, rejecting changes before transactional authorization. This
+  does not bind the page's earlier CSRF context or fix delayed cookie responses.
+
 - Reject original downloads, source mount markers, and still-image worker inputs
   that resolve through a symlink into source-root `.gallerygo/`. The shared source
   reader requires no-follow/no-cross-mount Linux `openat2`; cached variants and
