@@ -62,12 +62,12 @@ synchronized snapshot. Reads use the optional
 and reject missing or mismatched response echoes before displaying group data.
 
 Choose **Set up access** to create a group, add or remove an active regular
-account's group membership, and grant a group an active library. These are separate
+account's group membership, and add or remove a group's active-library grant. These are separate
 operations, not an atomic workflow. Each selection is limited to a 30-item page;
 use **Next page** and **First page** within the relevant section to find further
 items. Current membership and policy IDs are displayed before writing. A setting
 containing 100 groups cannot accept another group. Group renaming, deletion,
-removal of library grants, and album restriction management still require the API.
+and album restriction management still require the API.
 
 To revoke an account's membership, select the account and group, choose **Remove
 account from group**, review the confirmation, and select **Remove membership**.
@@ -75,6 +75,14 @@ Only that membership is removed; other memberships and stored data remain. The
 account may lose access to multiple resources granted through that group, but other
 groups can still grant access. A membership change rotates the account's scope;
 valid sessions remain signed in and the next authorized read uses the current grants.
+
+To revoke a library grant, select the group and active library, choose **Remove
+group library access**, review the group and library identities, and confirm
+**Remove library grant**. This removes only the selected group from that library;
+other library grants, memberships and stored data remain. Members of the removed
+group may lose access, although another group may still grant it. An empty library
+grant list denies all regular users; it does not make the library public. Existing
+bytes already retained by a client are not retracted.
 
 **Review the group before granting access:** adding an account to a group may give
 it access to other resources already granted to that group; granting the group a
@@ -85,8 +93,8 @@ The page checks account/scope read echoes and compares the current account, sess
 and scope against its CSRF response before each write. The group-creation request
 uses a fresh idempotency key. Membership and library writes use the exact strong
 ETag read for the displayed setting; a concurrent change is rejected rather than
-overwritten. Membership removal also freezes the account, group and setting shown in
-the confirmation and refuses a known change before submission. There is no automatic retry. If the page resets, a session changes, a
+overwritten. Both removal confirmations freeze their selected identities and the
+displayed setting and refuse a known change before submission. There is no automatic retry. If the page resets, a session changes, a
 request times out, or its result is otherwise uncertain, refresh and inspect current
 settings before trying again. A browser deadline may be delayed by throttling or
 suspension, and aborting does not guarantee server cancellation. These protections

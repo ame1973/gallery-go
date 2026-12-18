@@ -17,6 +17,7 @@ import {
   createGroup,
   getLibraryGrant,
   getMembership,
+  removeLibraryGroup,
   removeUserGroup,
 } from './access-api';
 
@@ -31,6 +32,7 @@ type Status =
   | 'taken'
   | 'unavailable';
 type Removal = {
+  kind: 'user';
   groupID: string;
   groupName: string;
   groupVersion: number;
@@ -38,6 +40,17 @@ type Removal = {
   username: string;
   userVersion: number;
   snapshot: Awaited<ReturnType<typeof getMembership>>;
+  hint: number;
+};
+type LibraryRemoval = {
+  kind: 'library';
+  groupID: string;
+  groupName: string;
+  groupVersion: number;
+  libraryID: string;
+  libraryName: string;
+  libraryVersion: number;
+  snapshot: Awaited<ReturnType<typeof getLibraryGrant>>;
   hint: number;
 };
 const deadline = 15_000;
@@ -55,7 +68,9 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
   const [name, setName] = useState('');
   const [status, setStatus] = useState<Status>('ready');
   const [removal, setRemoval] = useState<Removal | null>(null);
+  const [libraryRemoval, setLibraryRemoval] = useState<LibraryRemoval | null>(null);
   const removalTrigger = useRef<HTMLButtonElement>(null);
+  const libraryRemovalTrigger = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -145,11 +160,21 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
     policy.data?.version === selectedLibrary.version &&
     !policy.data.groups.includes(groupID) &&
     policy.data.groups.length < 100;
+  const libraryRemoveReady =
+    !!selectedLibrary &&
+    !!selectedGroup &&
+    !policy.isFetching &&
+    !policy.isError &&
+    policy.data?.version === selectedLibrary.version &&
+    policy.data.groups.includes(groupID);
 
-  async function run(kind: 'create' | 'user' | 'library' | 'remove-user', confirmation?: Removal) {
+  async function run(
+    kind: 'create' | 'user' | 'library' | 'remove-user' | 'remove-library',
+    confirmation?: Removal | LibraryRemoval,
+  ) {
     if (!canRead || sending.current || status !== 'ready') return;
     if (listPending || listFailed) {
-      if (kind === 'remove-user') setStatus('changed');
+      if (kind === 'remove-user' || kind === 'remove-library') setStatus('changed');
       return;
     }
     const normalized = name.trim();
@@ -160,7 +185,7 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
     if ((kind === 'user' && !userReady) || (kind === 'library' && !libraryReady)) return;
     if (
       kind === 'remove-user' &&
-      (!confirmation ||
+      (confirmation?.kind !== 'user' ||
         !userRemoveReady ||
         selectedUser?.id !== confirmation.userID ||
         selectedUser.username !== confirmation.username ||
@@ -169,6 +194,23 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
         selectedGroup.name !== confirmation.groupName ||
         selectedGroup.version !== confirmation.groupVersion ||
         membership.data !== confirmation.snapshot ||
+        sessionHintRevision() !== confirmation.hint)
+    ) {
+      setStatus('changed');
+      void client.invalidateQueries({ queryKey: ['auth', 'me'], exact: true });
+      return;
+    }
+    if (
+      kind === 'remove-library' &&
+      (confirmation?.kind !== 'library' ||
+        !libraryRemoveReady ||
+        selectedLibrary?.id !== confirmation.libraryID ||
+        selectedLibrary.name !== confirmation.libraryName ||
+        selectedLibrary.version !== confirmation.libraryVersion ||
+        selectedGroup?.id !== confirmation.groupID ||
+        selectedGroup.name !== confirmation.groupName ||
+        selectedGroup.version !== confirmation.groupVersion ||
+        policy.data !== confirmation.snapshot ||
         sessionHintRevision() !== confirmation.hint)
     ) {
       setStatus('changed');
@@ -244,7 +286,9 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
             ? addGroup(actor, 'user', userSnapshot!, groupID, request.signal, isCurrent)
             : kind === 'remove-user'
               ? removeUserGroup(actor, userSnapshot!, groupID, request.signal, isCurrent)
-              : addGroup(actor, 'library', librarySnapshot!, groupID, request.signal, isCurrent);
+              : kind === 'remove-library'
+                ? removeLibraryGroup(actor, librarySnapshot!, groupID, request.signal, isCurrent)
+                : addGroup(actor, 'library', librarySnapshot!, groupID, request.signal, isCurrent);
       await Promise.race([operation, interrupted]);
       if (!isCurrent()) {
         if (active.current) setStatus('changed');
@@ -512,6 +556,7 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
                   onClick={() => {
                     if (selectedGroup && selectedUser && membership.data && userRemoveReady)
                       setRemoval({
+                        kind: 'user',
                         groupID: selectedGroup.id,
                         groupName: selectedGroup.name,
                         groupVersion: selectedGroup.version,
@@ -641,7 +686,84 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
               onClick={() => void run('library')}
             >
               <FormattedMessage id="access.grant" />
-            </button>
+            </button>{' '}
+            <AlertDialog.Root
+              open={libraryRemoval !== null}
+              onOpenChange={(open) => {
+                if (!open) setLibraryRemoval(null);
+              }}
+            >
+              <AlertDialog.Trigger asChild>
+                <button
+                  className="button button-secondary"
+                  ref={libraryRemovalTrigger}
+                  disabled={busy || !libraryRemoveReady}
+                  onClick={() => {
+                    if (selectedGroup && selectedLibrary && policy.data && libraryRemoveReady)
+                      setLibraryRemoval({
+                        kind: 'library',
+                        groupID: selectedGroup.id,
+                        groupName: selectedGroup.name,
+                        groupVersion: selectedGroup.version,
+                        libraryID: selectedLibrary.id,
+                        libraryName: selectedLibrary.name,
+                        libraryVersion: selectedLibrary.version,
+                        snapshot: policy.data,
+                        hint: sessionHintRevision(),
+                      });
+                  }}
+                >
+                  <FormattedMessage id="access.removeLibrary" />
+                </button>
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Overlay className="dialog-overlay" />
+                <AlertDialog.Content
+                  className="dialog-content"
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    if (
+                      libraryRemovalTrigger.current?.isConnected &&
+                      !libraryRemovalTrigger.current.disabled
+                    )
+                      libraryRemovalTrigger.current.focus();
+                    else main.current?.focus();
+                  }}
+                >
+                  <AlertDialog.Title>
+                    <FormattedMessage id="access.removeLibraryTitle" />
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="access-identifiers">
+                    <FormattedMessage
+                      id="access.removeLibraryDescription"
+                      values={{
+                        library: libraryRemoval?.libraryName ?? '',
+                        libraryID: libraryRemoval?.libraryID ?? '',
+                        group: libraryRemoval?.groupName ?? '',
+                        groupID: libraryRemoval?.groupID ?? '',
+                      }}
+                    />
+                  </AlertDialog.Description>
+                  <div className="dialog-actions">
+                    <AlertDialog.Cancel asChild>
+                      <button className="button button-secondary">
+                        <FormattedMessage id="auth.cancel" />
+                      </button>
+                    </AlertDialog.Cancel>
+                    <button
+                      className="button"
+                      onClick={() => {
+                        const selected = libraryRemoval;
+                        setLibraryRemoval(null);
+                        if (selected) void run('remove-library', selected);
+                      }}
+                    >
+                      <FormattedMessage id="access.removeLibraryConfirm" />
+                    </button>
+                  </div>
+                </AlertDialog.Content>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </section>
         </>
       )}

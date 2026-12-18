@@ -174,8 +174,8 @@ configured source's detail page. Follow **View scan job** for the actual result;
 source editing and reachability checks remain API-only. See
 [source setup](docs/sources.md#in-the-browser).
 Choose **Groups** or open `/admin/groups` to inspect permission-group metadata and
-use **Set up access** for group creation, account membership and library grants.
-Group renaming/deletion, library-grant removal and album restrictions remain API-only. See
+use **Set up access** for group creation, account membership and adding or removing
+library grants. Group renaming/deletion and album restrictions remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
 A healthy source observation is not proof of a completed inventory. Enqueue returns
 durable queued acceptance, not ingestion.

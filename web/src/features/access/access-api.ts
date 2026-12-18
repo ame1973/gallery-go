@@ -115,6 +115,16 @@ export async function removeUserGroup(
   return updateGroup(actor, 'user', snapshot, groupID, signal, isCurrent, 'remove');
 }
 
+export async function removeLibraryGroup(
+  actor: SessionActor,
+  snapshot: Sets,
+  groupID: string,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  return updateGroup(actor, 'library', snapshot, groupID, signal, isCurrent, 'remove');
+}
+
 async function updateGroup(
   actor: SessionActor,
   kind: 'user' | 'library',

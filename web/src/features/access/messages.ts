@@ -2,7 +2,7 @@ const en = {
   'access.navigation': 'Set up access',
   'access.title': 'Set up library access',
   'access.description':
-    'Create a group, add an account, and grant the group access to a library. Each step is a separate change.',
+    'Create a group and manage memberships and library grants. Each change is separate.',
   'access.loading': 'Loading access settings…',
   'access.sending': 'Saving access change…',
   'access.readError': 'Access settings could not be loaded. Refresh and try again.',
@@ -30,11 +30,16 @@ const en = {
   'access.removeDescription':
     'Remove account {username} ({userID}) from group {group} ({groupID})? Access granted by this group may be lost across multiple libraries. Other memberships and stored data are not removed; other groups may still grant access.',
   'access.removeConfirm': 'Remove membership',
-  'access.grantTitle': '4. Grant library access to the group',
+  'access.grantTitle': '4. Manage group library access',
   'access.grantWarning':
     'Every current and future member of the selected group can gain access to this library. Existing groups are preserved. Album restrictions may still deny access.',
   'access.library': 'Active library',
   'access.grant': 'Grant group library access',
+  'access.removeLibrary': 'Remove group library access',
+  'access.removeLibraryTitle': 'Remove this library grant?',
+  'access.removeLibraryDescription':
+    'Remove group {group} ({groupID}) from library {library} ({libraryID})? Members may lose access to this library; other groups may still grant access. An empty grant list denies regular users. Memberships and stored data remain.',
+  'access.removeLibraryConfirm': 'Remove library grant',
   'access.setChanged':
     'This setting could not be verified or changed since the list was loaded. Refresh before continuing.',
   'access.already': 'The selected group is already present.',
@@ -57,7 +62,7 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   'zh-TW': {
     'access.navigation': '設定存取權限',
     'access.title': '設定圖庫存取權限',
-    'access.description': '建立群組、新增帳號，並將圖庫授權給群組。每個步驟都是獨立變更。',
+    'access.description': '建立群組並管理成員資格及圖庫授權。每項變更都是獨立操作。',
     'access.loading': '正在載入存取設定…',
     'access.sending': '正在儲存存取變更…',
     'access.readError': '無法載入存取設定，請重新整理後再試。',
@@ -85,11 +90,16 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'access.removeDescription':
       '將帳號 {username}（{userID}）移出群組 {group}（{groupID}）？此群組授予的多個圖庫存取權可能隨之失效。其他群組成員資格及已儲存資料不會移除；其他群組仍可能授權存取。',
     'access.removeConfirm': '移除成員資格',
-    'access.grantTitle': '4. 將圖庫授權給群組',
+    'access.grantTitle': '4. 管理群組圖庫存取權',
     'access.grantWarning':
       '所選群組的所有現有及未來成員都可能取得此圖庫權限。現有群組會保留；相簿限制仍可能拒絕存取。',
     'access.library': '已啟用的圖庫',
     'access.grant': '授予群組圖庫存取權',
+    'access.removeLibrary': '移除群組圖庫存取權',
+    'access.removeLibraryTitle': '移除此圖庫授權？',
+    'access.removeLibraryDescription':
+      '將群組 {group}（{groupID}）從圖庫 {library}（{libraryID}）的授權中移除？成員可能失去此圖庫的存取權；其他群組仍可能授權存取。空白授權清單會拒絕一般使用者。群組成員資格及已儲存資料會保留。',
+    'access.removeLibraryConfirm': '移除圖庫授權',
     'access.setChanged': '無法驗證此設定，或它在清單載入後已變更。請先重新整理。',
     'access.already': '所選群組已在清單中。',
     'access.full': '此設定已有最多 100 個群組。',
@@ -105,7 +115,7 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   'zh-CN': {
     'access.navigation': '设置访问权限',
     'access.title': '设置图库访问权限',
-    'access.description': '创建群组、添加账号，并将图库授权给群组。每个步骤都是独立变更。',
+    'access.description': '创建群组并管理成员资格及图库授权。每项变更都是独立操作。',
     'access.loading': '正在加载访问设置…',
     'access.sending': '正在保存访问变更…',
     'access.readError': '无法加载访问设置，请刷新后重试。',
@@ -133,11 +143,16 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'access.removeDescription':
       '将账号 {username}（{userID}）移出群组 {group}（{groupID}）？此群组授予的多个图库访问权可能随之失效。其他群组成员资格及已保存数据不会移除；其他群组仍可能授权访问。',
     'access.removeConfirm': '移除成员资格',
-    'access.grantTitle': '4. 将图库授权给群组',
+    'access.grantTitle': '4. 管理群组图库访问权',
     'access.grantWarning':
       '所选群组的所有现有及未来成员都可能取得此图库权限。现有群组会保留；相册限制仍可能拒绝访问。',
     'access.library': '已启用的图库',
     'access.grant': '授予群组图库访问权',
+    'access.removeLibrary': '移除群组图库访问权',
+    'access.removeLibraryTitle': '移除此图库授权？',
+    'access.removeLibraryDescription':
+      '将群组 {group}（{groupID}）从图库 {library}（{libraryID}）的授权中移除？成员可能失去此图库的访问权；其他群组仍可能授权访问。空授权列表会拒绝普通用户。群组成员资格及已保存数据会保留。',
+    'access.removeLibraryConfirm': '移除图库授权',
     'access.setChanged': '无法验证此设置，或它在列表加载后已变更。请先刷新。',
     'access.already': '所选群组已在列表中。',
     'access.full': '此设置已有最多 100 个群组。',

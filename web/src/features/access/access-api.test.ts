@@ -4,6 +4,7 @@ import {
   createGroup,
   getLibraryGrant,
   getMembership,
+  removeLibraryGroup,
   removeUserGroup,
 } from './access-api';
 
@@ -228,6 +229,108 @@ describe('versioned access administration', () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     },
   );
+  it.each([
+    [['existing', 'new-group'], ['existing']],
+    [['new-group'], []],
+  ])(
+    'removes only the confirmed library grant, including the last grant',
+    async (before, after) => {
+      const fetch = vi.fn(async (request: Request) => {
+        if (request.url.endsWith('/auth/csrf')) return Response.json(csrf);
+        expect(new URL(request.url).pathname).toBe('/api/v2/admin/libraries/library/access');
+        expect(request.method).toBe('PUT');
+        expect(request.headers.get('If-Match')).toBe('"library:library:7"');
+        expect(await request.json()).toEqual({ group_ids: after });
+        return Response.json(
+          { ...policy, version: 8, group_ids: after },
+          { headers: { ETag: '"library:library:8"' } },
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+      const result = await removeLibraryGroup(
+        actor,
+        { id: 'library', version: 7, etag: '"library:library:7"', groups: before },
+        'new-group',
+        signal(),
+        () => true,
+      );
+      expect(result.groups).toEqual(after);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+  it.each([
+    { id: 'library', version: 7, etag: '"library:library:7"', groups: ['existing'] },
+    { id: 'library', version: 7, etag: 'W/"library:library:7"', groups: ['new-group'] },
+    { id: 'library', version: 7, etag: '"library:library:7"', groups: ['new-group', 'new-group'] },
+  ])(
+    'refuses an absent, stale or duplicate library grant before requesting CSRF',
+    async (snapshot) => {
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      await expect(
+        removeLibraryGroup(actor, snapshot, 'new-group', signal(), () => true),
+      ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+  it('refuses a replaced session before removing a library grant', async () => {
+    const fetch = vi.fn(async () => Response.json({ ...csrf, session_id: 'other' }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeLibraryGroup(
+        actor,
+        { id: 'library', version: 7, etag: '"library:library:7"', groups: ['new-group'] },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('reports a stale library grant without retrying', async () => {
+    const fetch = vi.fn(async (request: Request) =>
+      request.url.endsWith('/auth/csrf')
+        ? Response.json(csrf)
+        : Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeLibraryGroup(
+        actor,
+        { id: 'library', version: 7, etag: '"library:library:7"', groups: ['new-group'] },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('treats loss of another library grant as an uncertain response', async () => {
+    const fetch = vi.fn(async (request: Request) =>
+      request.url.endsWith('/auth/csrf')
+        ? Response.json(csrf)
+        : Response.json(
+            { ...policy, version: 8, group_ids: [] },
+            { headers: { ETag: '"library:library:8"' } },
+          ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeLibraryGroup(
+        actor,
+        {
+          id: 'library',
+          version: 7,
+          etag: '"library:library:7"',
+          groups: ['existing', 'new-group'],
+        },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'ACCESS_UNCERTAIN' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it('does not remove a group that was absent or fetch a token', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

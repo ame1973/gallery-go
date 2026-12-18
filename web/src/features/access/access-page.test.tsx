@@ -49,6 +49,7 @@ function setup(
     staleVersion?: boolean;
     pages?: boolean;
     memberGroups?: string[];
+    libraryGroups?: string[];
   } = {},
 ) {
   const user = options.user ?? admin;
@@ -101,7 +102,7 @@ function setup(
     if (path === '/api/v2/admin/libraries/library/access')
       return Promise.resolve(
         Response.json(
-          { library_id: 'library', version: 4, group_ids: ['old'] },
+          { library_id: 'library', version: 4, group_ids: options.libraryGroups ?? ['old'] },
           { headers: { ...headers, ETag: '"library:library:4"' } },
         ),
       );
@@ -138,6 +139,14 @@ async function selectRemoval() {
   await userEvent.selectOptions(screen.getByLabelText('Active regular account'), 'reader');
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Remove account from group' })).toBeEnabled(),
+  );
+}
+
+async function selectLibraryRemoval() {
+  await userEvent.selectOptions(await screen.findByLabelText('Permission group'), 'group');
+  await userEvent.selectOptions(screen.getByLabelText('Active library'), 'library');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Remove group library access' })).toBeEnabled(),
   );
 }
 
@@ -255,6 +264,152 @@ describe('access setup page', () => {
     expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1);
   });
 
+  it('confirms the exact library grant and restores focus on cancel', async () => {
+    const app = setup({ libraryGroups: ['group', 'old'] });
+    await selectLibraryRemoval();
+    const trigger = screen.getByRole('button', { name: 'Remove group library access' });
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove this library grant?' });
+    expect(within(dialog).getByText(/Readers.*group.*Family.*library/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/empty grant list denies regular users/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it.each([
+    [['group', 'old'], ['old']],
+    [['group'], []],
+  ])(
+    'removes only the selected grant and preserves the remaining policy',
+    async (before, after) => {
+      const app = setup({ libraryGroups: before });
+      await selectLibraryRemoval();
+      await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+      await userEvent.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Remove library grant',
+        }),
+      );
+      await waitFor(() =>
+        expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(
+          1,
+        ),
+      );
+      const request = app.fetch.mock.calls.find(([entry]) => entry.method === 'PUT')![0];
+      expect(new URL(request.url).pathname).toBe('/api/v2/admin/libraries/library/access');
+      expect(request.headers.get('If-Match')).toBe('"library:library:4"');
+      expect(await request.clone().json()).toEqual({ group_ids: after });
+      await app.finish(
+        Response.json(
+          { library_id: 'library', version: 5, group_ids: after },
+          { headers: { ETag: '"library:library:5"' } },
+        ),
+      );
+      expect(await screen.findByText(/Change confirmed/)).toBeInTheDocument();
+    },
+  );
+  it('refuses a library policy changed while confirmation was open', async () => {
+    const app = setup({ libraryGroups: ['group', 'old'] });
+    await selectLibraryRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+    const dialog = await screen.findByRole('alertdialog');
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'access-library-policy', 'library'], {
+        id: 'library',
+        version: 5,
+        etag: '"library:library:5"',
+        groups: ['group', 'old', 'new'],
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove library grant' }));
+    expect(await screen.findByText(/session or context changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it('refuses a changed library identity while confirmation was open', async () => {
+    const app = setup({ libraryGroups: ['group', 'old'] });
+    await selectLibraryRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+    const dialog = await screen.findByRole('alertdialog');
+    act(() =>
+      app.client.setQueryData(
+        ['admin', 'scope', 'access-libraries', null],
+        page([{ ...library, name: 'Renamed', version: 5 }]),
+      ),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove library grant' }));
+    expect(await screen.findByText(/session or context changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it('does not remove a library grant with a replaced administrator session', async () => {
+    const app = setup({ libraryGroups: ['group'], csrfSession: 'different' });
+    await selectLibraryRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Remove library grant',
+      }),
+    );
+    expect(await screen.findByText(/session or context changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it('reports stale library-grant conflicts without replay', async () => {
+    const app = setup({ libraryGroups: ['group'] });
+    await selectLibraryRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Remove library grant',
+      }),
+    );
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1),
+    );
+    await app.finish(Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }));
+    expect(
+      await screen.findByText(/changed before the request could be applied/),
+    ).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1);
+  });
+  it('treats a late library-grant removal as uncertain', async () => {
+    const app = setup({ libraryGroups: ['group'] });
+    await selectLibraryRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove group library access' }));
+    const dialog = await screen.findByRole('alertdialog');
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove library grant' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const request = app.fetch.mock.calls.find(([entry]) => entry.method === 'PUT')![0];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(request.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(await screen.findByText(/result could not be confirmed/)).toBeInTheDocument();
+    await app.finish(
+      Response.json(
+        { library_id: 'library', version: 5, group_ids: [] },
+        { headers: { ETag: '"library:library:5"' } },
+      ),
+    );
+    expect(screen.queryByText(/Change confirmed/)).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([entry]) => entry.method === 'PUT')).toHaveLength(1);
+  });
+  it('offers library-grant confirmation in both Chinese locales', async () => {
+    setup({ libraryGroups: ['group'] });
+    await selectLibraryRemoval();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    await userEvent.click(screen.getByRole('button', { name: '移除群組圖庫存取權' }));
+    let dialog = await screen.findByRole('alertdialog', { name: '移除此圖庫授權？' });
+    expect(within(dialog).getByRole('button', { name: '移除圖庫授權' })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    await userEvent.click(screen.getByRole('button', { name: '移除群组图库访问权' }));
+    dialog = await screen.findByRole('alertdialog', { name: '移除此图库授权？' });
+    expect(within(dialog).getByRole('button', { name: '移除图库授权' })).toBeInTheDocument();
+  });
   it('requires confirmation and returns focus after cancellation', async () => {
     const app = setup({ memberGroups: ['group', 'old'] });
     await selectRemoval();

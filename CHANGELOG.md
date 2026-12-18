@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators confirm removal of a group's library grant while preserving
+  other grants, memberships and stored data; an empty grant list remains private.
+
 - Let administrators confirm disabling or re-enabling regular accounts; sessions
   are revoked on change while existing memberships and user data are preserved.
 
