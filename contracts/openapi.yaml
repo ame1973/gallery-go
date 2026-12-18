@@ -1836,7 +1836,7 @@ paths:
     get:
       operationId: getOriginal
       summary: Download an authorized original from a healthy configured read-only source
-      description: Requires the actual account's download_original policy, including for administrators, in addition to media visibility. Policy denial is hidden as 404. Healthy active registered source, exact private root/marker configuration pin, readable mount marker, present configuration-epoch-bound entry, and matching current revision/stat signatures are required. Original bytes always use attachment disposition and a sandbox CSP; no fallback bypasses original policy. Changed or unavailable sources return 503 without altering metadata or files.
+      description: Requires the actual account's download_original policy, including for administrators, in addition to media visibility. Policy denial is hidden as 404. Healthy active registered source, exact private root/marker configuration pin, readable mount marker, present configuration-epoch-bound entry, and matching current revision/stat signatures are required. The opened source file must report exactly one hard link; missing or ambiguous link-count evidence, including ordinary hard-linked originals, returns 503 SOURCE_UNAVAILABLE if detected before the response. A change detected during streaming interrupts the response. Original bytes always use attachment disposition and a sandbox CSP; no fallback bypasses original policy. Changed or unavailable sources return 503 without altering metadata or files.
       tags: [Media]
       security: [{ sessionCookie: [] }]
       parameters:

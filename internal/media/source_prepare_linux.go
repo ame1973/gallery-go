@@ -75,7 +75,7 @@ func openStillInputFile(ctx context.Context, snapshot stillInputSnapshot, config
 		return fail(err)
 	}
 	input.markerInfo = marker
-	file, info, err := openSourceFile(ctx, root, snapshot.relative)
+	file, info, err := openSourceMediaFile(ctx, root, snapshot.relative)
 	if err != nil {
 		return fail(err)
 	}
@@ -107,7 +107,7 @@ func verifyStillInputFile(ctx context.Context, input *stillInputFile, snapshot s
 		return errStillInput
 	}
 	before, err := input.file.Stat()
-	if err != nil || !before.Mode().IsRegular() || stillFileStamp(before) != input.stamp {
+	if err != nil || !singleLinkSource(before) || stillFileStamp(before) != input.stamp {
 		return errStillInput
 	}
 	if _, err := input.file.Seek(0, io.SeekStart); err != nil {
@@ -122,10 +122,10 @@ func verifyStillInputFile(ctx context.Context, input *stillInputFile, snapshot s
 		return errStillInput
 	}
 	after, err := input.file.Stat()
-	if err != nil || stillFileStamp(after) != input.stamp {
+	if err != nil || !singleLinkSource(after) || stillFileStamp(after) != input.stamp {
 		return errStillInput
 	}
-	current, currentInfo, err := openSourceFile(ctx, input.root, snapshot.relative)
+	current, currentInfo, err := openSourceMediaFile(ctx, input.root, snapshot.relative)
 	if err != nil {
 		return err
 	}

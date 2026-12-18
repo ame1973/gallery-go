@@ -30,9 +30,11 @@ source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-c
 mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
 from normal album/media reads and rejected as static-image worker inputs, but their
 rows are not deleted. Original downloads and static-image worker inputs reject older
-symlink aliases into the reserved tree; metadata and already-ready cached variants
-for such aliases can remain visible. Hard-linked aliases, change records, and
-previously retained client data are not addressed. Safe source-local storage,
+symlink aliases into the reserved tree and refuse source files reporting anything
+other than one link, including legitimate hard-linked originals. This conservative
+check does not identify old aliases in metadata or already-ready cached variants;
+change records and previously retained client data are not retracted. See the
+[hard-link decision](source-hardlink-policy.md). Safe source-local storage,
 complete protection for old indexes, and real filesystem verification remain release
 gates.
 
@@ -643,8 +645,10 @@ FIFOs, escaping symlinks, traversal paths, mismatched roots, and stale source
 signatures are rejected. Original reads and their mount markers reject source-root
 `.gallerygo/` and symlinks resolving into it. They require Linux `openat2`, deny
 nested mount crossings and fail closed on unsupported hosts or kernels; other
-confined relative symlinks may be followed. This source check does not identify
-hard-linked aliases or hide previously indexed metadata and cached variants. Cache
+confined relative symlinks may be followed when their source file has exactly one
+link. Original reads reject missing or ambiguous link-count evidence before any
+bytes, validators or range information are returned, and recheck it during streaming.
+This does not identify all aliases or hide previously indexed metadata and cached variants. Cache
 keys are immutable revision/preset/version/SHA-256 keys; a DB row cannot redirect a
 variant to another revision's storage key.
 

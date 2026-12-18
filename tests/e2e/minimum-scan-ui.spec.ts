@@ -325,6 +325,16 @@ isolatedTest(
       // Identical inode, size, mtime and bytes rule out a stale-stat/hash rejection.
       await hardlink(sourcePath, reservedLink);
       try {
+        // Even the ordinary indexed name is ambiguous while a private hard link exists.
+        for (const method of ['get', 'head'] as const) {
+          const ambiguous = await page.request[method](href!, {
+            headers: { Range: 'bytes=0-3', 'If-None-Match': etag! },
+          });
+          expect(ambiguous.status()).toBe(503);
+          expect(ambiguous.headers().etag).toBeUndefined();
+          expect(ambiguous.headers()['content-range']).toBeUndefined();
+        }
+        expect(await readFile(sourcePath)).toEqual(original);
         await rename(sourcePath, parked);
         let redirected = false;
         try {
@@ -348,6 +358,9 @@ isolatedTest(
     } finally {
       await rmdir(holding);
     }
+    const restoredOriginal = await page.request.get(href!);
+    expect(restoredOriginal.status()).toBe(200);
+    expect(await restoredOriginal.body()).toEqual(original);
 
     const membership = await api.get(memberPath);
     expect(membership.status()).toBe(200);

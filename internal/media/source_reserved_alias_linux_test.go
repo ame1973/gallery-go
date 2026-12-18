@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gallerygo/internal/sourcefs"
 )
 
 func TestOriginalRejectsPreviouslyIndexedReservedSymlinkAliases(t *testing.T) {
@@ -31,7 +33,20 @@ func TestOriginalRejectsPreviouslyIndexedReservedSymlinkAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	root, err := os.OpenRoot(f.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
 	for _, name := range []string{"images/artifact.png", "images/artifact-chain.png", "images/through-reserved.png"} {
+		// Test the path rule independently of the new hard-link restriction.
+		file, _, err := openSourceFile(t.Context(), root, name)
+		if file != nil {
+			file.Close()
+		}
+		if !errors.Is(err, sourcefs.ErrReserved) {
+			t.Fatalf("reserved symlink path was not rejected: %s %v", name, err)
+		}
 		if _, err := f.db.Exec(`UPDATE source_entries SET relative_path=? WHERE id='entry'`, name); err != nil {
 			t.Fatal(err)
 		}
@@ -50,20 +65,26 @@ func TestOriginalRejectsPreviouslyIndexedReservedSymlinkAliases(t *testing.T) {
 			}
 		}
 	}
-	if _, err := f.db.Exec(`UPDATE source_entries SET relative_path='images/ordinary.png' WHERE id='entry'`); err != nil {
-		t.Fatal(err)
-	}
-	content, err := f.svc.OpenOriginal(t.Context(), f.reader, f.mediaID)
-	if err != nil {
-		t.Fatal("ordinary confined symlink was rejected", err)
-	}
-	content.Close()
 	for _, name := range []string{f.original, artifact} {
 		data, err := os.ReadFile(name)
 		if err != nil || !bytes.Equal(data, f.data) {
 			t.Fatal("source or artifact changed", err)
 		}
 	}
+
+	// An ordinary symlink to an independently single-linked source remains usable.
+	clean := fixture(t)
+	if err := os.Symlink("fixture.png", filepath.Join(clean.source, "images", "ordinary.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clean.db.Exec(`UPDATE source_entries SET relative_path='images/ordinary.png' WHERE id='entry'`); err != nil {
+		t.Fatal(err)
+	}
+	content, err := clean.svc.OpenOriginal(t.Context(), clean.reader, clean.mediaID)
+	if err != nil {
+		t.Fatal("ordinary confined symlink to a single-linked file was rejected", err)
+	}
+	content.Close()
 }
 
 func TestOriginalNeverReadsReservedMountMarkers(t *testing.T) {
@@ -170,7 +191,8 @@ func TestPreparedStillInputRejectsLateReservedAliasRedirect(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(artifact), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(f.file, artifact); err != nil {
+	// Keep the source single-linked so this specifically exercises redirection.
+	if err := os.WriteFile(artifact, f.data, 0o400); err != nil {
 		t.Fatal(err)
 	}
 	alias := filepath.Join(f.root, "alias.png")
@@ -192,8 +214,8 @@ func TestPreparedStillInputRejectsLateReservedAliasRedirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := inputMutationCounts(t, f.db)
-	if err := prepared.recheck(t.Context(), f.svc, f.queue, f.lease); err == nil {
-		t.Fatal("reserved redirect survived worker input recheck")
+	if err := prepared.recheck(t.Context(), f.svc, f.queue, f.lease); !errors.Is(err, sourcefs.ErrReserved) {
+		t.Fatal("reserved redirect survived worker input recheck", err)
 	}
 	if inputMutationCounts(t, f.db) != before {
 		t.Fatal("rejected redirect mutated published state")

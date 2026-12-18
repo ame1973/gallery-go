@@ -45,6 +45,20 @@ func openSourceFile(ctx context.Context, root *os.Root, name string) (*os.File, 
 	return file, before, nil
 }
 
+// openSourceMediaFile additionally rejects hard-link ambiguity for actual media.
+// This is deliberately separate from the mount-marker and directory checks.
+func openSourceMediaFile(ctx context.Context, root *os.Root, name string) (*os.File, fs.FileInfo, error) {
+	file, info, err := openSourceFile(ctx, root, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !singleLinkSource(info) {
+		file.Close()
+		return nil, nil, sourcefs.ErrUnsafe
+	}
+	return file, info, nil
+}
+
 func readSourceMarker(ctx context.Context, root *os.Root, name string) (fs.FileInfo, error) {
 	file, before, err := openSourceFile(ctx, root, name)
 	if err != nil {

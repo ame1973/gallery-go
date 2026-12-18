@@ -23,7 +23,7 @@ func sameContentInfo(before, after fs.FileInfo) bool {
 }
 
 func (content *Content) sameInfo(info fs.FileInfo) bool {
-	return sameContentInfo(content.info, info)
+	return (!content.singleLinkOnly || singleLinkSource(info)) && sameContentInfo(content.info, info)
 }
 
 func readContentMarker(ctx context.Context, root *os.Root, name string) (fs.FileInfo, error) {
@@ -49,7 +49,7 @@ func (content *Content) sameNamedFile(root *os.Root, name string) error {
 
 // sameNamedSourceFile also enforces the source's private artifact boundary.
 func (content *Content) sameNamedSourceFile(root *os.Root, name string) error {
-	file, info, err := openSourceFile(content.ctx, root, name)
+	file, info, err := openSourceMediaFile(content.ctx, root, name)
 	if err != nil {
 		return err
 	}

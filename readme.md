@@ -39,9 +39,10 @@ source. The scanner now excludes that source-root tree and confined symlinks int
 it, but private artifact staging and ready-variant serving still use `cache_root`.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
 reads; original downloads and static-image input preparation also reject symlinks
-into that tree. Old rows, metadata and cached variants for aliases can remain, and
-hard-linked aliases are not identified. Change records and previously retained
-client data are not retracted. Source-local publishing, complete protection of old
+into that tree. Those source reads now fail closed when the opened file reports a
+link count other than one, including for legitimate hard-linked originals. This does
+not identify old aliases in metadata or ready cached variants; those rows, change
+records and previously retained client data can remain visible. Source-local publishing, complete protection of old
 indexes, and verification on the target NAS remain release blockers. See
 [source scanning](docs/sources.md).
 

@@ -73,15 +73,16 @@ func VariantPath(revision, preset string, version int64, hash, contentType strin
 // to partial media. Filesystem signatures do not provide an atomic NAS snapshot;
 // context cannot interrupt arbitrary kernel filesystem stalls.
 type Content struct {
-	MIME       string
-	Filename   string
-	ETag       string
-	Size       int64
-	Attachment bool
-	file       *os.File
-	info       fs.FileInfo
-	ctx        context.Context
-	err        error
+	MIME           string
+	Filename       string
+	ETag           string
+	Size           int64
+	Attachment     bool
+	file           *os.File
+	info           fs.FileInfo
+	ctx            context.Context
+	err            error
+	singleLinkOnly bool
 }
 
 func (content *Content) check() error {
@@ -273,7 +274,7 @@ func (s *Service) openOriginal(ctx context.Context, current auth.Session, mediaI
 		}
 		return nil, fmt.Errorf("%w: %w", ErrSourceUnavailable, err)
 	}
-	file, info, err := openSourceFile(ctx, root, state.relative)
+	file, info, err := openSourceMediaFile(ctx, root, state.relative)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -284,7 +285,7 @@ func (s *Service) openOriginal(ctx context.Context, current auth.Session, mediaI
 		file.Close()
 		return nil, ErrSourceUnavailable
 	}
-	content := &Content{MIME: originalMIME(state.contentType), Filename: baseName(state.name), ETag: `"sha256-` + state.hash + `"`, Size: state.size, Attachment: true, file: file, info: info, ctx: ctx}
+	content := &Content{MIME: originalMIME(state.contentType), Filename: baseName(state.name), ETag: `"sha256-` + state.hash + `"`, Size: state.size, Attachment: true, file: file, info: info, ctx: ctx, singleLinkOnly: true}
 	if err := content.verifyDigest(state.hash); err != nil {
 		file.Close()
 		if ctx.Err() != nil {

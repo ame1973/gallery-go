@@ -27,10 +27,12 @@ not establish behavior on a real NAS.
 Directly indexed source-root `.gallerygo/` album and media paths from an older
 build are hidden from normal album/media reads and content requests, and rejected
 as static-image worker inputs. Original downloads and still-image preparation also
-reject old symlink aliases into the reserved tree. Their database rows are not
-deleted, however; metadata or already-ready cached variants for such aliases can
-remain visible, and hard-linked aliases are not identified. Change records and
-data already retained by clients are not retracted. Do not connect sensitive sources
+reject old symlink aliases into the reserved tree. Original downloads and still-image
+inputs also fail closed unless the source inode reports exactly one link; this
+conservatively blocks legitimate hard-linked originals as well. See the
+[hard-link decision](source-hardlink-policy.md). Their database rows are not
+deleted; metadata or already-ready cached variants for aliases can remain visible.
+Change records and data already retained by clients are not retracted. Do not connect sensitive sources
 or rely on those prior entries as safe originals. Source-local publishing, complete
 protection for old indexes and NAS verification remain release blockers.
 

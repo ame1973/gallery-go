@@ -36,6 +36,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Changed
 
+- Fail closed on original downloads and still-image inputs when the source inode
+  does not report exactly one link. This also rejects legitimate hard-linked
+  originals; indexed metadata and historical cached variants remain separate risks.
+
 - Defer resource-intensive fixtures and exhaustive conformance checks by default;
   use smaller focused tests and one frontend/browser worker during development.
   Large-scale release evidence remains outstanding.
