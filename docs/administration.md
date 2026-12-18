@@ -33,9 +33,10 @@ bounded, live pages, and **Refresh** to fetch the current page again. If the acc
 or scope changes, refresh the session and restart pagination. A cursor belongs to
 one account and scope, and does not represent a synchronized snapshot.
 
-The screen does not edit, disable or delete accounts, reset passwords,
-remove group memberships, revoke sessions, or display audit events. Use the API below
-for those operations until their dedicated screens are available. The screen uses the optional
+The Accounts screen does not edit, disable or delete accounts, reset passwords,
+revoke sessions, or display audit events. Use the API below for those operations
+until their dedicated screens are available. Group membership for active regular
+accounts can be added or removed in [access setup](access.md#permission-groups-screen). The screen uses the optional
 [read identity expectations](authentication.md#optional-read-identity-expectations)
 to reject responses with missing or changed account/scope echoes. This is not a
 mutation fence and does not fix delayed authentication-cookie ordering.

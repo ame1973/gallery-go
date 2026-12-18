@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useOutletContext } from 'react-router';
 import { Field } from '../../components/ui/field';
@@ -11,7 +12,13 @@ import { listGroups } from '../groups/api';
 import { LibraryNavigation, usePageFocus, useRevalidateReadIdentity } from '../library/common';
 import { listAdminLibraries, validLibraryName } from '../sources/library-admin-api';
 import { listUsers } from '../users/api';
-import { addGroup, createGroup, getLibraryGrant, getMembership } from './access-api';
+import {
+  addGroup,
+  createGroup,
+  getLibraryGrant,
+  getMembership,
+  removeUserGroup,
+} from './access-api';
 
 type Status =
   | 'ready'
@@ -23,6 +30,16 @@ type Status =
   | 'invalid'
   | 'taken'
   | 'unavailable';
+type Removal = {
+  groupID: string;
+  groupName: string;
+  groupVersion: number;
+  userID: string;
+  username: string;
+  userVersion: number;
+  snapshot: Awaited<ReturnType<typeof getMembership>>;
+  hint: number;
+};
 const deadline = 15_000;
 
 function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
@@ -37,6 +54,8 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
   const [libraryID, setLibraryID] = useState('');
   const [name, setName] = useState('');
   const [status, setStatus] = useState<Status>('ready');
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  const removalTrigger = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -111,6 +130,13 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
     membership.data?.version === selectedUser.version &&
     !membership.data.groups.includes(groupID) &&
     membership.data.groups.length < 100;
+  const userRemoveReady =
+    !!selectedUser &&
+    !!selectedGroup &&
+    !membership.isFetching &&
+    !membership.isError &&
+    membership.data?.version === selectedUser.version &&
+    membership.data.groups.includes(groupID);
   const libraryReady =
     !!selectedLibrary &&
     !!selectedGroup &&
@@ -120,14 +146,35 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
     !policy.data.groups.includes(groupID) &&
     policy.data.groups.length < 100;
 
-  async function run(kind: 'create' | 'user' | 'library') {
-    if (!canRead || sending.current || status !== 'ready' || listPending || listFailed) return;
+  async function run(kind: 'create' | 'user' | 'library' | 'remove-user', confirmation?: Removal) {
+    if (!canRead || sending.current || status !== 'ready') return;
+    if (listPending || listFailed) {
+      if (kind === 'remove-user') setStatus('changed');
+      return;
+    }
     const normalized = name.trim();
     if (kind === 'create' && !validLibraryName(normalized)) {
       setStatus('invalid');
       return;
     }
     if ((kind === 'user' && !userReady) || (kind === 'library' && !libraryReady)) return;
+    if (
+      kind === 'remove-user' &&
+      (!confirmation ||
+        !userRemoveReady ||
+        selectedUser?.id !== confirmation.userID ||
+        selectedUser.username !== confirmation.username ||
+        selectedUser.version !== confirmation.userVersion ||
+        selectedGroup?.id !== confirmation.groupID ||
+        selectedGroup.name !== confirmation.groupName ||
+        selectedGroup.version !== confirmation.groupVersion ||
+        membership.data !== confirmation.snapshot ||
+        sessionHintRevision() !== confirmation.hint)
+    ) {
+      setStatus('changed');
+      void client.invalidateQueries({ queryKey: ['auth', 'me'], exact: true });
+      return;
+    }
     let key = '';
     if (kind === 'create') {
       try {
@@ -157,7 +204,7 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
         .getQueryData<typeof groups.data>(groupKey)
         ?.items.find((item) => item.id === groupID && item.version === selectedGroup?.version);
       if (!currentGroup) return false;
-      if (kind === 'user')
+      if (kind === 'user' || kind === 'remove-user')
         return (
           client
             .getQueryData<typeof users.data>(userKey)
@@ -195,7 +242,9 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
           ? createGroup(actor, normalized, key, request.signal, isCurrent)
           : kind === 'user'
             ? addGroup(actor, 'user', userSnapshot!, groupID, request.signal, isCurrent)
-            : addGroup(actor, 'library', librarySnapshot!, groupID, request.signal, isCurrent);
+            : kind === 'remove-user'
+              ? removeUserGroup(actor, userSnapshot!, groupID, request.signal, isCurrent)
+              : addGroup(actor, 'library', librarySnapshot!, groupID, request.signal, isCurrent);
       await Promise.race([operation, interrupted]);
       if (!isCurrent()) {
         if (active.current) setStatus('changed');
@@ -448,7 +497,80 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
               onClick={() => void run('user')}
             >
               <FormattedMessage id="access.addUser" />
-            </button>
+            </button>{' '}
+            <AlertDialog.Root
+              open={removal !== null}
+              onOpenChange={(open) => {
+                if (!open) setRemoval(null);
+              }}
+            >
+              <AlertDialog.Trigger asChild>
+                <button
+                  className="button button-secondary"
+                  ref={removalTrigger}
+                  disabled={busy || !userRemoveReady}
+                  onClick={() => {
+                    if (selectedGroup && selectedUser && membership.data && userRemoveReady)
+                      setRemoval({
+                        groupID: selectedGroup.id,
+                        groupName: selectedGroup.name,
+                        groupVersion: selectedGroup.version,
+                        userID: selectedUser.id,
+                        username: selectedUser.username,
+                        userVersion: selectedUser.version,
+                        snapshot: membership.data,
+                        hint: sessionHintRevision(),
+                      });
+                  }}
+                >
+                  <FormattedMessage id="access.removeUser" />
+                </button>
+              </AlertDialog.Trigger>
+              <AlertDialog.Portal>
+                <AlertDialog.Overlay className="dialog-overlay" />
+                <AlertDialog.Content
+                  className="dialog-content"
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    if (removalTrigger.current?.isConnected && !removalTrigger.current.disabled)
+                      removalTrigger.current.focus();
+                    else main.current?.focus();
+                  }}
+                >
+                  <AlertDialog.Title>
+                    <FormattedMessage id="access.removeTitle" />
+                  </AlertDialog.Title>
+                  <AlertDialog.Description className="access-identifiers">
+                    <FormattedMessage
+                      id="access.removeDescription"
+                      values={{
+                        username: removal?.username ?? '',
+                        userID: removal?.userID ?? '',
+                        group: removal?.groupName ?? '',
+                        groupID: removal?.groupID ?? '',
+                      }}
+                    />
+                  </AlertDialog.Description>
+                  <div className="dialog-actions">
+                    <AlertDialog.Cancel asChild>
+                      <button className="button button-secondary">
+                        <FormattedMessage id="auth.cancel" />
+                      </button>
+                    </AlertDialog.Cancel>
+                    <button
+                      className="button"
+                      onClick={() => {
+                        const selected = removal;
+                        setRemoval(null);
+                        if (selected) void run('remove-user', selected);
+                      }}
+                    >
+                      <FormattedMessage id="access.removeConfirm" />
+                    </button>
+                  </div>
+                </AlertDialog.Content>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </section>
           <section className="job-section" aria-labelledby="access-grant-library">
             <h2 id="access-grant-library">

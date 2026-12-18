@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addGroup, createGroup, getLibraryGrant, getMembership } from './access-api';
+import {
+  addGroup,
+  createGroup,
+  getLibraryGrant,
+  getMembership,
+  removeUserGroup,
+} from './access-api';
 
 const actor = { id: 'admin', scope_id: 'scope', session_id: 'session', active: true };
 const csrf = { user_id: 'admin', scope_id: 'scope', session_id: 'session', token: 'a'.repeat(43) };
@@ -192,6 +198,102 @@ describe('versioned access administration', () => {
         () => true,
       ),
     ).rejects.toMatchObject({ code: 'ACCESS_UNCERTAIN' });
+  });
+  it.each([
+    [['existing', 'new-group'], ['existing']],
+    [['new-group'], []],
+  ])(
+    'removes only the confirmed membership while preserving the remaining set',
+    async (before, after) => {
+      const fetch = vi.fn(async (request: Request) => {
+        if (request.url.endsWith('/auth/csrf')) return Response.json(csrf);
+        expect(new URL(request.url).pathname).toBe('/api/v2/admin/users/reader/groups');
+        expect(request.method).toBe('PUT');
+        expect(request.headers.get('If-Match')).toBe('"user:reader:4"');
+        expect(await request.json()).toEqual({ group_ids: after });
+        return Response.json(
+          { ...member, version: 5, scope_id: 'new-scope', group_ids: after },
+          { headers: { ETag: '"user:reader:5"' } },
+        );
+      });
+      vi.stubGlobal('fetch', fetch);
+      const result = await removeUserGroup(
+        actor,
+        { id: 'reader', version: 4, etag: '"user:reader:4"', groups: before },
+        'new-group',
+        signal(),
+        () => true,
+      );
+      expect(result.groups).toEqual(after);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('does not remove a group that was absent or fetch a token', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeUserGroup(
+        actor,
+        { id: 'reader', version: 4, etag: '"user:reader:4"', groups: ['existing'] },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('rejects a changed session before removing any membership', async () => {
+    const fetch = vi.fn(async () => Response.json({ ...csrf, session_id: 'other' }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeUserGroup(
+        actor,
+        { id: 'reader', version: 4, etag: '"user:reader:4"', groups: ['existing', 'new-group'] },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('surfaces a version conflict without retrying a removal', async () => {
+    const fetch = vi.fn(async (request: Request) =>
+      request.url.endsWith('/auth/csrf')
+        ? Response.json(csrf)
+        : Response.json({ code: 'VERSION_CONFLICT', detail: '/private/secret' }, { status: 409 }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const error = await removeUserGroup(
+      actor,
+      { id: 'reader', version: 4, etag: '"user:reader:4"', groups: ['new-group'] },
+      'new-group',
+      signal(),
+      () => true,
+    ).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(String(error)).not.toContain('/private/secret');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('treats a response that loses another group as uncertain', async () => {
+    const fetch = vi.fn(async (request: Request) =>
+      request.url.endsWith('/auth/csrf')
+        ? Response.json(csrf)
+        : Response.json(
+            { ...member, version: 5, group_ids: [] },
+            { headers: { ETag: '"user:reader:5"' } },
+          ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      removeUserGroup(
+        actor,
+        { id: 'reader', version: 4, etag: '"user:reader:4"', groups: ['existing', 'new-group'] },
+        'new-group',
+        signal(),
+        () => true,
+      ),
+    ).rejects.toMatchObject({ code: 'ACCESS_UNCERTAIN' });
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
   it('refuses duplicate or full replacement sets before fetching a token', async () => {
     const fetch = vi.fn();

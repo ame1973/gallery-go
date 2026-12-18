@@ -48,6 +48,7 @@ function setup(
     missingEcho?: boolean;
     staleVersion?: boolean;
     pages?: boolean;
+    memberGroups?: string[];
   } = {},
 ) {
   const user = options.user ?? admin;
@@ -92,7 +93,7 @@ function setup(
             user_id: 'reader',
             version: options.staleVersion ? 2 : 3,
             scope_id: 'reader-scope',
-            group_ids: ['old'],
+            group_ids: options.memberGroups ?? ['old'],
           },
           { headers: { ...headers, ETag: `"user:reader:${options.staleVersion ? 2 : 3}"` } },
         ),
@@ -129,6 +130,14 @@ async function selectMembership() {
   await userEvent.selectOptions(screen.getByLabelText('Active regular account'), 'reader');
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Add account to group' })).toBeEnabled(),
+  );
+}
+
+async function selectRemoval() {
+  await userEvent.selectOptions(await screen.findByLabelText('Permission group'), 'group');
+  await userEvent.selectOptions(screen.getByLabelText('Active regular account'), 'reader');
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Remove account from group' })).toBeEnabled(),
   );
 }
 
@@ -246,6 +255,102 @@ describe('access setup page', () => {
     expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1);
   });
 
+  it('requires confirmation and returns focus after cancellation', async () => {
+    const app = setup({ memberGroups: ['group', 'old'] });
+    await selectRemoval();
+    const trigger = screen.getByRole('button', { name: 'Remove account from group' });
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove this membership?' });
+    expect(within(dialog).getByText(/reader.*reader.*Readers.*group/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Other memberships and stored data are not removed/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it('offers both Chinese confirmation dialogs', async () => {
+    setup({ memberGroups: ['group', 'old'] });
+    await selectRemoval();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    await userEvent.click(screen.getByRole('button', { name: '將帳號移出群組' }));
+    let dialog = await screen.findByRole('alertdialog', { name: '移除此群組成員資格？' });
+    expect(within(dialog).getByRole('button', { name: '移除成員資格' })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    await userEvent.click(screen.getByRole('button', { name: '将账号移出群组' }));
+    dialog = await screen.findByRole('alertdialog', { name: '移除此群组成员资格？' });
+    expect(within(dialog).getByRole('button', { name: '移除成员资格' })).toBeInTheDocument();
+  });
+  it('removes only the confirmed group and keeps the remaining membership', async () => {
+    const app = setup({ memberGroups: ['group', 'old'] });
+    await selectRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove account from group' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove membership' }));
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1),
+    );
+    const request = app.fetch.mock.calls.find(([entry]) => entry.method === 'PUT')![0];
+    expect(request.headers.get('If-Match')).toBe('"user:reader:3"');
+    expect(await request.clone().json()).toEqual({ group_ids: ['old'] });
+    await app.finish(
+      Response.json(
+        { user_id: 'reader', version: 4, scope_id: 'reader-new', group_ids: ['old'] },
+        { headers: { ETag: '"user:reader:4"' } },
+      ),
+    );
+    expect(await screen.findByText(/Change confirmed/)).toBeInTheDocument();
+  });
+  it('does not remove a membership changed while the confirmation was open', async () => {
+    const app = setup({ memberGroups: ['group', 'old'] });
+    await selectRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove account from group' }));
+    const dialog = await screen.findByRole('alertdialog');
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'access-membership', 'reader'], {
+        id: 'reader',
+        version: 4,
+        etag: '"user:reader:4"',
+        groups: ['group', 'old', 'other'],
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove membership' }));
+    expect(await screen.findByText(/session or context changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
+  it('reports a stale membership removal without automatic replay', async () => {
+    const app = setup({ memberGroups: ['group', 'old'] });
+    await selectRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove account from group' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Remove membership',
+      }),
+    );
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1),
+    );
+    await app.finish(Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }));
+    expect(
+      await screen.findByText(/changed before the request could be applied/),
+    ).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1);
+  });
+  it('does not remove a membership using a silently replaced session', async () => {
+    const app = setup({ memberGroups: ['group', 'old'], csrfSession: 'other-session' });
+    await selectRemoval();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove account from group' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Remove membership',
+      }),
+    );
+    expect(await screen.findByText(/session or context changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
+  });
   it('shows a version conflict without automatic replay', async () => {
     const app = setup();
     await selectMembership();

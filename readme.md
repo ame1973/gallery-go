@@ -107,7 +107,7 @@ HTTPS `base_url` (default `https://localhost:8443`). A local Caddy example is in
 
 Administrators can create active regular users under **Accounts**; these users
 start without library grants or original-download permission. Use **Groups → Set up
-access** to add a group membership and library grant as separate steps; see
+access** to manage a group membership and add a library grant as separate steps; see
 [docs/access.md](docs/access.md).
 
 At `/login`, enter the bootstrapped account credentials. `/settings/security` lets
@@ -172,7 +172,7 @@ source editing and reachability checks remain API-only. See
 [source setup](docs/sources.md#in-the-browser).
 Choose **Groups** or open `/admin/groups` to inspect permission-group metadata and
 use **Set up access** for group creation, account membership and library grants.
-Renaming, deletion, removals and album restrictions remain API-only. See
+Group renaming/deletion, library-grant removal and album restrictions remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
 A healthy source observation is not proof of a completed inventory. Enqueue returns
 durable queued acceptance, not ingestion.

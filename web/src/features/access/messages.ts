@@ -25,6 +25,11 @@ const en = {
   'access.none': 'None',
   'access.selected': 'Selected',
   'access.addUser': 'Add account to group',
+  'access.removeUser': 'Remove account from group',
+  'access.removeTitle': 'Remove this membership?',
+  'access.removeDescription':
+    'Remove account {username} ({userID}) from group {group} ({groupID})? Access granted by this group may be lost across multiple libraries. Other memberships and stored data are not removed; other groups may still grant access.',
+  'access.removeConfirm': 'Remove membership',
   'access.grantTitle': '4. Grant library access to the group',
   'access.grantWarning':
     'Every current and future member of the selected group can gain access to this library. Existing groups are preserved. Album restrictions may still deny access.',
@@ -75,6 +80,11 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'access.none': '無',
     'access.selected': '已選擇',
     'access.addUser': '將帳號加入群組',
+    'access.removeUser': '將帳號移出群組',
+    'access.removeTitle': '移除此群組成員資格？',
+    'access.removeDescription':
+      '將帳號 {username}（{userID}）移出群組 {group}（{groupID}）？此群組授予的多個圖庫存取權可能隨之失效。其他群組成員資格及已儲存資料不會移除；其他群組仍可能授權存取。',
+    'access.removeConfirm': '移除成員資格',
     'access.grantTitle': '4. 將圖庫授權給群組',
     'access.grantWarning':
       '所選群組的所有現有及未來成員都可能取得此圖庫權限。現有群組會保留；相簿限制仍可能拒絕存取。',
@@ -118,6 +128,11 @@ export const accessMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'access.none': '无',
     'access.selected': '已选择',
     'access.addUser': '将账号加入群组',
+    'access.removeUser': '将账号移出群组',
+    'access.removeTitle': '移除此群组成员资格？',
+    'access.removeDescription':
+      '将账号 {username}（{userID}）移出群组 {group}（{groupID}）？此群组授予的多个图库访问权可能随之失效。其他群组成员资格及已保存数据不会移除；其他群组仍可能授权访问。',
+    'access.removeConfirm': '移除成员资格',
     'access.grantTitle': '4. 将图库授权给群组',
     'access.grantWarning':
       '所选群组的所有现有及未来成员都可能取得此图库权限。现有群组会保留；相册限制仍可能拒绝访问。',

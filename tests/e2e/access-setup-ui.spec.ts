@@ -4,7 +4,7 @@ import { isolatedTest } from './isolated-fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
 isolatedTest(
-  'an administrator safely grants a regular user access through groups',
+  'an administrator safely grants and revokes a regular user’s group access',
   async ({ account, administrator, isolatedServer, page, request }) => {
     isolatedTest.setTimeout(90_000);
     const { api, headers } = administrator;
@@ -19,6 +19,7 @@ isolatedTest(
     const old = await createGroup('Existing members');
     const oldGrant = await createGroup('Existing library grant');
     const concurrent = await createGroup('Concurrent readers');
+    const concurrentRemoval = await createGroup('Concurrent removal');
     const libraryResponse = await api.post('/api/v2/admin/libraries', {
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
       data: { name: 'Private test library', active: true },
@@ -127,6 +128,59 @@ isolatedTest(
       [oldGrant.id, group.id].sort(),
     );
     expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+
+    await page.getByRole('button', { name: 'Refresh access settings' }).click();
+    await page.getByLabel('Permission group').selectOption(group.id);
+    await page.getByLabel('Active regular account').selectOption(account.user.id);
+    const remove = page.getByRole('button', { name: 'Remove account from group' });
+    await expect(remove).toBeEnabled();
+    await remove.click();
+    let dialog = page.getByRole('alertdialog', { name: 'Remove this membership?' });
+    await expect(dialog).toContainText(account.user.username);
+    await expect(dialog).toContainText(group.name);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).not.toBeVisible();
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+
+    // A concurrent membership change must reject the stale confirmed removal.
+    await remove.click();
+    dialog = page.getByRole('alertdialog', { name: 'Remove this membership?' });
+    await expect(dialog).toBeVisible();
+    await putGroups(membershipPath, [old.id, concurrent.id, concurrentRemoval.id, group.id]);
+    const staleRemoval = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === membershipPath,
+    );
+    await dialog.getByRole('button', { name: 'Remove membership' }).click();
+    expect((await staleRemoval).status()).toBe(409);
+    await expect(page.getByText(/changed before the request could be applied/)).toBeVisible();
+    expect((await (await api.get(membershipPath)).json()).group_ids.sort()).toEqual(
+      [old.id, concurrent.id, concurrentRemoval.id, group.id].sort(),
+    );
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+
+    await page.getByRole('button', { name: 'Refresh access settings' }).click();
+    await page.getByLabel('Permission group').selectOption(group.id);
+    await page.getByLabel('Active regular account').selectOption(account.user.id);
+    await expect(remove).toBeEnabled();
+    await remove.click();
+    dialog = page.getByRole('alertdialog', { name: 'Remove this membership?' });
+    const removalResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === membershipPath,
+    );
+    await dialog.getByRole('button', { name: 'Remove membership' }).click();
+    expect((await removalResponse).status()).toBe(200);
+    await expect(page.getByText(/Change confirmed/)).toBeVisible();
+    expect((await (await api.get(membershipPath)).json()).group_ids.sort()).toEqual(
+      [old.id, concurrent.id, concurrentRemoval.id].sort(),
+    );
+    expect((await (await api.get(policyPath)).json()).group_ids.sort()).toEqual(
+      [oldGrant.id, group.id].sort(),
+    );
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(404);
     const outsiderLogin = await request.post('/api/v2/auth/login', {
       headers: { Origin: isolatedServer.origin },
       data: { username: outsiderName, password: outsiderPassword },
@@ -139,7 +193,7 @@ isolatedTest(
     await page.getByLabel('Password', { exact: true }).fill(account.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
-    expect((await page.request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+    expect((await page.request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(404);
     expect((await page.request.get('/api/v2/admin/users')).status()).toBe(403);
   },
 );

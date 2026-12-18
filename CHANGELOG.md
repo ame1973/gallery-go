@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators confirm and remove a regular account's group membership
+  while preserving its other memberships and current version checks.
+
 - Add an optional read-only `doctor --image-storage` observation for pre-existing
   source-local image directories; it does not enable previews or prove writability.
 

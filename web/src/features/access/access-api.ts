@@ -102,16 +102,42 @@ export async function addGroup(
   signal: AbortSignal,
   isCurrent: () => boolean,
 ) {
+  return updateGroup(actor, kind, snapshot, groupID, signal, isCurrent, 'add');
+}
+
+export async function removeUserGroup(
+  actor: SessionActor,
+  snapshot: Sets,
+  groupID: string,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  return updateGroup(actor, 'user', snapshot, groupID, signal, isCurrent, 'remove');
+}
+
+async function updateGroup(
+  actor: SessionActor,
+  kind: 'user' | 'library',
+  snapshot: Sets,
+  groupID: string,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+  operation: 'add' | 'remove',
+) {
   if (
     !safeID(snapshot.id) ||
     !safeID(groupID) ||
     !validIDs(snapshot.groups) ||
-    snapshot.groups.length >= 100 ||
-    snapshot.groups.includes(groupID) ||
+    (operation === 'add' && (snapshot.groups.length >= 100 || snapshot.groups.includes(groupID))) ||
+    (operation === 'remove' && !snapshot.groups.includes(groupID)) ||
     snapshot.etag !== `"${kind}:${snapshot.id}:${snapshot.version}"`
   )
     throw new APIError('VALIDATION_FAILED');
-  const groups = [...snapshot.groups, groupID].sort();
+  const groups = (
+    operation === 'add'
+      ? [...snapshot.groups, groupID]
+      : snapshot.groups.filter((id) => id !== groupID)
+  ).sort();
   const headers = await security(actor, signal, isCurrent);
   const result =
     kind === 'user'
