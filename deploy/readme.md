@@ -202,11 +202,15 @@ Never edit an applied migration to make its checksum pass. A future or altered
 schema deliberately blocks startup. Restore a matching application/database pair.
 There is no destructive automatic rollback and no legacy GalleryGo migration.
 
-Do not copy only `gallerygo.db` while it is open in WAL mode. For now, stop all
-processes using the database before taking a filesystem backup of the complete
-metadata directory and private config. Online backup and a measured clean-environment
-restore drill are not yet implemented or verified. Retain the original backup;
-do not overwrite it with the restored working copy.
+Do not copy only `gallerygo.db` while it is open in WAL mode. The
+[offline backup and restore procedure](../docs/backup-restore.md) describes stopping
+all database clients, copying the complete metadata directory, protecting a separate
+backup, and securing an isolated restored copy before reconciling access. A restore
+can roll back passwords, disabled accounts and grants; session invalidation alone
+does not repair these changes. Online backup and the actual container/named-volume
+recovery workflow have not been verified. Before using the native filesystem copy
+example with a container, you must arrange safe access to the correct stopped volume
+and matching configuration without exposing or overwriting the original volume.
 
 `docker compose down` stops the deployment without removing named volumes.
 Do not add `--volumes` unless you explicitly intend to destroy your local metadata

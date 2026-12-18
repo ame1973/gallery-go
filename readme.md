@@ -187,23 +187,29 @@ that same origin; keep Vite's `/api` proxy pointed at Go.
 
 ### CLI
 
-| Command                                                           | Behavior                                                               |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `gallerygo migrate --config config.yaml`                          | Validate migration history and atomically apply pending migrations.    |
-| `gallerygo serve --config config.yaml`                            | Serve HTTP/assets and consume scans unless `worker.embedded: false`.   |
-| `gallerygo worker --config config.yaml`                           | Consume scans without a listener or web asset dependency.              |
-| `gallerygo doctor --config config.yaml`                           | Validate the migration history and run SQLite `quick_check`.           |
-| `gallerygo doctor --image-storage --config config.yaml`           | Also observe pre-existing private source-local image directories.      |
-| `gallerygo healthcheck --config config.yaml`                      | Request HTTP database/worker/observed-source readiness.                |
-| `gallerygo healthcheck --worker --config config.yaml`             | Check shared worker/source readiness from local SQLite, without HTTP.  |
-| `gallerygo bootstrap-admin --config config.yaml --username owner` | Create the first administrator using hidden password input; runs once. |
-| `gallerygo version`                                               | Print the build version.                                               |
+| Command                                                               | Behavior                                                                |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `gallerygo migrate --config config.yaml`                              | Validate migration history and atomically apply pending migrations.     |
+| `gallerygo serve --config config.yaml`                                | Serve HTTP/assets and consume scans unless `worker.embedded: false`.    |
+| `gallerygo worker --config config.yaml`                               | Consume scans without a listener or web asset dependency.               |
+| `gallerygo doctor --config config.yaml`                               | Validate the migration history and run SQLite `quick_check`.            |
+| `gallerygo doctor --image-storage --config config.yaml`               | Also observe pre-existing private source-local image directories.       |
+| `gallerygo secure-restored-db --config config.yaml --confirm-offline` | Revoke restored sessions and rotate account scopes on an isolated copy. |
+| `gallerygo healthcheck --config config.yaml`                          | Request HTTP database/worker/observed-source readiness.                 |
+| `gallerygo healthcheck --worker --config config.yaml`                 | Check shared worker/source readiness from local SQLite, without HTTP.   |
+| `gallerygo bootstrap-admin --config config.yaml --username owner`     | Create the first administrator using hidden password input; runs once.  |
+| `gallerygo version`                                                   | Print the build version.                                                |
 
 `doctor --image-storage` is a read-only, point-in-time layout observation, not a
 preview, writability test, atomic-rename test, or NAS acceptance. It reports only
 root labels, `observed` or `unavailable`, and a safe reason for failures; it does
 not create or modify source files or directories. See [source-local image layout checks](docs/sources.md#source-local-image-layout-checks)
 for the strict current limitations.
+
+`secure-restored-db` is only for an isolated restored working copy with all other
+processes stopped. It invalidates restored sessions, but cannot recover later
+password, account, or grant changes; reconcile those before permitting traffic.
+Follow the full [offline backup and restore procedure](docs/backup-restore.md).
 
 `serve` and `worker` never silently run migrations. A missing, altered, or future
 migration blocks startup. Stop with Ctrl+C or SIGTERM for coordinated graceful shutdown.
@@ -594,7 +600,9 @@ Read [SECURITY.md](SECURITY.md) before deploying. In particular:
 - No private media path is publicly mounted.
 - Original NAS media must always be mounted read-only.
 - Do not copy an open SQLite database file alone as a backup; its WAL may contain
-  committed data. Tested online backup/restore tooling is a later release gate.
+  committed data. Use the [offline backup and restore procedure](docs/backup-restore.md),
+  retain a separate backup and reconcile rolled-back access before enabling traffic.
+  Online backup and production/NAS recovery verification remain incomplete.
 - Browser storage is not a vault. Offline functionality is not yet enabled; the
   completed product must disclose grant expiry, device eviction, and delayed
   offline revocation rather than promise permanent availability or immediate wipe.

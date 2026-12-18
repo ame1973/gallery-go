@@ -260,6 +260,10 @@ func anotherActiveAdmin(ctx context.Context, tx *sql.Tx, id string) error {
 // invalidateUser rotates the authorization scope, revokes every session, and
 // leaves a revoke in the old scope for the future authorization-projected sync log.
 func invalidateUser(ctx context.Context, tx *sql.Tx, user *User, now time.Time) error {
+	return invalidateUserForReason(ctx, tx, user, now, "account_changed")
+}
+
+func invalidateUserForReason(ctx context.Context, tx *sql.Tx, user *User, now time.Time, reason string) error {
 	oldScope := user.ScopeID
 	user.ScopeID, user.Version = token(), user.Version+1
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET scope_id=?,version=?,updated_at=? WHERE id=?`, user.ScopeID, user.Version, now.UnixMilli(), user.ID); err != nil {
@@ -268,7 +272,7 @@ func invalidateUser(ctx context.Context, tx *sql.Tx, user *User, now time.Time) 
 	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL`, now.UnixMilli(), user.ID); err != nil {
 		return err
 	}
-	return store.Change(ctx, tx, oldScope, "scope", user.ID, "revoke", user.Version, map[string]string{"reason": "account_changed"}, now)
+	return store.Change(ctx, tx, oldScope, "scope", user.ID, "revoke", user.Version, map[string]string{"reason": reason}, now)
 }
 
 func userEvent(ctx context.Context, tx *sql.Tx, actor, event string, user User, now time.Time) error {

@@ -48,7 +48,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: gallerygo <serve|worker|migrate|bootstrap-admin|doctor|healthcheck|version> [--config config.yaml]")
+		return errors.New("usage: gallerygo <serve|worker|migrate|bootstrap-admin|doctor|healthcheck|secure-restored-db|version> [--config config.yaml]")
 	}
 	if args[0] == "version" {
 		if len(args) != 1 {
@@ -57,7 +57,7 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 		_, err := fmt.Fprintln(out, version)
 		return err
 	}
-	if args[0] != "serve" && args[0] != "worker" && args[0] != "migrate" && args[0] != "doctor" && args[0] != "healthcheck" && args[0] != "bootstrap-admin" {
+	if args[0] != "serve" && args[0] != "worker" && args[0] != "migrate" && args[0] != "doctor" && args[0] != "healthcheck" && args[0] != "bootstrap-admin" && args[0] != "secure-restored-db" {
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -67,6 +67,10 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 	var passwordStdin bool
 	var workerCheck bool
 	var imageStorage bool
+	var confirmOffline bool
+	if args[0] == "secure-restored-db" {
+		flags.BoolVar(&confirmOffline, "confirm-offline", false, "Confirm this is an isolated restored copy with all processes stopped")
+	}
 	if args[0] == "doctor" {
 		flags.BoolVar(&imageStorage, "image-storage", false, "Observe source-local image directory layouts without writing")
 	}
@@ -82,6 +86,9 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
+	}
+	if args[0] == "secure-restored-db" && !confirmOffline {
+		return errors.New("secure-restored-db requires --confirm-offline for an isolated restored copy")
 	}
 	c, err := app.LoadConfig(*configPath)
 	if err != nil {
@@ -124,6 +131,13 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 		_, err = io.Copy(out, io.LimitReader(response.Body, 4096))
 		return err
 	}
+	if args[0] == "secure-restored-db" {
+		// Do not create an empty database when a restored path was mistyped.
+		info, err := os.Lstat(c.Database)
+		if err != nil || !info.Mode().IsRegular() {
+			return errors.New("secure-restored-db requires an existing regular database file")
+		}
+	}
 	db, err := store.Open(ctx, c.Database)
 	if err != nil {
 		return err
@@ -138,6 +152,16 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 	}
 	if err := store.VerifySchema(ctx, db, migrations.Files); err != nil {
 		return err
+	}
+	if args[0] == "secure-restored-db" {
+		// Bound the whole atomic operation; timeout or cancellation rolls it back.
+		recoveryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		result, err := auth.SecureRestoredDatabase(recoveryCtx, db)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(result)
 	}
 	if args[0] == "bootstrap-admin" {
 		if _, err := auth.NormalizeUsername(username); err != nil {

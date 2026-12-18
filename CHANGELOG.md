@@ -6,6 +6,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Document a stopped-process database backup and isolated restore workflow, and
+  add `secure-restored-db` to invalidate restored sessions and rotate account
+  scopes before operators reconcile rolled-back credentials and grants.
+
 - Let administrators confirm and remove a regular account's group membership
   while preserving its other memberships and current version checks.
 
