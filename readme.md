@@ -170,8 +170,8 @@ safe retries. Administrators can choose **Jobs** or open `/admin/jobs` for a
 read-only, manually refreshed job/attempt/diagnostic browser; job controls remain
 API-only. Choose **Libraries** or open `/admin/libraries` to list and create active
 libraries with no regular-user grants. Choose **Sources** or open `/admin/sources`
-to register a declared root, inspect sources and request a full scan from an active,
-configured source's detail page. Follow **View scan job** for the actual result;
+to register a declared root, inspect sources and request or explicitly repeat a full
+scan from an active, configured source's detail page. Follow **View scan job** for the actual result;
 source editing and reachability checks remain API-only. See
 [source setup](docs/sources.md#in-the-browser).
 Choose **Groups** or open `/admin/groups` to inspect permission-group metadata and

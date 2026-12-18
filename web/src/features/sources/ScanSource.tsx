@@ -39,7 +39,14 @@ export function ScanSource({
   const configured = source.active && source.configured;
 
   async function start() {
-    if (!source || !permitted || !configured || sending.current || status !== 'ready') return;
+    if (
+      !source ||
+      !permitted ||
+      !configured ||
+      sending.current ||
+      (status !== 'ready' && status !== 'accepted')
+    )
+      return;
     let key: string;
     try {
       key = crypto.randomUUID();
@@ -130,12 +137,34 @@ export function ScanSource({
           <FormattedMessage id="source.scanSending" />
         </button>
       ) : status === 'accepted' && jobID ? (
-        <p role="status">
-          <FormattedMessage id="source.scanAccepted" />{' '}
-          <Link to={jobPath(jobID, null, null)}>
-            <FormattedMessage id="source.scanJob" />
-          </Link>
-        </p>
+        <div>
+          <p role="status">
+            <FormattedMessage id="source.scanAccepted" />{' '}
+            <Link to={jobPath(jobID, null, null)}>
+              <FormattedMessage id="source.scanJob" />
+            </Link>
+          </p>
+          {permitted && configured ? (
+            <>
+              <p className="gallery-note">
+                <FormattedMessage id="source.scanAgainNote" />
+              </p>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => void start()}
+              >
+                <FormattedMessage id="source.scanAgain" />
+              </button>
+            </>
+          ) : (
+            <p>
+              <FormattedMessage
+                id={permitted ? 'source.scanNotConfigured' : 'source.scanChanged'}
+              />
+            </p>
+          )}
+        </div>
       ) : status !== 'ready' ? (
         <p role="alert">
           <FormattedMessage

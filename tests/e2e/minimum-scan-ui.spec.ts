@@ -147,9 +147,11 @@ isolatedTest(
     await page.getByRole('link', { name: 'View source details' }).click();
     await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
     const scanRequests: string[] = [];
+    const scanKeys: string[] = [];
     page.on('request', (entry) => {
       if (entry.method() === 'POST' && new URL(entry.url()).pathname === '/api/v2/admin/scans') {
         scanRequests.push(entry.url());
+        scanKeys.push(entry.headers()['idempotency-key'] ?? '');
       }
     });
 
@@ -227,6 +229,56 @@ isolatedTest(
       skipped: 0,
       cancelled: 0,
     });
+    // A second explicit browser request scans the same source after the first job finishes.
+    const beforeAlbumsResponse = await api.get('/api/v2/albums');
+    expect(beforeAlbumsResponse.status()).toBe(200);
+    const beforeAlbums = (await beforeAlbumsResponse.json()) as components['schemas']['AlbumPage'];
+    expect(beforeAlbums.items).toHaveLength(1);
+    const beforeMediaResponse = await api.get(`/api/v2/albums/${beforeAlbums.items[0]!.id}/media`);
+    expect(beforeMediaResponse.status()).toBe(200);
+    const beforeMedia = (await beforeMediaResponse.json()) as components['schemas']['MediaPage'];
+    expect(beforeMedia.items).toHaveLength(1);
+    const beforeSourceResponse = await api.get(`/api/v2/admin/sources/${source.id}`);
+    expect(beforeSourceResponse.status()).toBe(200);
+    const beforeSource = (await beforeSourceResponse.json()) as components['schemas']['Source'];
+    expect(beforeSource.scan_generation).toBeGreaterThan(0);
+    await expect(page.getByText(/previous scan may still be running/)).toBeVisible();
+    const repeatResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/scans',
+    );
+    await page.getByRole('button', { name: 'Request another full scan' }).click();
+    const repeated = await repeatResponse;
+    expect(repeated.status()).toBe(202);
+    const second = (await repeated.json()) as components['schemas']['Job'];
+    expect(second.id).not.toBe(initial.id);
+    expect(scanRequests).toHaveLength(2);
+    expect(scanKeys[0]).toBeTruthy();
+    expect(scanKeys[1]).toBeTruthy();
+    expect(scanKeys[1]).not.toBe(scanKeys[0]);
+    await expect(page.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      `/admin/jobs/${encodeURIComponent(second.id)}/details`,
+    );
+    await expect
+      .poll(
+        async () => {
+          const response = await api.get(`/api/v2/admin/jobs/${second.id}`);
+          expect(response.status()).toBe(200);
+          const current = (await response.json()) as components['schemas']['Job'];
+          if (!['queued', 'running', 'succeeded'].includes(current.status)) {
+            throw new Error(`Repeated scan failed: ${current.status} ${current.error_code ?? ''}`);
+          }
+          return current.status;
+        },
+        { timeout: 30_000, intervals: [100, 250, 500] },
+      )
+      .toBe('succeeded');
+    const afterSourceResponse = await api.get(`/api/v2/admin/sources/${source.id}`);
+    expect(afterSourceResponse.status()).toBe(200);
+    const afterSource = (await afterSourceResponse.json()) as components['schemas']['Source'];
+    expect(afterSource.scan_generation).toBeGreaterThan(beforeSource.scan_generation);
     await page.getByRole('link', { name: 'View scan job' }).click();
     await expect(page.getByRole('heading', { name: 'Job details' })).toBeVisible();
     await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible();
@@ -236,6 +288,7 @@ isolatedTest(
     const albums = (await albumsResponse.json()) as components['schemas']['AlbumPage'];
     expect(albums.items).toHaveLength(1);
     expect(albums.items[0]!.title).toBe('Album');
+    expect(albums.items[0]!.id).toBe(beforeAlbums.items[0]!.id);
     const mediaResponse = await api.get(`/api/v2/albums/${albums.items[0]!.id}/media`);
     expect(mediaResponse.status()).toBe(200);
     const media = (await mediaResponse.json()) as components['schemas']['MediaPage'];
@@ -249,7 +302,9 @@ isolatedTest(
     expect(await readFile(artifactPath)).toEqual(artifact);
     const mediaID = media.items[0]!.id;
     const revision = media.items[0]!.revision;
+    expect(mediaID).toBe(beforeMedia.items[0]!.id);
     expect(revision).toBeTruthy();
+    expect(revision).toBe(beforeMedia.items[0]!.revision);
     const originalPath = `/api/v2/media/${mediaID}/original`;
     expect((await request.get(originalPath)).status()).toBe(401);
 

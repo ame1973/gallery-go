@@ -114,8 +114,11 @@ YAML and the next page. Registration only records configuration; it does not pro
 reachability or scan completion. **Refresh** reads current metadata; it does not
 run a reachability check or scan. On an active, configured source,
 **Start full scan** requests a scan for that source only; **View scan job** opens
-its current job details. The worker still has to execute the job, and the result may
-fail. A source's last healthy observation is not a completed inventory.
+the accepted job's details. After acceptance, **Request another full scan** explicitly
+requests another scan from the same page. Check the previous job first: an equivalent
+active request can refer to the same job. The worker still has to execute the job,
+and the result may fail. A source's last healthy observation is not a completed
+inventory.
 
 Registration and scan requests use fresh idempotency keys and are not retried
 automatically. Each schedules a 15-second deadline, which browser throttling or page

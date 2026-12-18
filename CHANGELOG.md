@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators explicitly request another full scan from an active source
+  after an accepted request, with fresh request and session checks.
+
 - Allow administrators to confirm original-download permission changes for regular
   accounts without changing their library grants, and warn about private metadata.
 

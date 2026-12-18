@@ -155,6 +155,101 @@ describe('source scan controls', () => {
       '/admin/jobs/scan-job/details',
     );
     expect(screen.queryByRole('button', { name: 'Start full scan' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request another full scan' })).toBeInTheDocument();
+    expect(screen.getByText(/previous scan may still be running/)).toBeInTheDocument();
+  });
+
+  it('requests a second scan only on explicit action with a fresh key and CSRF token', async () => {
+    const app = setup();
+    await start(app.fetch);
+    await app.finishPost(Response.json(job, { status: 202 }));
+    const repeat = await screen.findByRole('button', { name: 'Request another full scan' });
+    repeat.focus();
+    expect(repeat).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(2),
+    );
+    expect(screen.getByRole('button', { name: 'Requesting scan…' })).toBeDisabled();
+    const writes = app.fetch.mock.calls
+      .map(([request]) => request)
+      .filter((r) => r.method === 'POST');
+    expect(writes[0]!.headers.get('Idempotency-Key')).not.toBe(
+      writes[1]!.headers.get('Idempotency-Key'),
+    );
+    expect(writes[1]!.headers.get('X-CSRF-Token')).toBe('a'.repeat(43));
+    expect(await writes[1]!.clone().json()).toEqual({ mode: 'full', source_id: source.id });
+    expect(
+      app.fetch.mock.calls.filter(([request]) => request.url.endsWith('/auth/csrf')),
+    ).toHaveLength(2);
+    await app.finishPost(Response.json({ ...job, id: 'second-scan' }, { status: 202 }));
+    expect(await screen.findByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      '/admin/jobs/second-scan/details',
+    );
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(2);
+  });
+
+  it.each([
+    { ...source, active: false, config_version: 2 },
+    { ...source, configured: false, config_version: 2 },
+  ])(
+    'keeps the old job link but does not offer another scan when the source changes',
+    async (value) => {
+      const app = setup();
+      await start(app.fetch);
+      await app.finishPost(Response.json(job, { status: 202 }));
+      await screen.findByRole('button', { name: 'Request another full scan' });
+      app.setSource(value);
+      expect(
+        await screen.findByText('Activate and configure this source before starting a scan.'),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Request another full scan' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+        'href',
+        '/admin/jobs/scan-job/details',
+      );
+      expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(1);
+    },
+  );
+
+  it('refuses a second scan if the administrator session was silently replaced', async () => {
+    const app = setup();
+    await start(app.fetch);
+    await app.finishPost(Response.json(job, { status: 202 }));
+    app.setCSRF({ ...admin, session_id: 'new-session' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Request another full scan' }));
+    expect(await screen.findByText(/The account or source changed/)).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(1);
+  });
+
+  it('does not replay an uncertain second scan or show its late acceptance', async () => {
+    const app = setup();
+    await start(app.fetch);
+    await app.finishPost(Response.json(job, { status: 202 }));
+    const repeat = await screen.findByRole('button', { name: 'Request another full scan' });
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(repeat);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const writes = app.fetch.mock.calls
+      .map(([request]) => request)
+      .filter((r) => r.method === 'POST');
+    expect(writes).toHaveLength(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(writes[1]!.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(await screen.findByText(/The scan request could not be confirmed/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View jobs' })).toBeInTheDocument();
+    await app.finishPost(Response.json({ ...job, id: 'late-scan' }, { status: 202 }));
+    expect(screen.queryByRole('link', { name: 'View scan job' })).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(2);
   });
 
   it('supports keyboard activation of the scan action', async () => {
@@ -179,6 +274,17 @@ describe('source scan controls', () => {
     expect(screen.getByRole('button', { name: '開始完整掃描' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
     expect(screen.getByRole('button', { name: '开始完整扫描' })).toBeInTheDocument();
+  });
+
+  it('offers the repeat scan action in both Chinese locales', async () => {
+    const app = setup();
+    await start(app.fetch);
+    await app.finishPost(Response.json(job, { status: 202 }));
+    await screen.findByRole('button', { name: 'Request another full scan' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    expect(screen.getByRole('button', { name: '要求再次完整掃描' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    expect(screen.getByRole('button', { name: '请求再次完整扫描' })).toBeInTheDocument();
   });
 
   it.each([
