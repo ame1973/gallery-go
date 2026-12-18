@@ -6,6 +6,8 @@ import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { safeID } from '../library/api';
 
+export type UserDetail = User & { etag: string | null };
+
 type Failure = { response: Response; error?: components['schemas']['Problem'] };
 
 function failure(result: Failure): never {
@@ -76,5 +78,6 @@ export async function getUser(actor: ReadActor, id: string, signal: AbortSignal)
   if (!validUser(result.data) || result.data.id !== id) {
     throw new APIError('INVALID_USERS_RESPONSE');
   }
-  return result.data;
+  const etag = result.response.headers.get('ETag');
+  return { ...result.data, etag: etag === `"user:${id}:${result.data.version}"` ? etag : null };
 }

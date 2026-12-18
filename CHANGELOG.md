@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators confirm disabling or re-enabling regular accounts; sessions
+  are revoked on change while existing memberships and user data are preserved.
+
 - Document a stopped-process database backup and isolated restore workflow, and
   add `secure-restored-db` to invalidate restored sessions and rotate account
   scopes before operators reconcile rolled-back credentials and grants.

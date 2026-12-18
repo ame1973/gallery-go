@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser, User } from '../auth/api';
 import { safeID } from '../library/api';
 import {
   LibraryNavigation,
@@ -13,6 +14,7 @@ import {
   validCursorSearch,
 } from '../library/common';
 import { getUser, listUsers } from './api';
+import { UserStatusControl } from './UserStatusControl';
 
 function usersBack(from: unknown) {
   if (typeof from !== 'string' || from.includes('#')) return '/admin/users';
@@ -201,7 +203,7 @@ export function UsersPage() {
 }
 
 export function UserPage() {
-  const user = useOutletContext<User>();
+  const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const { userId = '' } = useParams();
   const location = useLocation();
@@ -210,6 +212,7 @@ export function UserPage() {
   const validID = safeID(userId);
   const validSearch = [...search.keys()].length === 0;
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
+  const [statusWritePending, setStatusWritePending] = useState(false);
   const main = usePageFocus(null, userId);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-user', userId],
@@ -219,7 +222,8 @@ export function UserPage() {
     gcTime: 0,
     retry: false,
     networkMode: 'always',
-    refetchOnReconnect: true,
+    refetchOnReconnect: !statusWritePending,
+    refetchOnWindowFocus: !statusWritePending,
   });
   useRevalidateReadIdentity(query.error);
   const reload = () => {
@@ -237,7 +241,11 @@ export function UserPage() {
           <FormattedMessage id="users.details" />
         </h1>
         {canRead && validID && validSearch && (
-          <button className="button button-secondary" disabled={query.isFetching} onClick={reload}>
+          <button
+            className="button button-secondary"
+            disabled={query.isFetching || statusWritePending}
+            onClick={reload}
+          >
             <FormattedMessage id="users.refresh" />
           </button>
         )}
@@ -301,6 +309,16 @@ export function UserPage() {
             <p>
               <FormattedMessage id="users.current" />
             </p>
+          )}
+          {query.data.role === 'user' && query.data.id !== user.id && (
+            <UserStatusControl
+              key={JSON.stringify([user.id, user.scope_id, user.session_id, query.data.id])}
+              actor={user}
+              account={query.data}
+              refresh={reload}
+              focusPage={() => main.current?.focus()}
+              onBusyChange={setStatusWritePending}
+            />
           )}
           <p className="gallery-note">
             <FormattedMessage id="users.readOnly" />

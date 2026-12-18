@@ -1,9 +1,10 @@
 # Administrative accounts
 
-The Accounts screen lets active administrators list accounts and create regular users.
+The Accounts screen lets active administrators list accounts, create regular users,
+and confirm disabling or re-enabling regular accounts.
 The Groups screen provides group metadata and an access setup flow; see [access.md](access.md).
-Account editing, advanced group management, and audit history are currently available
-through the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
+Username, role and original-download policy editing, advanced group management, and
+audit history are currently available through the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
 grants and resource ACLs are described in [access.md](access.md), and protected
 content serving is described in [media.md](media.md). Durable job history and
 cancellation/retry controls are described in [jobs.md](jobs.md); registry-selected
@@ -33,13 +34,35 @@ bounded, live pages, and **Refresh** to fetch the current page again. If the acc
 or scope changes, refresh the session and restart pagination. A cursor belongs to
 one account and scope, and does not represent a synchronized snapshot.
 
-The Accounts screen does not edit, disable or delete accounts, reset passwords,
-revoke sessions, or display audit events. Use the API below for those operations
-until their dedicated screens are available. Group membership for active regular
-accounts can be added or removed in [access setup](access.md#permission-groups-screen). The screen uses the optional
+The Accounts screen does not edit usernames, roles, original-download policy,
+administrator status, or passwords; delete accounts; revoke individual sessions; or
+display audit events. Use the API below for those operations. Group membership for
+active regular accounts can be added or removed in [access setup](access.md#permission-groups-screen). The screen uses the optional
 [read identity expectations](authentication.md#optional-read-identity-expectations)
 to reject responses with missing or changed account/scope echoes. This is not a
 mutation fence and does not fix delayed authentication-cookie ordering.
+
+## Disable or re-enable a regular account
+
+Open a regular account's details and choose **Disable account** or **Enable
+account**. The confirmation shows the account name and ID. Cancel leaves the
+account unchanged. Administrator accounts and self-administration are not
+available through this control; the API continues to enforce the last-active-admin
+rule.
+
+Disabling revokes all of the account's sessions and prevents sign-in. It retains
+its memberships, library/album grants, original-download policy and stored data.
+Re-enabling does not revive old sessions, but retained groups and policies can
+immediately grant access after a new login. Review them before confirming.
+
+The screen uses the exact strong ETag returned with the displayed account, and
+checks the administrator's account, session and scope against a fresh CSRF token
+before sending a single versioned request. A missing/mismatched ETag disables the
+control. A stale version is rejected; refresh and review the current account.
+After a timeout, navigation, identity change, malformed response or connection
+failure, the result can be uncertain: refresh the account before deciding whether
+to try again. The screen does not automatically retry. Browser timer throttling
+and the existing delayed-cookie ordering limitation remain.
 
 ## Create an account
 

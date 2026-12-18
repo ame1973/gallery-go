@@ -1,0 +1,272 @@
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../app/App';
+import type { AuthenticatedUser, User } from '../auth/api';
+
+const admin: AuthenticatedUser = {
+  id: 'admin',
+  username: 'owner',
+  role: 'admin',
+  active: true,
+  scope_id: 'scope',
+  session_id: 'session',
+  version: 1,
+  download_original: false,
+};
+const reader: User = {
+  id: 'reader',
+  username: 'reader',
+  role: 'user',
+  active: true,
+  scope_id: 'reader-scope',
+  version: 3,
+  download_original: true,
+};
+const disabled: User = { ...reader, active: false, scope_id: 'reader-new-scope', version: 4 };
+const enabled: User = { ...disabled, active: true, scope_id: 'reader-third-scope', version: 5 };
+const echo = {
+  'X-GalleryGo-Expected-User': admin.id,
+  'X-GalleryGo-Expected-Scope': admin.scope_id,
+};
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+function setup(options: { account?: User; csrfSession?: string; etag?: string | null } = {}) {
+  let current = options.account ?? reader;
+  let finish!: (response: Response) => void;
+  const fetch = vi.fn((request: Request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/v2/auth/me') return Promise.resolve(Response.json(admin));
+    if (path === '/api/v2/auth/csrf')
+      return Promise.resolve(
+        Response.json({
+          user_id: admin.id,
+          scope_id: admin.scope_id,
+          session_id: options.csrfSession ?? admin.session_id,
+          token: 'a'.repeat(43),
+        }),
+      );
+    if (path === `/api/v2/admin/users/${current.id}` && request.method === 'GET') {
+      const etag =
+        options.etag === undefined ? `"user:${current.id}:${current.version}"` : options.etag;
+      return Promise.resolve(
+        Response.json(current, { headers: { ...echo, ...(etag ? { ETag: etag } : {}) } }),
+      );
+    }
+    if (path === `/api/v2/admin/users/${current.id}` && request.method === 'PATCH')
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    throw new Error(`Unexpected ${request.method} ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`/admin/users/${current.id}/details`]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return {
+    client,
+    fetch,
+    ...rendered,
+    writes: () => fetch.mock.calls.filter(([request]) => request.method === 'PATCH'),
+    setCurrent(value: User) {
+      current = value;
+    },
+    async finish(response: Response) {
+      await act(async () => finish(response));
+    },
+  };
+}
+async function confirmDisable() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Disable this account?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm disable' }));
+}
+
+describe('regular account status page', () => {
+  it('requires confirmation, preserves focus on cancel and can disable then enable', async () => {
+    const app = setup();
+    const trigger = await screen.findByRole('button', { name: 'Disable account' });
+    await userEvent.click(trigger);
+    let dialog = await screen.findByRole('alertdialog', { name: 'Disable this account?' });
+    expect(within(dialog).getByText(/reader.*reader/)).toHaveTextContent(
+      /sessions will be revoked/,
+    );
+    expect(
+      within(dialog).getByText(/Group memberships, permissions and stored data remain/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+    expect(app.writes()).toHaveLength(0);
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    const request = app.writes()[0]![0];
+    expect(request.headers.get('If-Match')).toBe('"user:reader:3"');
+    expect(await request.clone().json()).toEqual({ active: false });
+    app.setCurrent(disabled);
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Account disabled/)).toBeInTheDocument();
+    expect(screen.getByText('Inactive')).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0]!);
+    const enable = await screen.findByRole('button', { name: 'Enable account' });
+    await userEvent.click(enable);
+    dialog = await screen.findByRole('alertdialog', { name: 'Enable this account?' });
+    expect(within(dialog).getByText(/may immediately grant access/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm enable' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(2));
+    expect(await app.writes()[1]![0].clone().json()).toEqual({ active: true });
+    expect(app.writes()[1]![0].headers.get('If-Match')).toBe('"user:reader:4"');
+    app.setCurrent(enabled);
+    await app.finish(Response.json(enabled, { headers: { ETag: '"user:reader:5"' } }));
+    expect(await screen.findByText(/Account enabled/)).toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+
+  it.each([null, 'W/"user:reader:3"', '"user:reader:2"'])(
+    'does not enable a write without the exact strong tag: %s',
+    async (etag) => {
+      const app = setup({ etag });
+      expect(await screen.findByRole('button', { name: 'Disable account' })).toBeDisabled();
+      expect(screen.getByText(/matching account version/)).toBeInTheDocument();
+      expect(app.writes()).toHaveLength(0);
+    },
+  );
+
+  it('never offers administrator status changes', async () => {
+    const app = setup({ account: { ...reader, id: 'other-admin', role: 'admin' } });
+    expect(await screen.findByRole('heading', { name: 'reader' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Disable account|Enable account/ }),
+    ).not.toBeInTheDocument();
+    expect(app.writes()).toHaveLength(0);
+  });
+
+  it('does not write when the account changed while confirmation was open', async () => {
+    const app = setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    const dialog = await screen.findByRole('alertdialog');
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'admin-user', 'reader'], {
+        ...reader,
+        version: 4,
+        scope_id: 'newer',
+        etag: '"user:reader:4"',
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm disable' }));
+    expect(await screen.findByText(/session or account changed/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(0);
+  });
+
+  it('refuses a silently replaced session before sending the PATCH', async () => {
+    const app = setup({ csrfSession: 'different-session' });
+    await confirmDisable();
+    expect(await screen.findByText(/session or account changed/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(0);
+  });
+
+  it('does not relabel a confirmed disable as an enable after a later account update', async () => {
+    const app = setup();
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Account disabled/)).toBeInTheDocument();
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'admin-user', 'reader'], {
+        ...enabled,
+        etag: '"user:reader:5"',
+      }),
+    );
+    expect(await screen.findByText(/changed after the confirmed update/)).toBeInTheDocument();
+    expect(screen.queryByText(/Account enabled/)).not.toBeInTheDocument();
+  });
+
+  it('keeps manual and reconnect refreshes from hiding an in-flight request', async () => {
+    const app = setup();
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    act(() => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await act(async () => {});
+    expect(
+      app.fetch.mock.calls.filter(
+        ([request]) =>
+          request.method === 'GET' &&
+          new URL(request.url).pathname === '/api/v2/admin/users/reader',
+      ),
+    ).toHaveLength(1);
+    expect(screen.getByText('Updating account status…')).toBeInTheDocument();
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Account disabled/)).toBeInTheDocument();
+  });
+
+  it('shows a conflict without automatic replay', async () => {
+    const app = setup();
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    await app.finish(Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }));
+    expect(await screen.findByText(/account changed. Refresh its details/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(1);
+  });
+
+  it('ignores success from an old administrator session', async () => {
+    const app = setup();
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    act(() => app.client.setQueryData(['auth', 'me'], { ...admin, session_id: 'new-session' }));
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(screen.queryByText(/Account disabled/)).not.toBeInTheDocument();
+    expect(app.writes()).toHaveLength(1);
+  });
+
+  it('treats timeout and late success as uncertain, without replay', async () => {
+    const app = setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    const dialog = await screen.findByRole('alertdialog');
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm disable' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const request = app.writes()[0]![0];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(request.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(await screen.findByText(/change could not be confirmed/)).toBeInTheDocument();
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(screen.queryByText(/Account disabled/)).not.toBeInTheDocument();
+    expect(app.writes()).toHaveLength(1);
+  });
+
+  it('offers both Chinese confirmation dialogs', async () => {
+    setup();
+    await screen.findByRole('button', { name: 'Disable account' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    await userEvent.click(screen.getByRole('button', { name: '停用帳號' }));
+    let dialog = await screen.findByRole('alertdialog', { name: '停用此帳號？' });
+    expect(within(dialog).getByRole('button', { name: '確認停用' })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    await userEvent.click(screen.getByRole('button', { name: '停用账号' }));
+    dialog = await screen.findByRole('alertdialog', { name: '停用此账号？' });
+    expect(within(dialog).getByRole('button', { name: '确认停用' })).toBeInTheDocument();
+  });
+});

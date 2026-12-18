@@ -106,7 +106,9 @@ HTTPS `base_url` (default `https://localhost:8443`). A local Caddy example is in
 [deploy/readme.md](deploy/readme.md). Do not disable Secure cookies or Origin checks.
 
 Administrators can create active regular users under **Accounts**; these users
-start without library grants or original-download permission. Use **Groups → Set up
+start without library grants or original-download permission. Account details also
+let administrators confirm disabling or re-enabling regular users. Re-enabling can
+restore access through retained group memberships; review them first. Use **Groups → Set up
 access** to manage a group membership and add a library grant as separate steps; see
 [docs/access.md](docs/access.md).
 
