@@ -65,8 +65,10 @@ After a preview load fails, the page rechecks media access without endlessly
 retrying a broken image. An account with original-download permission can choose
 **Download original** explicitly when the current revision is available. This uses
 the existing protected attachment endpoint and does not automatically fetch an
-original as a preview. Original files may contain private metadata, including GPS.
-The link does not create a download statistic or prove that a file was saved.
+original as a preview. Original files may contain private metadata, including GPS. An administrator can
+explicitly allow or revoke this permission for a regular account in [account settings](administration.md#allow-or-revoke-original-downloads);
+this does not grant access to a library. The link does not create a download
+statistic or prove that a file was saved.
 Full viewer, playback, and offline functionality remain under development. Back
 links retain a validated album page and, when present, the person and people-page
 context.

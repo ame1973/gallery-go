@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getUser } from './api';
-import { setRegularAccountActive } from './status-api';
+import { setRegularAccountActive, setRegularOriginalDownloads } from './status-api';
 
 const actor = { id: 'admin', scope_id: 'scope', session_id: 'session', active: true };
 const account = {
@@ -90,6 +90,79 @@ describe('regular account status API', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'updates only original-download permission for active=%s',
+    async (active) => {
+      const before = { ...account, active, download_original: false };
+      const after = { ...before, download_original: true, scope_id: 'new-scope', version: 4 };
+      const fetch = vi.fn(async (request: Request) => {
+        if (request.method === 'GET') return Response.json(csrf);
+        expect(request.method).toBe('PATCH');
+        expect(request.headers.get('If-Match')).toBe('"user:reader:3"');
+        expect(await request.json()).toEqual({ download_original: true });
+        return Response.json(after, { headers: { ETag: '"user:reader:4"' } });
+      });
+      vi.stubGlobal('fetch', fetch);
+      expect(await setRegularOriginalDownloads(actor, before, signal(), () => true)).toMatchObject({
+        active,
+        download_original: true,
+        scope_id: 'new-scope',
+        etag: '"user:reader:4"',
+      });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('revokes original-download permission without modifying account status', async () => {
+    const after = { ...account, download_original: false, scope_id: 'new-scope', version: 4 };
+    const fetch = vi.fn(async (request: Request) => {
+      if (request.method === 'GET') return Response.json(csrf);
+      expect(await request.json()).toEqual({ download_original: false });
+      return Response.json(after, { headers: { ETag: '"user:reader:4"' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    expect(await setRegularOriginalDownloads(actor, account, signal(), () => true)).toMatchObject({
+      active: true,
+      download_original: false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    { ...account, role: 'admin' as const },
+    { ...account, id: 'admin', etag: '"user:admin:3"' },
+    { ...account, etag: null },
+    { ...account, etag: 'W/"user:reader:3"' },
+  ])('rejects invalid original-download targets without sending a request', async (snapshot) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      setRegularOriginalDownloads(actor, snapshot, signal(), () => true),
+    ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each([
+    { ...account, active: false, download_original: false, scope_id: 'new', version: 4 },
+    { ...account, active: true, download_original: true, scope_id: 'new', version: 4 },
+    { ...account, active: true, download_original: false, scope_id: account.scope_id, version: 4 },
+  ])('treats a mismatched original-download response as uncertain', async (bad) => {
+    const fetch = vi.fn(async (request: Request) =>
+      request.method === 'GET'
+        ? Response.json(csrf)
+        : Response.json(bad, { headers: { ETag: '"user:reader:4"' } }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      setRegularOriginalDownloads(actor, account, signal(), () => true),
+    ).rejects.toMatchObject({ code: 'USER_STATUS_UNCERTAIN' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('refuses an original-download change after the session is replaced', async () => {
+    const fetch = vi.fn(async () => Response.json({ ...csrf, session_id: 'other' }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      setRegularOriginalDownloads(actor, account, signal(), () => true),
+    ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it('refuses a replaced session and a context change while fetching CSRF', async () => {
     const fetch = vi.fn(async () => Response.json({ ...csrf, session_id: 'different' }));
     vi.stubGlobal('fetch', fetch);

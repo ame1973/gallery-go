@@ -141,5 +141,26 @@ isolatedTest(
     expect((await login()).status()).toBe(200);
     expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
     expect(await (await api.get(membershipPath)).json()).toMatchObject({ group_ids: [group.id] });
+
+    // Revoking original downloads preserves library access but signs out existing sessions.
+    await page.getByRole('button', { name: 'Revoke original downloads' }).click();
+    dialog = page.getByRole('alertdialog', { name: 'Revoke original downloads?' });
+    await expect(dialog).toContainText('Previously downloaded files cannot be recalled');
+    const revokeOriginal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === userPath,
+    );
+    await dialog.getByRole('button', { name: 'Confirm revocation' }).click();
+    expect((await revokeOriginal).status()).toBe(200);
+    await expect(page.getByText(/Original-download permission revoked/)).toBeVisible();
+    expect(writes).toHaveLength(4);
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(401);
+    expect((await login()).status()).toBe(200);
+    expect(await (await request.get('/api/v2/auth/me')).json()).toMatchObject({
+      download_original: false,
+    });
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+    expect(await (await api.get(membershipPath)).json()).toMatchObject({ group_ids: [group.id] });
+    expect(await (await api.get(policyPath)).json()).toMatchObject({ group_ids: [group.id] });
   },
 );

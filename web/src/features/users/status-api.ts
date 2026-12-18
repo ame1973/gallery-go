@@ -5,9 +5,28 @@ import { validUser } from './api';
 import type { UserDetail } from './api';
 
 // Only regular accounts are managed here; administrator/self changes remain API-only.
-export async function setRegularAccountActive(
+export function setRegularAccountActive(
   actor: SessionActor,
   snapshot: UserDetail,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  return updateRegularAccount(actor, snapshot, 'active', signal, isCurrent);
+}
+
+export function setRegularOriginalDownloads(
+  actor: SessionActor,
+  snapshot: UserDetail,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  return updateRegularAccount(actor, snapshot, 'download_original', signal, isCurrent);
+}
+
+async function updateRegularAccount(
+  actor: SessionActor,
+  snapshot: UserDetail,
+  field: 'active' | 'download_original',
   signal: AbortSignal,
   isCurrent: () => boolean,
 ): Promise<UserDetail> {
@@ -25,7 +44,10 @@ export async function setRegularAccountActive(
   if (!isCurrent()) throw new APIError('WRITE_CONTEXT_MISMATCH');
   const result = await api.PATCH('/admin/users/{user_id}', {
     signal,
-    body: { active: !snapshot.active },
+    body:
+      field === 'active'
+        ? { active: !snapshot.active }
+        : { download_original: !snapshot.download_original },
     params: { path: { user_id: snapshot.id }, header: { ...headers, 'If-Match': snapshot.etag } },
   });
   if (result.response.status === 401) throw new APIError('UNAUTHENTICATED');
@@ -44,8 +66,9 @@ export async function setRegularAccountActive(
     user.id !== snapshot.id ||
     user.username !== snapshot.username ||
     user.role !== 'user' ||
-    user.active === snapshot.active ||
-    user.download_original !== snapshot.download_original ||
+    (field === 'active'
+      ? user.active === snapshot.active || user.download_original !== snapshot.download_original
+      : user.active !== snapshot.active || user.download_original === snapshot.download_original) ||
     user.scope_id === snapshot.scope_id ||
     user.version !== snapshot.version + 1 ||
     etag !== `"user:${user.id}:${user.version}"`

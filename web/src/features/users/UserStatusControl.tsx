@@ -6,10 +6,11 @@ import { APIError, validSessionActor } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { sessionHintRevision } from '../auth/session-signal';
 import type { UserDetail } from './api';
-import { setRegularAccountActive } from './status-api';
+import { setRegularAccountActive, setRegularOriginalDownloads } from './status-api';
 
 type Status = 'ready' | 'sending' | 'success' | 'conflict' | 'changed' | 'uncertain';
-type Confirmation = { snapshot: UserDetail; hint: number };
+type PolicyField = 'active' | 'download_original';
+type Confirmation = { snapshot: UserDetail; hint: number; field: PolicyField };
 const deadline = 15_000;
 
 export function UserStatusControl({
@@ -27,12 +28,18 @@ export function UserStatusControl({
 }) {
   const client = useQueryClient();
   const [status, setStatus] = useState<Status>('ready');
-  const [completed, setCompleted] = useState<{ active: boolean; version: number } | null>(null);
+  const [completed, setCompleted] = useState<{
+    field: PolicyField;
+    active: boolean;
+    download: boolean;
+    version: number;
+  } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const downloadTrigger = useRef<HTMLButtonElement>(null);
   const detailKey = [actor.id, actor.scope_id, 'admin-user', account.id] as const;
   const permitted =
     actor.role === 'admin' &&
@@ -86,7 +93,9 @@ export function UserStatusControl({
     });
     try {
       const updated = await Promise.race([
-        setRegularAccountActive(actor, selected.snapshot, request.signal, isCurrent),
+        selected.field === 'active'
+          ? setRegularAccountActive(actor, selected.snapshot, request.signal, isCurrent)
+          : setRegularOriginalDownloads(actor, selected.snapshot, request.signal, isCurrent),
         interrupted,
       ]);
       if (!isCurrent()) {
@@ -95,7 +104,12 @@ export function UserStatusControl({
       }
       client.setQueryData(detailKey, updated);
       void client.invalidateQueries({ queryKey: [actor.id, actor.scope_id, 'admin-users'] });
-      setCompleted({ active: updated.active, version: updated.version });
+      setCompleted({
+        field: selected.field,
+        active: updated.active,
+        download: updated.download_original,
+        version: updated.version,
+      });
       setStatus('success');
     } catch (error) {
       if (!active.current) return;
@@ -132,11 +146,17 @@ export function UserStatusControl({
         <p role="status">
           <FormattedMessage
             id={
-              completed?.version !== account.version || completed.active !== account.active
+              completed?.version !== account.version ||
+              completed.active !== account.active ||
+              completed.download !== account.download_original
                 ? 'users.statusUpdatedElsewhere'
-                : completed.active
-                  ? 'users.enabledSuccess'
-                  : 'users.disabledSuccess'
+                : completed.field === 'active'
+                  ? completed.active
+                    ? 'users.enabledSuccess'
+                    : 'users.disabledSuccess'
+                  : completed.download
+                    ? 'users.downloadAllowedSuccess'
+                    : 'users.downloadRevokedSuccess'
             }
           />
         </p>
@@ -170,82 +190,109 @@ export function UserStatusControl({
               <FormattedMessage id="users.statusUnavailable" />
             </p>
           )}
-          <AlertDialog.Root
-            open={confirmation !== null}
-            onOpenChange={(open) => {
-              if (!open) setConfirmation(null);
-            }}
-          >
-            <AlertDialog.Trigger asChild>
-              <button
-                ref={trigger}
-                type="button"
-                className="button button-secondary"
-                disabled={!permitted || (status !== 'ready' && status !== 'success')}
-                onClick={() => {
-                  setStatus('ready');
-                  setConfirmation({ snapshot: account, hint: sessionHintRevision() });
-                }}
-              >
-                <FormattedMessage
-                  id={account.active ? 'users.disableAction' : 'users.enableAction'}
-                />
-              </button>
-            </AlertDialog.Trigger>
-            <AlertDialog.Portal>
-              <AlertDialog.Overlay className="dialog-overlay" />
-              <AlertDialog.Content
-                className="dialog-content"
-                onCloseAutoFocus={(event) => {
-                  event.preventDefault();
-                  if (trigger.current?.isConnected && !trigger.current.disabled)
-                    trigger.current.focus();
-                  else focusPage();
-                }}
-              >
-                <AlertDialog.Title>
-                  <FormattedMessage
-                    id={confirmation?.snapshot.active ? 'users.disableTitle' : 'users.enableTitle'}
-                  />
-                </AlertDialog.Title>
-                <AlertDialog.Description className="access-identifiers">
-                  <FormattedMessage
-                    id={
-                      confirmation?.snapshot.active ? 'users.disableWarning' : 'users.enableWarning'
-                    }
-                    values={{
-                      username: confirmation?.snapshot.username ?? '',
-                      userID: confirmation?.snapshot.id ?? '',
-                    }}
-                  />
-                </AlertDialog.Description>
-                <div className="dialog-actions">
-                  <AlertDialog.Cancel asChild>
-                    <button type="button" className="button button-secondary">
-                      <FormattedMessage id="auth.cancel" />
+          <div className="account-policy-actions">
+            {(['active', 'download_original'] as const).map((field) => {
+              const selected = confirmation?.field === field ? confirmation : null;
+              const target = selected?.snapshot ?? account;
+              const buttonRef = field === 'active' ? trigger : downloadTrigger;
+              const action =
+                field === 'active'
+                  ? account.active
+                    ? 'users.disableAction'
+                    : 'users.enableAction'
+                  : account.download_original
+                    ? 'users.revokeDownloadAction'
+                    : 'users.allowDownloadAction';
+              const title =
+                field === 'active'
+                  ? target.active
+                    ? 'users.disableTitle'
+                    : 'users.enableTitle'
+                  : target.download_original
+                    ? 'users.revokeDownloadTitle'
+                    : 'users.allowDownloadTitle';
+              const warning =
+                field === 'active'
+                  ? target.active
+                    ? 'users.disableWarning'
+                    : 'users.enableWarning'
+                  : target.download_original
+                    ? 'users.revokeDownloadWarning'
+                    : 'users.allowDownloadWarning';
+              const confirm =
+                field === 'active'
+                  ? target.active
+                    ? 'users.disableConfirm'
+                    : 'users.enableConfirm'
+                  : target.download_original
+                    ? 'users.revokeDownloadConfirm'
+                    : 'users.allowDownloadConfirm';
+              return (
+                <AlertDialog.Root
+                  key={field}
+                  open={selected !== null}
+                  onOpenChange={(open) => {
+                    if (!open)
+                      setConfirmation((current) => (current?.field === field ? null : current));
+                  }}
+                >
+                  <AlertDialog.Trigger asChild>
+                    <button
+                      ref={buttonRef}
+                      type="button"
+                      className="button button-secondary"
+                      disabled={!permitted || (status !== 'ready' && status !== 'success')}
+                      onClick={() => {
+                        setStatus('ready');
+                        setConfirmation({ snapshot: account, hint: sessionHintRevision(), field });
+                      }}
+                    >
+                      <FormattedMessage id={action} />
                     </button>
-                  </AlertDialog.Cancel>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      const selected = confirmation;
-                      setConfirmation(null);
-                      if (selected) void submit(selected);
-                    }}
-                  >
-                    <FormattedMessage
-                      id={
-                        confirmation?.snapshot.active
-                          ? 'users.disableConfirm'
-                          : 'users.enableConfirm'
-                      }
-                    />
-                  </button>
-                </div>
-              </AlertDialog.Content>
-            </AlertDialog.Portal>
-          </AlertDialog.Root>
+                  </AlertDialog.Trigger>
+                  <AlertDialog.Portal>
+                    <AlertDialog.Overlay className="dialog-overlay" />
+                    <AlertDialog.Content
+                      className="dialog-content"
+                      onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        if (buttonRef.current?.isConnected && !buttonRef.current.disabled)
+                          buttonRef.current.focus();
+                        else focusPage();
+                      }}
+                    >
+                      <AlertDialog.Title>
+                        <FormattedMessage id={title} />
+                      </AlertDialog.Title>
+                      <AlertDialog.Description className="access-identifiers">
+                        <FormattedMessage
+                          id={warning}
+                          values={{ username: target.username, userID: target.id }}
+                        />
+                      </AlertDialog.Description>
+                      <div className="dialog-actions">
+                        <AlertDialog.Cancel asChild>
+                          <button type="button" className="button button-secondary">
+                            <FormattedMessage id="auth.cancel" />
+                          </button>
+                        </AlertDialog.Cancel>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={() => {
+                            setConfirmation(null);
+                            if (selected) void submit(selected);
+                          }}
+                        >
+                          <FormattedMessage id={confirm} />
+                        </button>
+                      </div>
+                    </AlertDialog.Content>
+                  </AlertDialog.Portal>
+                </AlertDialog.Root>
+              );
+            })}
+          </div>
         </>
       )}
     </div>

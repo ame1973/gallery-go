@@ -253,40 +253,78 @@ isolatedTest(
     const originalPath = `/api/v2/media/${mediaID}/original`;
     expect((await request.get(originalPath)).status()).toBe(401);
 
+    // Explicitly enable original downloads through the administrator UI.
     const accountPath = `/api/v2/admin/users/${account.user.id}`;
-    const currentAccount = await api.get(accountPath);
-    expect(currentAccount.status()).toBe(200);
-    const withOriginal = await api.patch(accountPath, {
-      headers: { ...headers, 'If-Match': currentAccount.headers().etag! },
-      data: { download_original: true },
+    await page.getByRole('link', { name: 'Accounts', exact: true }).click();
+    await page.getByRole('link', { name: `View account ${account.user.username}` }).click();
+    await page.getByRole('button', { name: 'Allow original downloads' }).click();
+    const permissionDialog = page.getByRole('alertdialog', { name: 'Allow original downloads?' });
+    await expect(permissionDialog).toContainText(account.user.username);
+    await expect(permissionDialog).toContainText('location and other private metadata');
+    const permissionResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === accountPath,
+    );
+    await permissionDialog.getByRole('button', { name: 'Confirm original access' }).click();
+    expect((await permissionResponse).status()).toBe(200);
+    await expect(page.getByText(/Original-download permission allowed/)).toBeVisible();
+    expect(await (await api.get(accountPath)).json()).toMatchObject({
+      active: true,
+      download_original: true,
     });
-    expect(withOriginal.status()).toBe(200);
     await signIn(page, account);
     await page.goto('/albums');
     await expect(page.getByText('No albums are available on this page.')).toBeVisible();
     expect((await page.request.get(originalPath)).status()).toBe(404);
 
-    const createdGroup = await api.post('/api/v2/admin/groups', {
-      headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      data: { name: `Minimum flow ${randomUUID()}` },
-    });
-    expect(createdGroup.status()).toBe(201);
-    const group = (await createdGroup.json()) as components['schemas']['Group'];
+    // Configure the required group and library access through browser controls.
+    await page.goto('/login');
+    await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
+    await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('link', { name: 'Groups', exact: true }).click();
+    await page.getByRole('link', { name: 'Set up access' }).click();
+    await page.getByLabel('New group name').fill(`Minimum flow ${randomUUID()}`);
+    const createdGroup = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/groups',
+    );
+    await page.getByRole('button', { name: 'Create group' }).click();
+    const groupResponse = await createdGroup;
+    expect(groupResponse.status()).toBe(201);
+    const group = (await groupResponse.json()) as components['schemas']['Group'];
+    await expect(page.getByText(/Change confirmed/)).toBeVisible();
     const memberPath = `/api/v2/admin/users/${account.user.id}/groups`;
-    for (const path of [`/api/v2/admin/libraries/${library.id}/access`, memberPath]) {
-      const current = await api.get(path);
-      expect(current.status()).toBe(200);
-      const updated = await api.put(path, {
-        headers: { ...headers, 'If-Match': current.headers().etag! },
-        data: { group_ids: [group.id] },
-      });
-      expect(updated.status()).toBe(200);
-    }
+    const policyPath = `/api/v2/admin/libraries/${library.id}/access`;
+    await page.getByRole('button', { name: 'Refresh access settings' }).click();
+    await page.getByLabel('Permission group').selectOption(group.id);
+    await page.getByLabel('Active regular account').selectOption(account.user.id);
+    const memberResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === memberPath,
+    );
+    await page.getByRole('button', { name: 'Add account to group' }).click();
+    expect((await memberResponse).status()).toBe(200);
+    await expect(page.getByText(/Change confirmed/)).toBeVisible();
+    expect(await (await api.get(memberPath)).json()).toMatchObject({ group_ids: [group.id] });
+    await page.getByRole('button', { name: 'Refresh access settings' }).click();
+    await page.getByLabel('Permission group').selectOption(group.id);
+    await page.getByLabel('Active library').selectOption(library.id);
+    const grantResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === policyPath,
+    );
+    await page.getByRole('button', { name: 'Grant group library access' }).click();
+    expect((await grantResponse).status()).toBe(200);
+    await expect(page.getByText(/Change confirmed/)).toBeVisible();
+    expect(await (await api.get(policyPath)).json()).toMatchObject({ group_ids: [group.id] });
+    await signIn(page, account);
     const originalRequests: string[] = [];
     page.on('request', (entry) => {
       if (new URL(entry.url()).pathname === originalPath) originalRequests.push(entry.url());
     });
-    await page.reload();
+    await page.goto('/albums');
     await page.locator('.gallery-grid').getByRole('link', { name: /Album/ }).click();
     await expect(page.getByRole('heading', { name: 'Album', exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'View photo.png details' }).click();
@@ -362,6 +400,41 @@ isolatedTest(
     expect(restoredOriginal.status()).toBe(200);
     expect(await restoredOriginal.body()).toEqual(original);
 
+    // Keep a separate target session to verify the real policy revocation.
+    const targetLogin = () =>
+      request.post('/api/v2/auth/login', {
+        headers: { Origin: isolatedServer.origin },
+        data: { username: account.user.username, password: account.password },
+      });
+    expect((await targetLogin()).status()).toBe(200);
+    expect((await request.get(href!)).status()).toBe(200);
+    await page.goto('/login');
+    await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
+    await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('link', { name: 'Accounts', exact: true }).click();
+    await page.getByRole('link', { name: `View account ${account.user.username}` }).click();
+    await page.getByRole('button', { name: 'Revoke original downloads' }).click();
+    const revokeDialog = page.getByRole('alertdialog', { name: 'Revoke original downloads?' });
+    await expect(revokeDialog).toContainText('Previously downloaded files cannot be recalled');
+    const revokeOriginal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PATCH' && new URL(response.url()).pathname === accountPath,
+    );
+    await revokeDialog.getByRole('button', { name: 'Confirm revocation' }).click();
+    expect((await revokeOriginal).status()).toBe(200);
+    await expect(page.getByText(/Original-download permission revoked/)).toBeVisible();
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(401);
+    expect((await targetLogin()).status()).toBe(200);
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(200);
+    for (const method of ['get', 'head'] as const) {
+      for (const requestHeaders of [{}, { Range: 'bytes=0-0' }, { 'If-None-Match': etag! }]) {
+        const denied = await request[method](href!, { headers: requestHeaders });
+        expect(denied.status()).toBe(404);
+        expect(denied.headers().etag).toBeUndefined();
+        expect(denied.headers()['content-range']).toBeUndefined();
+      }
+    }
     const membership = await api.get(memberPath);
     expect(membership.status()).toBe(200);
     const revoked = await api.put(memberPath, {
@@ -369,7 +442,7 @@ isolatedTest(
       data: { group_ids: [] },
     });
     expect(revoked.status()).toBe(200);
-    expect((await page.request.get(href!)).status()).toBe(404);
+    expect((await request.get(`/api/v2/libraries/${library.id}`)).status()).toBe(404);
     const sourceAfter = await stat(sourcePath, { bigint: true });
     expect(sourceAfter.mode).toBe(sourceBefore.mode);
     expect(sourceAfter.size).toBe(sourceBefore.size);

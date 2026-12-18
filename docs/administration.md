@@ -1,10 +1,10 @@
 # Administrative accounts
 
 The Accounts screen lets active administrators list accounts, create regular users,
-and confirm disabling or re-enabling regular accounts.
+confirm disabling or re-enabling them, and manage their original-download policy.
 The Groups screen provides group metadata and an access setup flow; see [access.md](access.md).
-Username, role and original-download policy editing, advanced group management, and
-audit history are currently available through the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
+Username and role editing, advanced group management, and audit history are currently
+available through the HTTPS API; other mutation screens and the audit screen are not implemented yet. Group
 grants and resource ACLs are described in [access.md](access.md), and protected
 content serving is described in [media.md](media.md). Durable job history and
 cancellation/retry controls are described in [jobs.md](jobs.md); registry-selected
@@ -34,8 +34,8 @@ bounded, live pages, and **Refresh** to fetch the current page again. If the acc
 or scope changes, refresh the session and restart pagination. A cursor belongs to
 one account and scope, and does not represent a synchronized snapshot.
 
-The Accounts screen does not edit usernames, roles, original-download policy,
-administrator status, or passwords; delete accounts; revoke individual sessions; or
+The Accounts screen does not edit usernames, roles, administrator accounts, or
+passwords; delete accounts; revoke individual sessions; or
 display audit events. Use the API below for those operations. Group membership for
 active regular accounts can be added or removed in [access setup](access.md#permission-groups-screen). The screen uses the optional
 [read identity expectations](authentication.md#optional-read-identity-expectations)
@@ -63,6 +63,25 @@ After a timeout, navigation, identity change, malformed response or connection
 failure, the result can be uncertain: refresh the account before deciding whether
 to try again. The screen does not automatically retry. Browser timer throttling
 and the existing delayed-cookie ordering limitation remain.
+
+## Allow or revoke original downloads
+
+On a regular account's details, choose **Allow original downloads** or **Revoke
+original downloads**, then review and confirm the account name and ID. This control
+is available for active or inactive regular accounts; changing the policy does not
+activate an account. Administrators and the current account remain API-only here.
+
+Granting this separate permission allows an active account to download originals
+only for resources it is otherwise authorized to access. It does not grant a library,
+override album restrictions, or create a preview. Originals may contain GPS and
+other private metadata. Both granting and revoking a changed policy rotate the
+account's scope and revoke all its sessions; the person must sign in again. Revoking
+permission cannot recall previously downloaded bytes. Existing library grants,
+memberships and stored data remain unchanged.
+
+The same exact-account ETag, session/scope-bound CSRF checks and uncertainty rules
+used for account activation apply. On a conflict or an uncertain result, refresh and
+inspect the account before making another decision; no automatic retry is performed.
 
 ## Create an account
 

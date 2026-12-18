@@ -140,16 +140,168 @@ describe('regular account status page', () => {
     async (etag) => {
       const app = setup({ etag });
       expect(await screen.findByRole('button', { name: 'Disable account' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Revoke original downloads' })).toBeDisabled();
       expect(screen.getByText(/matching account version/)).toBeInTheDocument();
       expect(app.writes()).toHaveLength(0);
     },
   );
 
+  it('confirms original-download access, warns about metadata, and can revoke it', async () => {
+    const before = { ...reader, download_original: false };
+    const granted = { ...before, download_original: true, scope_id: 'grant-scope', version: 4 };
+    const revoked = { ...granted, download_original: false, scope_id: 'revoke-scope', version: 5 };
+    const app = setup({ account: before });
+    const allow = await screen.findByRole('button', { name: 'Allow original downloads' });
+    await userEvent.click(allow);
+    let dialog = await screen.findByRole('alertdialog', { name: 'Allow original downloads?' });
+    expect(within(dialog).getByText(/reader.*reader/)).toHaveTextContent(
+      /location and other private metadata/,
+    );
+    expect(within(dialog).getByText(/Existing sessions will be revoked/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(allow).toHaveFocus();
+    expect(app.writes()).toHaveLength(0);
+    await userEvent.click(allow);
+    dialog = await screen.findByRole('alertdialog', { name: 'Allow original downloads?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    expect(await app.writes()[0]![0].clone().json()).toEqual({ download_original: true });
+    expect(app.writes()[0]![0].headers.get('If-Match')).toBe('"user:reader:3"');
+    app.setCurrent(granted);
+    await app.finish(Response.json(granted, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Original-download permission allowed/)).toBeInTheDocument();
+    expect(screen.getByText('Allowed')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke original downloads' }));
+    dialog = await screen.findByRole('alertdialog', { name: 'Revoke original downloads?' });
+    expect(
+      within(dialog).getByText(/Previously downloaded files cannot be recalled/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm revocation' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(2));
+    expect(await app.writes()[1]![0].clone().json()).toEqual({ download_original: false });
+    expect(app.writes()[1]![0].headers.get('If-Match')).toBe('"user:reader:4"');
+    app.setCurrent(revoked);
+    await app.finish(Response.json(revoked, { headers: { ETag: '"user:reader:5"' } }));
+    expect(await screen.findByText(/Original-download permission revoked/)).toBeInTheDocument();
+    expect(screen.getByText('Not allowed')).toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+  it('permits explicitly changing original policy while an account is inactive', async () => {
+    const before = { ...disabled, download_original: false };
+    const app = setup({ account: before });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Allow original downloads?' });
+    expect(within(dialog).getByText(/When active/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    const after = { ...before, download_original: true, scope_id: 'grant-scope', version: 5 };
+    app.setCurrent(after);
+    await app.finish(Response.json(after, { headers: { ETag: '"user:reader:5"' } }));
+    expect(await screen.findByText(/Original-download permission allowed/)).toBeInTheDocument();
+    expect(screen.getByText('Inactive')).toBeInTheDocument();
+  });
+  it('refuses original permission if the displayed account changes during confirmation', async () => {
+    const app = setup({ account: { ...reader, download_original: false } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    const dialog = await screen.findByRole('alertdialog');
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'admin-user', 'reader'], {
+        ...reader,
+        download_original: false,
+        version: 4,
+        scope_id: 'new',
+        etag: '"user:reader:4"',
+      }),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+    expect(await screen.findByText(/session or account changed/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(0);
+  });
+  it('shows an original-download version conflict without replay', async () => {
+    const app = setup({ account: { ...reader, download_original: false } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    await app.finish(Response.json({ code: 'VERSION_CONFLICT' }, { status: 409 }));
+    expect(await screen.findByText(/account changed. Refresh its details/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(1);
+  });
+  it('does not relabel a confirmed original grant after a later policy update', async () => {
+    const before = { ...reader, download_original: false };
+    const granted = { ...before, download_original: true, scope_id: 'grant-scope', version: 4 };
+    const app = setup({ account: before });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    await app.finish(Response.json(granted, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Original-download permission allowed/)).toBeInTheDocument();
+    act(() =>
+      app.client.setQueryData(['admin', 'scope', 'admin-user', 'reader'], {
+        ...before,
+        scope_id: 'later-scope',
+        version: 5,
+        etag: '"user:reader:5"',
+      }),
+    );
+    expect(await screen.findByText(/changed after the confirmed update/)).toBeInTheDocument();
+    expect(screen.queryByText(/Original-download permission revoked/)).not.toBeInTheDocument();
+  });
+  it('refuses original permission with a replaced administrator session', async () => {
+    const app = setup({ account: { ...reader, download_original: false }, csrfSession: 'other' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm original access',
+      }),
+    );
+    expect(await screen.findByText(/session or account changed/)).toBeInTheDocument();
+    expect(app.writes()).toHaveLength(0);
+  });
+  it('does not retry a timed-out original permission change or accept its late response', async () => {
+    const before = { ...reader, download_original: false };
+    const app = setup({ account: before });
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow original downloads' }));
+    const dialog = await screen.findByRole('alertdialog');
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm original access' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const request = app.writes()[0]![0];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(request.signal.aborted).toBe(true);
+    vi.useRealTimers();
+    expect(await screen.findByText(/change could not be confirmed/)).toBeInTheDocument();
+    const late = { ...before, download_original: true, scope_id: 'late', version: 4 };
+    await app.finish(Response.json(late, { headers: { ETag: '"user:reader:4"' } }));
+    expect(screen.queryByText(/Original-download permission allowed/)).not.toBeInTheDocument();
+    expect(app.writes()).toHaveLength(1);
+  });
+  it('offers original-download confirmations in both Chinese locales', async () => {
+    setup({ account: { ...reader, download_original: false } });
+    await screen.findByRole('button', { name: 'Allow original downloads' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    await userEvent.click(screen.getByRole('button', { name: '允許下載原檔' }));
+    let dialog = await screen.findByRole('alertdialog', { name: '允許下載原檔？' });
+    expect(within(dialog).getByRole('button', { name: '確認授予原檔權限' })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    await userEvent.click(screen.getByRole('button', { name: '允许下载原文件' }));
+    dialog = await screen.findByRole('alertdialog', { name: '允许下载原文件？' });
+    expect(within(dialog).getByRole('button', { name: '确认授予原文件权限' })).toBeInTheDocument();
+  });
   it('never offers administrator status changes', async () => {
     const app = setup({ account: { ...reader, id: 'other-admin', role: 'admin' } });
     expect(await screen.findByRole('heading', { name: 'reader' })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Disable account|Enable account/ }),
+      screen.queryByRole('button', {
+        name: /Disable account|Enable account|Allow original downloads|Revoke original downloads/,
+      }),
     ).not.toBeInTheDocument();
     expect(app.writes()).toHaveLength(0);
   });
@@ -211,7 +363,7 @@ describe('regular account status page', () => {
           new URL(request.url).pathname === '/api/v2/admin/users/reader',
       ),
     ).toHaveLength(1);
-    expect(screen.getByText('Updating account status…')).toBeInTheDocument();
+    expect(screen.getByText('Updating account settings…')).toBeInTheDocument();
     await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
     expect(await screen.findByText(/Account disabled/)).toBeInTheDocument();
   });

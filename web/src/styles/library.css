@@ -299,3 +299,9 @@
 .access-identifiers {
   overflow-wrap: anywhere;
 }
+
+.account-policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}

@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Allow administrators to confirm original-download permission changes for regular
+  accounts without changing their library grants, and warn about private metadata.
+
 - Let administrators confirm removal of a group's library grant while preserving
   other grants, memberships and stored data; an empty grant list remains private.
 
