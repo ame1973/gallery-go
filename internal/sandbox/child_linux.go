@@ -19,13 +19,20 @@ import (
 const (
 	probeBinary       = "/usr/bin/ffprobe"
 	imageHeaderBinary = "/usr/bin/vipsheader"
+	stillRenderBinary = "/usr/local/libexec/gallerygo-still"
 )
 
 func profileBinary(profile codecProfile) string {
-	if profile == profileImageHeader {
+	switch profile {
+	case profileProbe:
+		return probeBinary
+	case profileImageHeader:
 		return imageHeaderBinary
+	case profileStillRender:
+		return stillRenderBinary
+	default:
+		return ""
 	}
-	return probeBinary
 }
 
 func childAttributes() *syscall.SysProcAttr {
@@ -44,9 +51,14 @@ func killChild(process *os.Process) error {
 // or source root, and executes only the fixed probe after all isolation succeeds.
 func RunChild(args []string) int      { return runChild(args, profileProbe) }
 func RunImageChild(args []string) int { return runChild(args, profileImageHeader) }
+func RunStillChild(args []string) int { return runChild(args, profileStillRender) }
 
 func runChild(args []string, profile codecProfile) int {
-	if len(args) != 4 || !validRuntimeSignature(args[3]) {
+	want := 4
+	if profile == profileStillRender {
+		want = 8
+	}
+	if len(args) != want || !validRuntimeSignature(args[3]) || profileBinary(profile) == "" {
 		return 70
 	}
 	limits := DefaultLimits()
@@ -62,6 +74,20 @@ func runChild(args []string, profile codecProfile) int {
 	limits.InputBytes, err = strconv.ParseInt(args[2], 10, 64)
 	if err != nil || limits.Validate() != nil {
 		return 70
+	}
+	if profile == profileStillRender {
+		width, widthErr := strconv.ParseInt(args[4], 10, 64)
+		height, heightErr := strconv.ParseInt(args[5], 10, 64)
+		orientation, orientationErr := strconv.Atoi(args[6])
+		spec := StillSpec{Width: width, Height: height, Orientation: orientation, Preset: args[7]}
+		if widthErr != nil || heightErr != nil || orientationErr != nil ||
+			strconv.FormatInt(width, 10) != args[4] || strconv.FormatInt(height, 10) != args[5] || strconv.Itoa(orientation) != args[6] ||
+			limits.MemoryBytes != 512<<20 || limits.CPUSeconds != 10 || limits.InputBytes != StillInputBytes {
+			return 70
+		}
+		if _, err := spec.outputLimit(); err != nil {
+			return 70
+		}
 	}
 	input := os.NewFile(3, "codec-input")
 	if input == nil {
@@ -80,6 +106,8 @@ func runChild(args []string, profile codecProfile) int {
 		"-of", "json", "-i", "/proc/self/fd/3"}
 	if profile == profileImageHeader {
 		arguments = []string{imageHeaderBinary, "--vips-concurrency=1", "--vips-cache-max=0", "--vips-cache-max-memory=0", "--vips-cache-max-files=0", "/proc/self/fd/3"}
+	} else if profile == profileStillRender {
+		arguments = []string{stillRenderBinary, args[4], args[5], args[6], args[7]}
 	}
 	executable, err := syscall.BytePtrFromString(profileBinary(profile))
 	if err != nil {

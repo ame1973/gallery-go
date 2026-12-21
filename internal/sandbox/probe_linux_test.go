@@ -25,6 +25,9 @@ import (
 )
 
 func init() {
+	if len(os.Args) > 1 && os.Args[1] == StillRenderCommand {
+		os.Exit(RunStillChild(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == ImageHeaderCommand {
 		os.Exit(RunImageChild(os.Args[2:]))
 	}
@@ -39,6 +42,9 @@ func init() {
 	}
 	if len(os.Args) > 2 && os.Args[1] == "__sandbox-unavailable-test" {
 		exitRestrictedTest(unavailableIsolationTest(os.Args[2]))
+	}
+	if len(os.Args) > 3 && os.Args[1] == "__sandbox-still-self-test" {
+		os.Exit(sandboxSelfTestFor(os.Args[2], profileStillRender))
 	}
 	if len(os.Args) > 3 && os.Args[1] == "__sandbox-image-self-test" {
 		os.Exit(sandboxSelfTestFor(os.Args[2], profileImageHeader))

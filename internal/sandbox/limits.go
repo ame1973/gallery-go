@@ -13,12 +13,14 @@ var (
 	ErrInput          = errors.New("codec input is not a bounded read-only regular file")
 	ErrResource       = errors.New("codec processing exceeded its resource budget")
 	ErrProbe          = errors.New("codec metadata could not be inspected")
+	ErrStillRender    = errors.New("bounded still image could not be rendered")
 	ErrRuntimeChanged = errors.New("codec runtime changed from its pinned installation")
 )
 
 const (
 	ChildCommand       = "__codec-probe"
 	ImageHeaderCommand = "__image-header"
+	StillRenderCommand = "__still-render"
 )
 
 type codecProfile uint8
@@ -26,7 +28,38 @@ type codecProfile uint8
 const (
 	profileProbe codecProfile = iota
 	profileImageHeader
+	profileStillRender
 )
+
+const (
+	StillInputBytes = 64 << 20
+	StillMaxPixels  = 40000000
+	StillMaxAxis    = 65535
+)
+
+// StillSpec is a finite recipe for an already authorized and pinned source.
+// It does not confer source, publication, or filesystem authority.
+type StillSpec struct {
+	Width, Height int64
+	Orientation   int
+	Preset        string
+}
+
+func (spec StillSpec) outputLimit() (int64, error) {
+	if spec.Width < 1 || spec.Height < 1 || spec.Width > StillMaxAxis || spec.Height > StillMaxAxis || spec.Width > StillMaxPixels/spec.Height || spec.Orientation < 1 || spec.Orientation > 8 {
+		return 0, ErrInput
+	}
+	switch spec.Preset {
+	case "thumb_320":
+		return 1 << 20, nil
+	case "thumb_720":
+		return 4 << 20, nil
+	case "display_1920":
+		return 8 << 20, nil
+	default:
+		return 0, ErrInput
+	}
+}
 
 // Limits are trusted worker policy, never command-line options from an API caller.
 // The child independently validates them before establishing irreversible limits.

@@ -25,6 +25,16 @@ UID/GID 65532. Fresh named volumes inherit the image directories' ownership.
 If using bind mounts instead, provision private directories with matching ownership
 before starting; do not run the application as root to hide a permission problem.
 
+The image builds a fixed still-render helper against Debian's FFmpeg libraries
+inside a separate compiler stage; the final image contains the helper and its
+runtime libraries, not the compiler. The Go server remains CGo-free. No host
+FFmpeg development package is required. The default Debian FFmpeg package version
+is pinned in the Dockerfile; if that version is no longer available, the build
+fails instead of silently selecting another. Review security updates and explicitly
+update and retest the pin. The helper is not yet connected to a production worker,
+so its presence does not create previews. Distribution of the image also requires
+review of the [codec and package notices](../docs/licenses/CONTAINER-CODECS.md).
+
 Only `/data` (SQLite), `/cache` (private variants), and bounded `/tmp` are writable.
 The root filesystem is read-only. Capabilities are dropped and privilege elevation
 is disabled. Process, CPU, and memory limits are explicit in `compose.yaml`.
@@ -39,14 +49,21 @@ while any app/worker is running, and never pass that descriptor to a codec child
 This private protocol does not enable rendering, READY publication or cleanup;
 see [private media storage](../docs/media.md#static-image-preset-contract).
 
-The command below creates a new throwaway container with tmpfs storage, validates
-migrations and HTTP/static assets, and removes that container. It does not touch
-Compose volumes or any NAS path:
+The first command below creates a throwaway container with tmpfs storage, validates
+migrations and HTTP/static assets, and removes that container. None of these checks
+touches Compose volumes or a NAS path:
 
 ```sh
 python3 -I tests/integration/docker_smoke.py gallerygo:local
 python3 -I tests/integration/docker_ingest.py gallerygo:local
+python3 -I tests/integration/docker_still.py gallerygo:local
 ```
+
+The third command requires a local Docker daemon and cached Go modules. It compiles
+small test executables and runs them inside the supplied local image, non-root,
+read-only and without network access. It checks synthetic still-image output,
+isolation, input fencing and the absence of publication. It does not enable
+previews or establish NAS behavior.
 
 The second command requires host OpenSSL and validates actual native indexed
 publication with both embedded and standalone consumers inside separate throwaway
@@ -103,9 +120,10 @@ mandatory Linux isolation are available. Static grid/generic AVIF and controlled
 classic TIFF metadata also require the fixed libvips header profile with its trusted
 loader dependencies. HEVC-coded HEIF/HEIC stills additionally require the trusted
 libheif HEVC decoder; AVIF requires its AV1 decoder. Neither header capability
-establishes full codec or preview support. This image
-still lacks those codec packages;
-affected paths report explicit failed/unsupported work, not successful decoding.
+establishes full codec or preview support. This image does not provide the fixed
+FFprobe or libvips header executables; the bundled FFmpeg shared libraries do not
+substitute for them. Affected paths report explicit failed/unsupported work, not
+successful decoding.
 Do not disable isolation or add a public original-file fallback to make it work.
 
 For a port change, use the provided non-secret environment example:

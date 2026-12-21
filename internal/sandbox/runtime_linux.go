@@ -24,6 +24,9 @@ func Signature(ctx context.Context) (string, error) { return signatureFor(ctx, p
 func ImageSignature(ctx context.Context) (string, error) {
 	return signatureFor(ctx, profileImageHeader)
 }
+func StillSignature(ctx context.Context) (string, error) {
+	return signatureFor(ctx, profileStillRender)
+}
 
 func signatureFor(ctx context.Context, profile codecProfile) (string, error) {
 	if err := ctx.Err(); err != nil {

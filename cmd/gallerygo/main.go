@@ -27,6 +27,9 @@ import (
 var version = "2.0.0-dev.0"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == sandbox.StillRenderCommand {
+		os.Exit(sandbox.RunStillChild(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == sandbox.ImageHeaderCommand {
 		os.Exit(sandbox.RunImageChild(os.Args[2:]))
 	}

@@ -15,7 +15,9 @@ already-ready protected previews and otherwise display a placeholder. A fresh
 installation has no indexed media until a configured source is scanned; test
 fixtures are not production seed
 data. Video inspection requires a trusted system FFprobe and mandatory Linux
-isolation; the current container still does not bundle external codecs. Metadata
+isolation; the container includes FFmpeg shared libraries for a private still
+renderer but does not include the FFprobe or libvips executables. The still
+renderer is not connected to a production worker or publication path. Metadata
 and original downloads do not establish full image/video decoding or playback.
 
 The optional [image layout observation](sources.md#source-local-image-layout-checks)
@@ -161,14 +163,25 @@ UI remain separate required work; this endpoint does not claim complete search.
 ### Static image preset contract
 
 Internal artifact validation recognizes only version 1 of these static WebP
-recipes. Production rendering and atomic variant publication are not enabled yet;
-this validation does not create a READY row or make bytes downloadable.
+recipes. A private Linux renderer can produce bounded bytes from a prepared
+JPEG/PNG input under the existing codec sandbox, but no production worker invokes
+it and atomic source-local publication is not enabled. Rendering or validation
+does not create a READY row or make bytes downloadable.
 
 | Preset         | Maximum long edge | Encoded output byte limit |
 | -------------- | ----------------- | ------------------------- |
 | `thumb_320`    | 320 px            | 1 MiB                     |
 | `thumb_720`    | 720 px            | 4 MiB                     |
 | `display_1920` | 1920 px           | 8 MiB                     |
+
+The private renderer accepts a pinned read-only descriptor for a proven,
+nonanimated JPEG/PNG revision, bounded to 64 MiB, 40 million pixels and 65,535
+pixels per source axis. It uses a 512 MiB address-space limit, 10 CPU seconds
+and a 15-second supervisor deadline. It rechecks the source and live lease
+before and after decoding, and validates output before returning bytes to its
+caller. It cannot write an artifact or publish a variant. Host installations
+without the exact fixed helper and required isolation fail closed; no unrestricted
+codec or original-file fallback is used.
 
 All three fit the orientation-normalized source without enlargement. Quarter-turn
 orientations swap the axes; dimensions round to the nearest positive pixel once.
