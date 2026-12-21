@@ -154,7 +154,20 @@ func OpenReadOnlyFile(root *os.Root, name string) (*os.File, fs.FileInfo, error)
 }
 
 func (s *Service) OpenVariant(ctx context.Context, current auth.Session, mediaID, variantID string) (*Content, error) {
-	state, err := s.variantContentState(ctx, current, mediaID, variantID)
+	return s.openVariant(ctx, current, mediaID, variantID, nil)
+}
+
+// OpenVariantForContext checks a page's non-secret identity and revision against
+// current authorization before and after reading the private artifact.
+func (s *Service) OpenVariantForContext(ctx context.Context, current auth.Session, mediaID, variantID string, expected VariantReadExpectation) (*Content, error) {
+	if expected.UserID == "" || expected.ScopeID == "" || expected.RevisionID == "" {
+		return nil, sql.ErrNoRows
+	}
+	return s.openVariant(ctx, current, mediaID, variantID, &expected)
+}
+
+func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID, variantID string, expected *VariantReadExpectation) (*Content, error) {
+	state, err := s.variantContentStateFor(ctx, current, mediaID, variantID, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +180,7 @@ func (s *Service) OpenVariant(ctx context.Context, current auth.Session, mediaID
 		return nil, err
 	}
 	defer func() { <-s.contentVerifies }()
-	if err := s.requireVariantContentState(ctx, current, mediaID, variantID, state); err != nil {
+	if err := s.requireVariantContentStateFor(ctx, current, mediaID, variantID, state, expected); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(s.cacheRoot)
@@ -212,7 +225,7 @@ func (s *Service) OpenVariant(ctx context.Context, current auth.Session, mediaID
 		}
 		return nil, ErrVariantUnavailable
 	}
-	if err := s.requireVariantContentState(ctx, current, mediaID, variantID, state); err != nil {
+	if err := s.requireVariantContentStateFor(ctx, current, mediaID, variantID, state, expected); err != nil {
 		file.Close()
 		return nil, err
 	}

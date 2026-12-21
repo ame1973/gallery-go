@@ -28,8 +28,9 @@ The people browser sends [read identity expectations](authentication.md#optional
 for the people list, person details and person-album pages. It rejects missing or
 mismatched response echoes, hides the current people or person/album content and
 rechecks the session when the read context changes. Preview metadata also uses these
-expectations, but image-content requests and mutations are not bound by them. They do
-not resolve delayed authentication-cookie responses.
+headers; image-content requests use separate optional account/scope/revision query
+expectations described in [media browsing](media.md#in-the-gallery-browser). Neither
+mechanism binds mutations or resolves delayed authentication-cookie responses.
 
 The people browser is read-only. Display-name and creator-association management,
 search, richer sorting and offline browsing are not yet available in this UI.

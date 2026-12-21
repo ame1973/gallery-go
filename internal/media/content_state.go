@@ -13,14 +13,27 @@ type variantContentState struct {
 	size, presetVersion, mediaVersion, revisionVersion int64
 }
 
+// VariantReadExpectation only restricts a read; the session and resource must
+// still be authorized from current database state.
+type VariantReadExpectation struct {
+	UserID, ScopeID, RevisionID string
+}
+
 // Read only database state here; opening and hashing files must happen after
 // this snapshot is released, followed by a fresh authorization/pin check.
 func (s *Service) variantContentState(ctx context.Context, current auth.Session, mediaID, variantID string) (variantContentState, error) {
+	return s.variantContentStateFor(ctx, current, mediaID, variantID, nil)
+}
+
+func (s *Service) variantContentStateFor(ctx context.Context, current auth.Session, mediaID, variantID string, expected *VariantReadExpectation) (variantContentState, error) {
 	tx, viewer, err := s.readTx(ctx, current)
 	if err != nil {
 		return variantContentState{}, err
 	}
 	defer tx.Rollback()
+	if expected != nil && (viewer.ID != expected.UserID || viewer.ScopeID != expected.ScopeID) {
+		return variantContentState{}, sql.ErrNoRows
+	}
 	var state variantContentState
 	err = tx.QueryRowContext(ctx, `SELECT v.storage_path,v.sha256,v.mime,v.size_bytes,m.file_name,v.revision_id,v.preset_key,v.preset_version,m.version,r.version
 	 FROM media_variants v JOIN media_revisions r ON r.id=v.revision_id JOIN media m ON m.current_revision_id=r.id AND m.id=r.media_id
@@ -29,6 +42,9 @@ func (s *Service) variantContentState(ctx context.Context, current auth.Session,
 	if err != nil {
 		return variantContentState{}, err
 	}
+	if expected != nil && state.revision != expected.RevisionID {
+		return variantContentState{}, sql.ErrNoRows
+	}
 	if err := tx.Rollback(); err != nil {
 		return variantContentState{}, err
 	}
@@ -36,11 +52,15 @@ func (s *Service) variantContentState(ctx context.Context, current auth.Session,
 }
 
 func (s *Service) requireVariantContentState(ctx context.Context, current auth.Session, mediaID, variantID string, expected variantContentState) error {
-	actual, err := s.variantContentState(ctx, current, mediaID, variantID)
+	return s.requireVariantContentStateFor(ctx, current, mediaID, variantID, expected, nil)
+}
+
+func (s *Service) requireVariantContentStateFor(ctx context.Context, current auth.Session, mediaID, variantID string, state variantContentState, expected *VariantReadExpectation) error {
+	actual, err := s.variantContentStateFor(ctx, current, mediaID, variantID, expected)
 	if err != nil {
 		return err
 	}
-	if actual != expected {
+	if actual != state {
 		return ErrVariantUnavailable
 	}
 	return nil

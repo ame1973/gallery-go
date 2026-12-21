@@ -1786,10 +1786,25 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/MediaID' }
       - { name: variant_id, in: path, required: true, schema: { type: string } }
+      - name: expected_user_id
+        in: query
+        required: false
+        description: Optional nonsecret page-account fence. If any preview expectation is sent, all three must be sent exactly once with nonempty UTF-8 values of at most 128 bytes and without controls; incomplete, duplicated or invalid values return 400 INVALID_FILTER. An initial mismatch with the authorized account returns 404; a change during verification fails before content is returned. It grants no access.
+        schema: { type: string, minLength: 1, maxLength: 128 }
+      - name: expected_scope_id
+        in: query
+        required: false
+        description: Optional nonsecret page-scope fence, required together with the other two preview expectations. An initial mismatch with the authorized scope returns 404; a change during verification fails before content is returned. It grants no access.
+        schema: { type: string, minLength: 1, maxLength: 128 }
+      - name: expected_revision_id
+        in: query
+        required: false
+        description: Optional nonsecret page-revision fence, required together with the other two preview expectations. An initial mismatch with the authorized revision returns 404; a change during verification fails before content is returned. It grants no access.
+        schema: { type: string, minLength: 1, maxLength: 128 }
     get:
       operationId: getVariantContent
       summary: Read an authorized ready variant from the current revision
-      description: Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
+      description: Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
       tags: [Media]
       security: [{ sessionCookie: [] }]
       parameters:
@@ -1801,6 +1816,7 @@ paths:
         '200': { $ref: '#/components/responses/MediaContent' }
         '206': { $ref: '#/components/responses/PartialMediaContent' }
         '304': { $ref: '#/components/responses/NotModifiedContent' }
+        '400': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
         '416': { $ref: '#/components/responses/InvalidRange' }
         '503': { $ref: '#/components/responses/Problem' }
@@ -1817,6 +1833,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/MediaContentHead' }
         '304': { $ref: '#/components/responses/NotModifiedContent' }
+        '400': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }

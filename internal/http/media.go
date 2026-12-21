@@ -43,13 +43,56 @@ func (h mediaHandler) variants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h mediaHandler) variantContent(w http.ResponseWriter, r *http.Request) {
-	content, err := h.service.OpenVariant(r.Context(), currentSession(r), r.PathValue("media_id"), r.PathValue("variant_id"))
+	expected, ok := variantReadExpectation(w, r)
+	if !ok {
+		return
+	}
+	var content *media.Content
+	var err error
+	if expected == nil {
+		content, err = h.service.OpenVariant(r.Context(), currentSession(r), r.PathValue("media_id"), r.PathValue("variant_id"))
+	} else {
+		content, err = h.service.OpenVariantForContext(r.Context(), currentSession(r), r.PathValue("media_id"), r.PathValue("variant_id"), *expected)
+	}
 	if err != nil {
 		requestError(w, err)
 		return
 	}
 	defer content.Close()
 	serveMedia(w, r, content)
+}
+
+// A complete optional expectation narrows the existing authorized read. Partial,
+// duplicate or malformed values fail before any content or validator is returned.
+func variantReadExpectation(w http.ResponseWriter, r *http.Request) (*media.VariantReadExpectation, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		problem(w, 400, "INVALID_FILTER", "Use a complete valid preview identity and revision, if provided.")
+		return nil, false
+	}
+	names := []string{"expected_user_id", "expected_scope_id", "expected_revision_id"}
+	present := 0
+	for _, name := range names {
+		values, exists := query[name]
+		if !exists {
+			continue
+		}
+		present++
+		if len(values) != 1 || values[0] == "" || len(values[0]) > 128 || !utf8.ValidString(values[0]) || strings.ContainsFunc(values[0], unicode.IsControl) {
+			problem(w, 400, "INVALID_FILTER", "Use a complete valid preview identity and revision, if provided.")
+			return nil, false
+		}
+	}
+	if present == 0 {
+		return nil, true
+	}
+	if present != len(names) {
+		problem(w, 400, "INVALID_FILTER", "Use a complete valid preview identity and revision, if provided.")
+		return nil, false
+	}
+	return &media.VariantReadExpectation{
+		UserID: query[names[0]][0], ScopeID: query[names[1]][0], RevisionID: query[names[2]][0],
+	}, true
 }
 
 func (h mediaHandler) original(w http.ResponseWriter, r *http.Request) {

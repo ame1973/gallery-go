@@ -4,6 +4,7 @@ import { IntlProvider } from 'react-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../../lib/api/schema';
 import { Preview } from './Preview';
+import { previewURL } from './api';
 
 const user: components['schemas']['User'] = {
   id: 'reader',
@@ -80,12 +81,40 @@ describe('preview purposes', () => {
     );
     expect(await screen.findByRole('img', { name: 'Thumbnail' })).toHaveAttribute(
       'src',
-      '/api/v2/media/media/variants/thumb/content',
+      '/api/v2/media/media/variants/thumb/content?expected_user_id=reader&expected_scope_id=scope&expected_revision_id=revision',
     );
     expect(await screen.findByRole('img', { name: 'Display' })).toHaveAttribute(
       'src',
-      '/api/v2/media/media/variants/display/content',
+      '/api/v2/media/media/variants/display/content?expected_user_id=reader&expected_scope_id=scope&expected_revision_id=revision',
     );
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips unsafe or oversized revision IDs before choosing a fallback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          {
+            items: [
+              { ...thumbnail, revision_id: '../unsafe' },
+              { ...thumbnail, id: 'large', revision_id: '圖'.repeat(43) },
+              display,
+            ],
+            next_cursor: null,
+            has_more: false,
+          },
+          {
+            headers: {
+              'X-GalleryGo-Expected-User': user.id,
+              'X-GalleryGo-Expected-Scope': user.scope_id,
+            },
+          },
+        ),
+      ),
+    );
+    expect(await previewURL(user, 'media', new AbortController().signal)).toBe(
+      '/api/v2/media/media/variants/display/content?expected_user_id=reader&expected_scope_id=scope&expected_revision_id=revision',
+    );
   });
 });

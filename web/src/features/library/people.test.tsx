@@ -169,7 +169,7 @@ describe('people browsing', () => {
     await waitFor(() =>
       expect(cards[0]!.querySelector('img')).toHaveAttribute(
         'src',
-        '/api/v2/media/media-one/variants/variant-one/content',
+        '/api/v2/media/media-one/variants/variant-one/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision',
       ),
     );
     expect(calls.find((url) => url.pathname === '/api/v2/people')?.searchParams.get('limit')).toBe(

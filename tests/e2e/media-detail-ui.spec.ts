@@ -70,6 +70,16 @@ test('media detail uses current visibility, protected previews, and honest metad
       capture_at: null,
       offline_capable: false,
     });
+    expect(metadata.revision).toBeTruthy();
+    const identityResponse = await page.request.get('/api/v2/auth/me');
+    expect(identityResponse.status()).toBe(200);
+    const identity = (await identityResponse.json()) as components['schemas']['AuthenticatedUser'];
+    expect(identity.id).toBe(account.user.id);
+    const boundPreview = `${preview}?${new URLSearchParams({
+      expected_user_id: identity.id,
+      expected_scope_id: identity.scope_id,
+      expected_revision_id: metadata.revision!,
+    })}`;
     expect((await page.request.get(`${mediaAPI}/original`)).status()).toBe(404);
     await page.goto(`/albums/${albumID}`);
     await expect(page.getByRole('heading', { name: 'Real PNG fixture' })).toBeVisible();
@@ -112,7 +122,7 @@ test('media detail uses current visibility, protected previews, and honest metad
       ).toBeFocused();
       const image = page.getByRole('img', { name: 'Preview of fixture.png' });
       await expect(image).toBeVisible();
-      await expect(image).toHaveAttribute('src', preview);
+      await expect(image).toHaveAttribute('src', boundPreview);
       await expect
         .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
         .toBe(1);
@@ -123,6 +133,31 @@ test('media detail uses current visibility, protected previews, and honest metad
     } finally {
       await page.unroute(variantsPath);
     }
+    const currentPreview = await page.request.get(boundPreview);
+    expect(currentPreview.status()).toBe(200);
+    const etag = currentPreview.headers().etag;
+    expect(etag).toBeTruthy();
+    // Change only the browser cookie without sending a cross-tab hint. Even an
+    // administrator who can read this image cannot use the reader's page URL.
+    const ownerPassword = process.env.GALLERYGO_TEST_PASSWORD;
+    if (!ownerPassword) throw new Error('Missing generated test bootstrap password');
+    const switched = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: headers.Origin },
+      data: { username: 'e2e-owner', password: ownerPassword },
+    });
+    expect(switched.status()).toBe(200);
+    expect((await page.request.get(preview)).status()).toBe(200);
+    for (const method of ['get', 'head'] as const) {
+      for (const extra of [{}, { Range: 'bytes=0-0' }, { 'If-None-Match': etag! }]) {
+        const denied = await page.request[method](boundPreview, { headers: extra });
+        expect(denied.status()).toBe(404);
+        expect(denied.headers().etag).toBeUndefined();
+        expect(denied.headers()['content-range']).toBeUndefined();
+      }
+    }
+    await signIn(page, account);
+    await page.goto(detailPath);
+    await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();
     expect((await page.request.get(preview)).status()).toBe(200);
     for (const [label, expected] of [
       ['Encoded dimensions', '1 × 1 px'],
@@ -331,7 +366,8 @@ test('media detail uses current visibility, protected previews, and honest metad
     const imageStarted = new Promise<void>((resolve) => {
       imageRequested = resolve;
     });
-    await page.route(preview, async (route) => {
+    const previewPath = (candidate: URL) => candidate.pathname === preview;
+    await page.route(previewPath, async (route) => {
       imageRequested();
       await imageBlocked;
       await route.continue();
@@ -363,7 +399,7 @@ test('media detail uses current visibility, protected previews, and honest metad
       await expect(page.getByText('Encoded dimensions')).toHaveCount(0);
     } finally {
       releaseImage();
-      await page.unroute(preview);
+      await page.unroute(previewPath);
     }
     await page.reload();
     await expect(

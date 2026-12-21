@@ -230,12 +230,20 @@ export async function previewURL(
   });
   if (!result.data) return failure(result);
   checkReadEcho(result.response, actor);
-  const items =
-    revision === undefined
-      ? result.data.items
-      : result.data.items.filter((item) => item.revision_id === revision);
+  const encoder = new TextEncoder();
+  const items = result.data.items.filter(
+    (item) =>
+      safeID(item.revision_id) &&
+      encoder.encode(item.revision_id).length <= 128 &&
+      (revision === undefined || item.revision_id === revision),
+  );
   const candidate = choosePreview(items, purpose);
   if (!candidate) return null;
+  const expected = new URLSearchParams({
+    expected_user_id: actor.id,
+    expected_scope_id: actor.scope_id,
+    expected_revision_id: candidate.revision_id,
+  });
   // Construct only the documented same-origin route; never navigate to a server-supplied URL.
-  return `/api/v2/media/${encodeURIComponent(mediaID)}/variants/${encodeURIComponent(candidate.id)}/content`;
+  return `/api/v2/media/${encodeURIComponent(mediaID)}/variants/${encodeURIComponent(candidate.id)}/content?${expected}`;
 }

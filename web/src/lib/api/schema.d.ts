@@ -1427,7 +1427,14 @@ export interface paths {
     };
     "/media/{media_id}/variants/{variant_id}/content": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Optional nonsecret page-account fence. If any preview expectation is sent, all three must be sent exactly once with nonempty UTF-8 values of at most 128 bytes and without controls; incomplete, duplicated or invalid values return 400 INVALID_FILTER. An initial mismatch with the authorized account returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_user_id?: string;
+                /** @description Optional nonsecret page-scope fence, required together with the other two preview expectations. An initial mismatch with the authorized scope returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_scope_id?: string;
+                /** @description Optional nonsecret page-revision fence, required together with the other two preview expectations. An initial mismatch with the authorized revision returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_revision_id?: string;
+            };
             header?: never;
             path: {
                 media_id: components["parameters"]["MediaID"];
@@ -1437,7 +1444,7 @@ export interface paths {
         };
         /**
          * Read an authorized ready variant from the current revision
-         * @description Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
+         * @description Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
          */
         get: operations["getVariantContent"];
         put?: never;
@@ -5117,7 +5124,14 @@ export interface operations {
     };
     getVariantContent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Optional nonsecret page-account fence. If any preview expectation is sent, all three must be sent exactly once with nonempty UTF-8 values of at most 128 bytes and without controls; incomplete, duplicated or invalid values return 400 INVALID_FILTER. An initial mismatch with the authorized account returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_user_id?: string;
+                /** @description Optional nonsecret page-scope fence, required together with the other two preview expectations. An initial mismatch with the authorized scope returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_scope_id?: string;
+                /** @description Optional nonsecret page-revision fence, required together with the other two preview expectations. An initial mismatch with the authorized revision returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_revision_id?: string;
+            };
             header?: {
                 /** @description A single bytes range, open-ended range, or nonzero suffix range. Multipart, malformed, overflowing, and unsatisfiable ranges return 416 when Range applies. */
                 Range?: components["parameters"]["Range"];
@@ -5139,6 +5153,7 @@ export interface operations {
             200: components["responses"]["MediaContent"];
             206: components["responses"]["PartialMediaContent"];
             304: components["responses"]["NotModifiedContent"];
+            400: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
             416: components["responses"]["InvalidRange"];
             503: components["responses"]["Problem"];
@@ -5147,7 +5162,14 @@ export interface operations {
     };
     headVariantContent: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Optional nonsecret page-account fence. If any preview expectation is sent, all three must be sent exactly once with nonempty UTF-8 values of at most 128 bytes and without controls; incomplete, duplicated or invalid values return 400 INVALID_FILTER. An initial mismatch with the authorized account returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_user_id?: string;
+                /** @description Optional nonsecret page-scope fence, required together with the other two preview expectations. An initial mismatch with the authorized scope returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_scope_id?: string;
+                /** @description Optional nonsecret page-revision fence, required together with the other two preview expectations. An initial mismatch with the authorized revision returns 404; a change during verification fails before content is returned. It grants no access. */
+                expected_revision_id?: string;
+            };
             header?: {
                 /** @description Standard conditional GET/HEAD validator, evaluated only after current authorization and file checks. */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
@@ -5164,6 +5186,7 @@ export interface operations {
         responses: {
             200: components["responses"]["MediaContentHead"];
             304: components["responses"]["NotModifiedContent"];
+            400: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];

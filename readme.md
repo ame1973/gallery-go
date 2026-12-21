@@ -57,7 +57,9 @@ token after an identity change without comparing it to its displayed page can st
 act on stale context. Login, logout and password completions also avoid overwriting
 certain newer known session-cache updates and request revalidation instead. Other
 clients and future mutation screens can remain affected, and delayed cookie
-responses are not fixed. Cooperating tabs also send best-effort session-change
+responses are not fixed. Browser preview URLs separately carry optional account,
+scope and revision checks; they do not fix delayed cookies or protect requests whose
+query expectations are completely removed. Cooperating tabs also send best-effort session-change
 hints and revalidate with the server; those hints do not guarantee cookie ordering.
 If sign-in cannot be confirmed, use **Check current session** before deciding
 whether to retry; the server may already have signed in.

@@ -163,7 +163,7 @@ describe('album browsing', () => {
     await waitFor(() =>
       expect(card.querySelector('img')).toHaveAttribute(
         'src',
-        '/api/v2/media/media-one/variants/variant-one/content',
+        '/api/v2/media/media-one/variants/variant-one/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision',
       ),
     );
     expect(calls.some((url) => url.origin === 'https://untrusted.example')).toBe(false);
@@ -335,7 +335,7 @@ describe('album browsing', () => {
     await waitFor(() =>
       expect(card.querySelector('img')).toHaveAttribute(
         'src',
-        '/api/v2/media/media-one/variants/variant-one/content',
+        '/api/v2/media/media-one/variants/variant-one/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision',
       ),
     );
     expect(fetch.mock.calls.every(([request]) => !request.url.includes('/original'))).toBe(true);

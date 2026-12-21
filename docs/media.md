@@ -61,10 +61,16 @@ This selection does not generate a variant or use an original as a fallback. Med
 details and ready-variant metadata send [account and
 scope expectations](authentication.md#optional-read-identity-expectations) and reject
 missing or mismatched response echoes; the details page hides its content when either
-read loses its expected identity. The separate browser image-content request still
-uses the actual session cookie without those expectation headers. This does not bind
-image bytes to the page account or resolve delayed cookie responses. A missing preview
-does not prove the source is absent.
+read loses its expected identity. The browser's separate image-content URL also
+includes the nonsecret page account, scope and selected revision as query expectations.
+The server compares all three against current authorization before and after artifact
+verification; an initial mismatch returns 404, and a change during verification
+fails before bytes or validators. These comparisons never grant access. All three are
+optional together for older clients: a proxy that strips every expectation can still
+cause an unbound read. They do not distinguish two sessions with the same account
+and scope, remove previously displayed content, or fix delayed cookie responses.
+Account, scope and revision IDs may appear in proxy logs.
+A missing preview does not prove the source is absent.
 After a preview load fails, the page rechecks media access without endlessly
 retrying a broken image. An account with original-download permission can choose
 **Download original** explicitly when the current revision is available. This uses

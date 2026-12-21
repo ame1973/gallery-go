@@ -254,7 +254,10 @@ describe('protected media detail', () => {
     expect(captured).toHaveTextContent('03:04:05.123');
     expect(captured).toHaveTextContent('UTC');
     const image = await screen.findByRole('img', { name: 'Preview of photo.png' });
-    expect(image).toHaveAttribute('src', '/api/v2/media/media-one/variants/variant-one/content');
+    expect(image).toHaveAttribute(
+      'src',
+      '/api/v2/media/media-one/variants/variant-one/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision-one',
+    );
     expect(screen.getByRole('link', { name: 'Back to album' })).toHaveAttribute(
       'href',
       '/albums/album-one',
@@ -423,7 +426,7 @@ describe('protected media detail', () => {
     const client = renderPage('/inspect/media-one/details');
     expect(await screen.findByRole('img', { name: 'Preview of photo.png' })).toHaveAttribute(
       'src',
-      '/api/v2/media/media-one/variants/variant-one/content',
+      '/api/v2/media/media-one/variants/variant-one/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision-one',
     );
     revision = 'revision-two';
     await act(async () => {

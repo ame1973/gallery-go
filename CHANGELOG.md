@@ -64,6 +64,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Bind browser preview requests to their displayed account, scope and revision when
+  the optional query expectations are preserved; existing unbound clients remain supported.
+
 - Prefer an available bounded display variant in media details instead of a
   thumbnail; gallery cards retain their thumbnail-first selection.
 
