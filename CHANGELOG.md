@@ -6,6 +6,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Added
 
+- Let administrators check a source's root and marker reachability in the browser;
+  a healthy observation does not imply a scan or available image previews.
+
 - Let administrators explicitly request another full scan from an active source
   after an accepted request, with fresh request and session checks.
 

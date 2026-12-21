@@ -6,6 +6,7 @@ import { APIError } from '../auth/api';
 import { safeID } from '../library/api';
 
 export type Source = components['schemas']['Source'];
+export type SourceDetail = Source & { etag: string | null };
 
 const states: Source['state'][] = ['unknown', 'healthy', 'unavailable', 'error'];
 
@@ -95,5 +96,6 @@ export async function getSource(actor: ReadActor, id: string, signal: AbortSigna
   if (!validSource(result.data) || result.data.id !== id) {
     throw new APIError('INVALID_SOURCE_RESPONSE');
   }
-  return result.data;
+  const etag = result.response.headers.get('ETag');
+  return { ...result.data, etag: etag === `"source:${id}:${result.data.version}"` ? etag : null };
 }

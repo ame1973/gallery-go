@@ -1,12 +1,11 @@
 # Source configuration and scanning
 
-Administrators can register declared source roots in the browser, configure
-advanced mapping and safety policies through the HTTPS API, and inspect root
-reachability through that API. They can also [enqueue durable scan intents](jobs.md),
+Administrators can register declared source roots, inspect root reachability and
+request a full scan in the browser. Advanced mapping and safety policies remain
+available through the HTTPS API. They can also [enqueue durable scan intents](jobs.md),
 which the embedded or standalone [native worker](workers.md) can execute. Enabled
-consumers schedule active registrations automatically. The browser can register a
-source and request its full scan; later configuration changes and checks remain
-API-only.
+consumers schedule active registrations automatically; later configuration changes
+remain API-only.
 Registration and reachability endpoints do no synchronous scanning; background
 policy dispatch is separate. A fresh installation has no indexed media until
 healthy scan publication.
@@ -76,8 +75,10 @@ and a full scan can be requested in the browser after configuring the declared r
    set to `demo`, and `minimum_files` set to 1. Both use album depth 1 and person
    depth 0; see [folder mapping](#folder-mapping). Registration does no synchronous
    scan; an enabled scheduler may enqueue one separately.
-6. In the administrator browser, open the registered source, choose **Start full
-   scan**, then **View scan job**. Alternatively, send `POST /admin/scans` with a
+6. In the administrator browser, open the registered source. **Check reachability**
+   optionally records whether the root and marker are readable; it does not scan or
+   prove image storage is ready. Choose **Start full scan**, then **View scan job**.
+   Alternatively, send `POST /admin/scans` with a
    new `Idempotency-Key` and JSON `{ "mode": "full", "source_id": "<source-id>" }`.
    A `202` response is acceptance, not a completed scan. Follow the job until it
    reaches a terminal state; check `status` and the individual work counts, not just
@@ -112,7 +113,11 @@ starts at 1, while the API also supports 0. It does not create roots, markers, f
 or grants. If a configured root is missing from the list, check the server's private
 YAML and the next page. Registration only records configuration; it does not prove
 reachability or scan completion. **Refresh** reads current metadata; it does not
-run a reachability check or scan. On an active, configured source,
+run a reachability check or scan. On a source detail page, **Check reachability**
+records whether the root and marker are readable and updates the displayed observation.
+A completed check may report `unavailable`; `healthy` does not prove a completed
+inventory, writable image storage, atomic publication, or a generated preview.
+It does not create or modify source files. On an active, configured source,
 **Start full scan** requests a scan for that source only; **View scan job** opens
 the accepted job's details. After acceptance, **Request another full scan** explicitly
 requests another scan from the same page. Check the previous job first: an equivalent
@@ -128,25 +133,31 @@ historical records, not proof of current source health. Check any affected origi
 and backups before deciding how to proceed; GalleryGo does not modify or delete
 originals. Indexed image metadata does not mean that a preview was generated.
 
-Registration and scan requests use fresh idempotency keys and are not retried
-automatically. Each schedules a 15-second deadline, which browser throttling or page
-suspension can delay. If registration is uncertain or the page is left during
-submission, check all **Sources** pages before trying again. If a scan result is
-uncertain, inspect **Jobs** before starting another scan. A browser abort does not
-guarantee server cancellation or cancel a committed job.
+Registration, reachability checks and scan requests use fresh idempotency keys and
+are not retried automatically. A reachability check requires the exact strong source
+ETag from the displayed detail, a current administrator session and session-bound
+CSRF. A version conflict requires refreshing the source before a new check. Each
+schedules a 15-second deadline, which browser throttling or page suspension can delay.
+If registration is uncertain or the page is left during submission, check all
+**Sources** pages before trying again. If a reachability result is uncertain, refresh
+the source before deciding whether to check again; its filesystem operation may still
+be running or the result may already be recorded. If a scan result is uncertain,
+inspect **Jobs** before starting another scan. A browser abort does not guarantee
+server cancellation or cancel a committed job; a stalled kernel filesystem call
+may also outlast the browser deadline.
 
 List and detail reads are separate, not an atomic snapshot. Old details are hidden
 while a request is pending or has failed; revocation is not detected instantly
 without another request. An expired or scope-changed cursor requires returning to
 the first page. Physical root paths, marker names and private configuration pins
-are not shown. Source editing, checking and deletion remain available through the
-API, not this interface.
+are not shown. Source editing and deletion remain available through the API, not
+this interface.
 
 Each source read sends [account and scope expectations](authentication.md#optional-read-identity-expectations)
 from the current session and verifies both response echoes before showing results.
 Missing or mismatched echoes are rejected and trigger session revalidation.
-Registration and scan actions also compare the displayed account, session and scope
-with their CSRF responses and refuse known context changes. Server authorization and
+Registration, reachability checks and scan actions also compare the displayed account,
+session and scope with their CSRF responses and refuse known context changes. Server authorization and
 source configuration fencing still apply. These checks do not resolve delayed browser
 cookie ordering or make the current development build safe for sensitive data.
 

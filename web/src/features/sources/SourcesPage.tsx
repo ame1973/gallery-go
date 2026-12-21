@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
@@ -16,6 +17,7 @@ import {
 } from '../library/common';
 import { getSource, listSources } from './api';
 import type { Source } from './api';
+import { CheckSource } from './CheckSource';
 import { ScanSource } from './ScanSource';
 
 const diagnostics = new Set([
@@ -232,6 +234,8 @@ export function SourcePage() {
   const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const { sourceId = '' } = useParams();
+  const [checking, setChecking] = useState(false);
+  const [checkRevision, setCheckRevision] = useState(0);
   const location = useLocation();
   const [search] = useSearchParams();
   const back = sourceBack((location.state as { from?: unknown } | null)?.from);
@@ -252,6 +256,7 @@ export function SourcePage() {
   useRevalidateReadIdentity(query.error);
   const reload = () => {
     main.current?.focus();
+    setCheckRevision((value) => value + 1);
     void query.refetch();
   };
   return (
@@ -270,7 +275,11 @@ export function SourcePage() {
           </p>
         </div>
         {canRead && validID && validSearch && (
-          <button className="button button-secondary" disabled={query.isFetching} onClick={reload}>
+          <button
+            className="button button-secondary"
+            disabled={query.isFetching || checking}
+            onClick={reload}
+          >
             <FormattedMessage id="source.refresh" />
           </button>
         )}
@@ -350,13 +359,20 @@ export function SourcePage() {
           <p className="gallery-note">
             <FormattedMessage id="source.readOnly" />
           </p>
+          <CheckSource
+            key={JSON.stringify([user.id, user.scope_id, user.session_id, sourceId, checkRevision])}
+            actor={user}
+            source={query.data}
+            refresh={reload}
+            onBusyChange={setChecking}
+          />
         </section>
       )}
       <ScanSource
         key={JSON.stringify([user.id, user.scope_id, user.session_id, sourceId])}
         actor={user}
         source={
-          canRead && validID && validSearch && query.isSuccess && !query.isFetching
+          canRead && validID && validSearch && query.isSuccess && !query.isFetching && !checking
             ? query.data
             : undefined
         }

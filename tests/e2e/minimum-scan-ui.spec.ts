@@ -146,6 +146,52 @@ isolatedTest(
     expect(source).toMatchObject({ scan_generation: 0, minimum_files: 1, library_id: library.id });
     await page.getByRole('link', { name: 'View source details' }).click();
     await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
+    const checkPath = `/api/v2/admin/sources/${source.id}/check`;
+    const checkWrites: { tag: string; key: string }[] = [];
+    page.on('request', (entry) => {
+      if (entry.method() === 'POST' && new URL(entry.url()).pathname === checkPath) {
+        checkWrites.push({
+          tag: entry.headers()['if-match'] ?? '',
+          key: entry.headers()['idempotency-key'] ?? '',
+        });
+      }
+    });
+    // A competing check advances the version without changing the page's session.
+    const beforeCheck = await api.get(`/api/v2/admin/sources/${source.id}`);
+    const originalTag = beforeCheck.headers().etag!;
+    expect(originalTag).toBeTruthy();
+    const competing = await api.post(checkPath, {
+      headers: { ...headers, 'If-Match': originalTag, 'Idempotency-Key': randomUUID() },
+    });
+    expect(competing.status()).toBe(200);
+    const conflictResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === checkPath,
+    );
+    await page.getByRole('button', { name: 'Check reachability' }).click();
+    expect((await conflictResponse).status()).toBe(409);
+    const checkConflict = page.getByRole('alert').filter({ hasText: 'The source changed.' });
+    await expect(checkConflict).toBeVisible();
+    expect(checkWrites).toHaveLength(1);
+    expect(checkWrites[0]!.tag).toBe(originalTag);
+    await checkConflict.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByRole('button', { name: 'Check reachability' })).toBeVisible();
+
+    // An unannounced cookie change must not let a stale page send a check.
+    const replacementForCheck = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(replacementForCheck.status()).toBe(200);
+    const checkSessionRefresh = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v2/auth/me' && response.status() === 200,
+    );
+    await page.getByRole('button', { name: 'Check reachability' }).click();
+    await checkSessionRefresh;
+    await expect(page.getByRole('button', { name: 'Check reachability' })).toBeVisible();
+    expect(checkWrites).toHaveLength(1);
+
     const scanRequests: string[] = [];
     const scanKeys: string[] = [];
     page.on('request', (entry) => {
@@ -513,6 +559,21 @@ isolatedTest(
       await rename(marker, heldMarker);
       markerMoved = true;
       await page.goto(`/admin/sources/${source.id}/details`);
+      const missingCheck = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' && new URL(response.url()).pathname === checkPath,
+        { timeout: 10_000 },
+      );
+      await page.getByRole('button', { name: 'Check reachability' }).click({ timeout: 10_000 });
+      const missingObservation = await missingCheck;
+      expect(missingObservation.status()).toBe(200);
+      expect(missingObservation.request().postData()).toBeNull();
+      expect(await missingObservation.json()).toMatchObject({
+        state: 'unavailable',
+        last_error_code: 'SOURCE_UNAVAILABLE',
+        scan_generation: afterSource.scan_generation,
+      });
+      await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
       const unavailableScan = page.getByRole('button', { name: 'Start full scan' });
       await expect(unavailableScan).toBeVisible({ timeout: 10_000 });
       const unavailableResponse = page.waitForResponse(
@@ -579,6 +640,22 @@ isolatedTest(
     expect(markerAfter.size).toBe(markerBefore.size);
     expect(markerAfter.mtimeNs).toBe(markerBefore.mtimeNs);
     await page.goto(`/admin/sources/${source.id}/details`);
+    const restoredCheck = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === checkPath,
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: 'Check reachability' }).click({ timeout: 10_000 });
+    const restoredObservation = await restoredCheck;
+    expect(restoredObservation.status()).toBe(200);
+    expect(await restoredObservation.json()).toMatchObject({
+      state: 'healthy',
+      scan_generation: afterSource.scan_generation,
+    });
+    await expect(page.getByText('Healthy', { exact: true })).toBeVisible();
+    expect(checkWrites).toHaveLength(3);
+    expect(new Set(checkWrites.map((entry) => entry.key)).size).toBe(3);
+    expect(checkWrites.every((entry) => entry.tag && entry.key)).toBe(true);
     const recoveryScan = page.getByRole('button', { name: 'Start full scan' });
     await expect(recoveryScan).toBeVisible({ timeout: 10_000 });
     const recoveryResponse = page.waitForResponse(
