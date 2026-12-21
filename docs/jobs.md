@@ -37,8 +37,10 @@ response rather than associating it with a different account or scope. These che
 are not mutation fences, do not distinguish same-account sessions, and do not fix
 delayed authentication-cookie ordering.
 
-This browser is read-only. Scan creation, cancellation, retry, and batch-result
-management remain available through the API, not this interface.
+The job-history browser is read-only. An administrator can request a full scan
+from an active configured source's detail page; all-source, album-targeted and
+incremental scan requests, job cancellation, retry and batch-result management
+remain available through the API.
 
 ## Enqueue a scan intent
 
