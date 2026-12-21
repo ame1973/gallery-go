@@ -382,6 +382,36 @@ isolatedTest(
     await page.goto('/albums');
     await page.locator('.gallery-grid').getByRole('link', { name: /Album/ }).click();
     await expect(page.getByRole('heading', { name: 'Album', exact: true })).toBeVisible();
+    const ratingPath = `/api/v2/albums/${albums.items[0]!.id}/rating`;
+    const favoritePath = `/api/v2/favorites/${albums.items[0]!.id}`;
+    await page.getByRole('radio', { name: '4 stars' }).check();
+    await page.getByRole('button', { name: 'Save rating' }).click();
+    await expect(
+      page.getByText('Rating request completed. Current values are shown.'),
+    ).toBeVisible();
+    const ratingBefore = await page.request.get(ratingPath);
+    expect(ratingBefore.status()).toBe(200);
+    expect(await ratingBefore.json()).toMatchObject({ rating: 4 });
+    const favoriteBefore = await page.request.get(favoritePath);
+    expect(favoriteBefore.status()).toBe(200);
+    const targetCSRF = await page.request.get('/api/v2/auth/csrf');
+    expect(targetCSRF.status()).toBe(200);
+    const token = ((await targetCSRF.json()) as { token: string }).token;
+    const favorite = await page.request.put(favoritePath, {
+      headers: {
+        Origin: isolatedServer.origin,
+        'X-CSRF-Token': token,
+        'If-Match': favoriteBefore.headers().etag!,
+        'Idempotency-Key': randomUUID(),
+      },
+      data: {},
+    });
+    expect(favorite.status()).toBe(200);
+    expect(await favorite.json()).toMatchObject({ favorited: true });
+    const ratingETag = ratingBefore.headers().etag;
+    const favoriteETag = favorite.headers().etag;
+    expect(ratingETag).toBeTruthy();
+    expect(favoriteETag).toBeTruthy();
     await page.getByRole('link', { name: 'View photo.png details' }).click();
     await expect(page.getByRole('heading', { name: 'photo.png' })).toBeVisible();
     await expect(page.getByText('Preview not shown')).toBeVisible();
@@ -467,6 +497,136 @@ isolatedTest(
     await page.getByLabel('Username', { exact: true }).fill('e2e-owner');
     await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Move only this test's marker outside its disposable source; never alter the original.
+    const root = dirname(dirname(sourcePath));
+    const marker = join(root, '.marker');
+    const markerBytes = await readFile(marker);
+    const markerBefore = await stat(marker, { bigint: true });
+    const markerHolding = await mkdtemp(join(dirname(root), '.marker-loss-'));
+    const heldMarker = join(markerHolding, 'marker');
+    let markerMoved = false;
+    try {
+      await rename(marker, heldMarker);
+      markerMoved = true;
+      await page.goto(`/admin/sources/${source.id}/details`);
+      const unavailableScan = page.getByRole('button', { name: 'Start full scan' });
+      await expect(unavailableScan).toBeVisible({ timeout: 10_000 });
+      const unavailableResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v2/admin/scans',
+        { timeout: 10_000 },
+      );
+      await unavailableScan.click({ timeout: 10_000 });
+      const unavailableRequest = await unavailableResponse;
+      expect(unavailableRequest.status()).toBe(202);
+      const unavailableJob = (await unavailableRequest.json()) as components['schemas']['Job'];
+      await expect
+        .poll(
+          async () => {
+            const response = await api.get(`/api/v2/admin/jobs/${unavailableJob.id}`);
+            expect(response.status()).toBe(200);
+            const current = (await response.json()) as components['schemas']['Job'];
+            if (current.status === 'dead') expect(current.error_code).toBe('SOURCE_UNAVAILABLE');
+            return current.status;
+          },
+          { timeout: 30_000, intervals: [100, 250, 500] },
+        )
+        .toBe('dead');
+      await page.getByRole('link', { name: 'View scan job' }).click();
+      await expect(page.getByText('Dead', { exact: true }).first()).toBeVisible();
+      await expect(
+        page.getByText('The configured source or mount marker is unavailable.').first(),
+      ).toBeVisible();
+      const unavailableSource = await api.get(`/api/v2/admin/sources/${source.id}`);
+      expect(unavailableSource.status()).toBe(200);
+      expect(await unavailableSource.json()).toMatchObject({
+        state: 'unavailable',
+        scan_generation: afterSource.scan_generation,
+        last_error_code: 'SOURCE_UNAVAILABLE',
+      });
+      const preservedAlbum = await request.get(`/api/v2/albums/${albums.items[0]!.id}`);
+      expect(preservedAlbum.status()).toBe(200);
+      expect(await preservedAlbum.json()).toMatchObject({ id: albums.items[0]!.id });
+      const preservedMedia = await request.get(`/api/v2/media/${mediaID}`);
+      expect(preservedMedia.status()).toBe(200);
+      expect(await preservedMedia.json()).toMatchObject({ id: mediaID, revision });
+      const preservedRating = await request.get(ratingPath);
+      expect(preservedRating.status()).toBe(200);
+      expect(await preservedRating.json()).toMatchObject({ rating: 4 });
+      expect(preservedRating.headers().etag).toBe(ratingETag);
+      const preservedFavorite = await request.get(favoritePath);
+      expect(preservedFavorite.status()).toBe(200);
+      expect(await preservedFavorite.json()).toMatchObject({ favorited: true });
+      expect(preservedFavorite.headers().etag).toBe(favoriteETag);
+      const missingOriginal = await request.get(href!);
+      expect(missingOriginal.status()).toBe(503);
+      expect(await missingOriginal.json()).toMatchObject({ code: 'SOURCE_UNAVAILABLE' });
+      expect(missingOriginal.headers().etag).toBeUndefined();
+      expect((await request.head(href!)).status()).toBe(503);
+      expect(await readFile(sourcePath)).toEqual(original);
+    } finally {
+      if (markerMoved) await rename(heldMarker, marker);
+      await rmdir(markerHolding);
+    }
+    expect(await readFile(marker)).toEqual(markerBytes);
+    const markerAfter = await stat(marker, { bigint: true });
+    expect(markerAfter.mode).toBe(markerBefore.mode);
+    expect(markerAfter.size).toBe(markerBefore.size);
+    expect(markerAfter.mtimeNs).toBe(markerBefore.mtimeNs);
+    await page.goto(`/admin/sources/${source.id}/details`);
+    const recoveryScan = page.getByRole('button', { name: 'Start full scan' });
+    await expect(recoveryScan).toBeVisible({ timeout: 10_000 });
+    const recoveryResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/scans',
+      { timeout: 10_000 },
+    );
+    await recoveryScan.click({ timeout: 10_000 });
+    const recoveryRequest = await recoveryResponse;
+    expect(recoveryRequest.status()).toBe(202);
+    const recoveryJob = (await recoveryRequest.json()) as components['schemas']['Job'];
+    await expect
+      .poll(
+        async () => {
+          const response = await api.get(`/api/v2/admin/jobs/${recoveryJob.id}`);
+          expect(response.status()).toBe(200);
+          const current = (await response.json()) as components['schemas']['Job'];
+          if (!['queued', 'running', 'succeeded'].includes(current.status)) {
+            throw new Error(`Recovery scan failed: ${current.status} ${current.error_code ?? ''}`);
+          }
+          return current.status;
+        },
+        { timeout: 30_000, intervals: [100, 250, 500] },
+      )
+      .toBe('succeeded');
+    await page.getByRole('link', { name: 'View scan job' }).click();
+    await expect(page.getByText('Succeeded', { exact: true }).first()).toBeVisible();
+    const recoveredSource = await api.get(`/api/v2/admin/sources/${source.id}`);
+    expect(recoveredSource.status()).toBe(200);
+    const recovered = (await recoveredSource.json()) as components['schemas']['Source'];
+    expect(recovered.state).toBe('healthy');
+    expect(recovered.scan_generation).toBeGreaterThan(afterSource.scan_generation);
+    const recoveredMedia = await request.get(`/api/v2/media/${mediaID}`);
+    expect(recoveredMedia.status()).toBe(200);
+    expect(await recoveredMedia.json()).toMatchObject({ id: mediaID, revision });
+    const recoveredRating = await request.get(ratingPath);
+    expect(recoveredRating.status()).toBe(200);
+    expect(await recoveredRating.json()).toMatchObject({ rating: 4 });
+    expect(recoveredRating.headers().etag).toBe(ratingETag);
+    const recoveredFavorite = await request.get(favoritePath);
+    expect(recoveredFavorite.status()).toBe(200);
+    expect(await recoveredFavorite.json()).toMatchObject({ favorited: true });
+    expect(recoveredFavorite.headers().etag).toBe(favoriteETag);
+    const recoveredOriginal = await request.get(href!);
+    expect(recoveredOriginal.status()).toBe(200);
+    expect(await recoveredOriginal.body()).toEqual(original);
+
     await page.getByRole('link', { name: 'Accounts', exact: true }).click();
     await page.getByRole('link', { name: `View account ${account.user.username}` }).click();
     await page.getByRole('button', { name: 'Revoke original downloads' }).click();
