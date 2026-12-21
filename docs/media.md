@@ -54,7 +54,11 @@ and an infinite loop is identified explicitly. Video duration describes the inde
 primary track, not a promise that the browser can play it.
 
 The page requests a bounded same-origin ready image preview only for the revision
-in its metadata response. Media details and ready-variant metadata send [account and
+in its metadata response. From the first bounded variant page, media details prefer
+`display_1920`, falling back to another supported ready image; gallery cards prefer
+`thumb_320`. Both limit image dimensions to 1920 pixels per side and size to 8 MiB.
+This selection does not generate a variant or use an original as a fallback. Media
+details and ready-variant metadata send [account and
 scope expectations](authentication.md#optional-read-identity-expectations) and reject
 missing or mismatched response echoes; the details page hides its content when either
 read loses its expected identity. The separate browser image-content request still

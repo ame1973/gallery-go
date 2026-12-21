@@ -28,7 +28,8 @@ are not exposed and unknown timing stays null. See
 [media metadata](docs/media.md). Album-media pages support SQL-indexed kind/capture
 selection and ID/capture keysets; see [selection rules](docs/media.md#album-media-selection).
 A basic three-language album, people, and media-metadata browser is available; ready image
-previews appear only when a protected variant exists. Full home/management screens,
+previews appear only when a protected variant exists. Media details prefer a ready
+display variant, while gallery cards prefer thumbnails. Full home/management screens,
 normal variant production, playback, and offline downloads are still being built.
 Do not expose this build
 to the Internet or connect sensitive media yet.

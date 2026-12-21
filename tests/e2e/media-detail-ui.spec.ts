@@ -75,19 +75,54 @@ test('media detail uses current visibility, protected previews, and honest metad
     await expect(page.getByRole('heading', { name: 'Real PNG fixture' })).toBeVisible();
     const card = page.getByRole('link', { name: 'View fixture.png details' });
     await expect(card).toBeVisible();
-    await card.click();
-    await expect(page).toHaveURL(new RegExp(`${detailPath}$`));
-    await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();
-    await expect(page.getByRole('main')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Gallery navigation' })
-        .getByRole('link', { name: 'Albums' }),
-    ).toBeFocused();
-    const image = page.getByRole('img', { name: 'Preview of fixture.png' });
-    await expect(image).toBeVisible();
-    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(1);
+    const variantsPath = (candidate: URL) => candidate.pathname === `${mediaAPI}/variants`;
+    const syntheticThumbnail = `${mediaID}-synthetic-thumbnail`;
+    let comparedPresets = false;
+    // The current development build has no image producer. Add only a synthetic
+    // thumbnail candidate to the real, authorized fixture metadata; the display
+    // candidate still loads through the real protected content endpoint.
+    await page.route(variantsPath, async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      const body = (await response.json()) as components['schemas']['VariantPage'];
+      const actual = body.items.find((item) => item.id === `${mediaID}-variant`);
+      expect(actual).toBeDefined();
+      comparedPresets = true;
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          items: [
+            { ...actual!, id: syntheticThumbnail, preset_key: 'thumb_320' },
+            { ...actual!, preset_key: 'display_1920' },
+          ],
+        },
+      });
+    });
+    try {
+      await card.click();
+      await expect(page).toHaveURL(new RegExp(`${detailPath}$`));
+      await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();
+      await expect(page.getByRole('main')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(
+        page
+          .getByRole('navigation', { name: 'Gallery navigation' })
+          .getByRole('link', { name: 'Albums' }),
+      ).toBeFocused();
+      const image = page.getByRole('img', { name: 'Preview of fixture.png' });
+      await expect(image).toBeVisible();
+      await expect(image).toHaveAttribute('src', preview);
+      await expect
+        .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+        .toBe(1);
+      expect(comparedPresets).toBe(true);
+      expect(requests.some((entry) => new URL(entry).pathname.includes(syntheticThumbnail))).toBe(
+        false,
+      );
+    } finally {
+      await page.unroute(variantsPath);
+    }
     expect((await page.request.get(preview)).status()).toBe(200);
     for (const [label, expected] of [
       ['Encoded dimensions', '1 × 1 px'],

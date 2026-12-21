@@ -148,6 +148,7 @@ function MediaPageContent({ user, mediaId }: { user: User; mediaId: string }) {
                 mediaID={mediaId}
                 user={user}
                 revision={query.data.revision}
+                purpose="display"
                 alt={intl.formatMessage({ id: 'media.previewAlt' }, { name: query.data.file_name })}
                 onAccessLost={setPreviewDenial}
                 onImageLoad={() => {

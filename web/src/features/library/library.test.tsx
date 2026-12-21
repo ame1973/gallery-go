@@ -499,4 +499,18 @@ describe('album browsing', () => {
     ).toBeUndefined();
     expect(choosePreview([{ ...variant, preset_key: 'other' }, variant])).toEqual(variant);
   });
+
+  it('chooses display or thumbnail presets independently and keeps bounded fallbacks', () => {
+    const thumbnail = { ...variant, id: 'thumb', preset_key: 'thumb_320' };
+    const medium = { ...variant, id: 'medium', preset_key: 'thumb_720', width: 720 };
+    const display = { ...variant, id: 'display', preset_key: 'display_1920', width: 1920 };
+    const candidates = [medium, thumbnail, display];
+    expect(choosePreview(candidates, 'thumbnail')).toEqual(thumbnail);
+    expect(choosePreview(candidates, 'display')).toEqual(display);
+    expect(choosePreview([thumbnail, medium], 'display')).toEqual(medium);
+    expect(
+      choosePreview([{ ...display, size_bytes: 8 * 1024 * 1024 + 1 }, thumbnail], 'display'),
+    ).toEqual(thumbnail);
+    expect(choosePreview([{ ...display, mime: 'video/mp4' }], 'display')).toBeUndefined();
+  });
 });

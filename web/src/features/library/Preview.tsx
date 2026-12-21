@@ -4,12 +4,14 @@ import { FormattedMessage } from 'react-intl';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { previewURL } from './api';
+import type { PreviewPurpose } from './api';
 import { useRevalidateReadIdentity } from './common';
 
 export function Preview({
   mediaID,
   user,
   revision,
+  purpose = 'thumbnail',
   alt = '',
   onAccessLost,
   onImageError,
@@ -18,6 +20,7 @@ export function Preview({
   mediaID: string | null;
   user: User;
   revision?: string | null;
+  purpose?: PreviewPurpose;
   alt?: string;
   onAccessLost?: (error: APIError) => void;
   onImageError?: (url: string) => void;
@@ -43,8 +46,8 @@ export function Preview({
   }, []);
 
   const preview = useQuery({
-    queryKey: [user.id, user.scope_id, 'preview', mediaID, { revision }],
-    queryFn: ({ signal }) => previewURL(user, mediaID!, signal, revision),
+    queryKey: [user.id, user.scope_id, 'preview', mediaID, { revision, purpose }],
+    queryFn: ({ signal }) => previewURL(user, mediaID!, signal, revision, purpose),
     enabled: visible && mediaID !== null && revision !== null,
     staleTime: 0,
     gcTime: 0,

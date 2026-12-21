@@ -64,6 +64,9 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Prefer an available bounded display variant in media details instead of a
+  thumbnail; gallery cards retain their thumbnail-first selection.
+
 - Use best-effort cross-tab session-change hints to hide protected content and
   revalidate against the server, without sending credentials or claiming to fix
   delayed cookie ordering.

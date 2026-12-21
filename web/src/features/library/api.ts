@@ -176,9 +176,14 @@ export async function getMedia(actor: ReadActor, id: string, signal: AbortSignal
   return result.data;
 }
 
-const preferred = ['thumb_320', 'poster_720', 'thumb_720', 'display_1920'];
+export type PreviewPurpose = 'thumbnail' | 'display';
 
-export function choosePreview(items: Variant[]) {
+const preferred: Record<PreviewPurpose, readonly string[]> = {
+  thumbnail: ['thumb_320', 'poster_720', 'thumb_720', 'display_1920'],
+  display: ['display_1920', 'poster_720', 'thumb_720', 'thumb_320'],
+};
+
+export function choosePreview(items: Variant[], purpose: PreviewPurpose = 'thumbnail') {
   const candidates = items.filter(
     (item) =>
       safeID(item.id) &&
@@ -192,7 +197,7 @@ export function choosePreview(items: Variant[]) {
       item.size_bytes > 0 &&
       item.size_bytes <= 8 * 1024 * 1024,
   );
-  for (const preset of preferred) {
+  for (const preset of preferred[purpose]) {
     const candidate = candidates.find((item) => item.preset_key === preset);
     if (candidate) return candidate;
   }
@@ -215,6 +220,7 @@ export async function previewURL(
   mediaID: string,
   signal: AbortSignal,
   revision?: string | null,
+  purpose: PreviewPurpose = 'thumbnail',
 ) {
   if (!safeID(mediaID) || revision === null) return null;
   const result = await api.GET('/media/{media_id}/variants', {
@@ -228,7 +234,7 @@ export async function previewURL(
     revision === undefined
       ? result.data.items
       : result.data.items.filter((item) => item.revision_id === revision);
-  const candidate = choosePreview(items);
+  const candidate = choosePreview(items, purpose);
   if (!candidate) return null;
   // Construct only the documented same-origin route; never navigate to a server-supplied URL.
   return `/api/v2/media/${encodeURIComponent(mediaID)}/variants/${encodeURIComponent(candidate.id)}/content`;
