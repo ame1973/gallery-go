@@ -57,7 +57,13 @@ touches Compose volumes or a NAS path:
 python3 -I tests/integration/docker_smoke.py gallerygo:local
 python3 -I tests/integration/docker_ingest.py gallerygo:local
 python3 -I tests/integration/docker_still.py gallerygo:local
+python3 -I tests/integration/docker_image_layout.py gallerygo:local
 ```
+
+The fourth command checks the image's `doctor --image-storage` with a matching
+nested image-directory bind and rejects foreign/nested alternatives using disposable
+local directories. It runs as the invoking non-root UID, which may differ from the
+deployment UID 65532. It does not write a variant or verify a NAS.
 
 The third command requires a local Docker daemon and cached Go modules. It compiles
 small test executables and runs them inside the supplied local image, non-root,

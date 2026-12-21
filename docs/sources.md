@@ -169,13 +169,15 @@ configured source label and its pre-existing image storage layout, in addition t
 ordinary database and schema checks. On Linux amd64/arm64 it requires a readable
 confined source marker and existing `.gallerygo/`, `.gallerygo/tmp/`, and
 `.gallerygo/variants/` directories. These three directories must each be owned by
-the effective service user with mode `0700`. Symlinks and mount crossings on the
-inspected directory paths are rejected; the marker may use a confined symlink but
-cannot cross a mount or resolve into the reserved tree. Other nested source mounts
-are not surveyed. Linux `openat2` and accessible `/proc/self/fd` are required;
-unsupported hosts or kernels fail closed. An intentionally nested bind mount of
-`.gallerygo/` is **not supported by this diagnostic** and is reported `unavailable`,
-even if an administrator configured it correctly.
+the effective service user with mode `0700`. Symlinks are rejected on these
+three directory paths. The marker may use a confined symlink but cannot cross a
+mount or resolve into the reserved tree; `tmp` and `variants` cannot cross mounts.
+A nested bind at `.gallerygo/` can be observed only when its mount ID, device,
+filesystem and represented backing path match that source-local subtree; stacked
+mounts at that point are rejected. Other nested mounts are not surveyed. Linux
+`openat2` and accessible `/proc/self/fd` are required; the nested-bind case also
+requires mount IDs from `statx` and readable `/proc/self/mountinfo`. Unsupported
+hosts, kernels or ambiguous observations fail closed.
 
 On completion, the command returns JSON containing root labels with `observed` or
 `unavailable`, not physical paths or marker names. An unavailable entry includes a
@@ -190,11 +192,13 @@ cooperative 30-second budget covers the layout checks; cancellation or expiry re
 an error instead of an incomplete report. The check never creates or repairs a source,
 marker or directory, and never writes an image or test artifact.
 
-**Observed is not ready:** this point-in-time read does not establish writability,
-atomic rename, mount provenance or protection from later changes. It does not run a
-decoder, publish a variant, or verify a real NAS. It cannot guarantee a deadline for
-a stalled kernel filesystem call. Operators still need a verified source-local
-producer and the target-filesystem acceptance checks before relying on image storage.
+**Observed is not ready:** even a matching represented mount path cannot prove
+hidden backing aliases or remote filesystem behavior. This point-in-time read does
+not establish source read-only status, destination writability, atomic rename or
+protection from later changes. It does not run a decoder, publish a variant, or
+verify a real NAS. It cannot guarantee a deadline for a stalled kernel filesystem
+call. Operators still need a verified source-local producer and the target-filesystem
+acceptance checks before relying on image storage.
 
 ## Declare storage outside the API
 

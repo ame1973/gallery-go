@@ -13,9 +13,10 @@ import (
 // is not a write capability, does not create directories, and does not establish
 // writability, atomic rename, safe mount provenance, decoder availability, or
 // publication. Callers must independently enforce those properties when writing.
-// Mount crossings along the marker or inspected directory paths, including a
-// bind at .gallerygo, are rejected. Other nested mounts are not surveyed. An
-// unavailable OS/kernel has no weaker fallback.
+// Marker, temporary and variant paths cannot cross mounts. A single bind at
+// .gallerygo is observed only when its represented mount root matches the
+// source-local subtree. Other nested mounts are not surveyed. An unavailable
+// OS/kernel has no weaker fallback.
 func CheckImageStorageLayout(ctx context.Context, configured SourceRoot) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -54,7 +55,7 @@ func checkImageStorageLayout(ctx context.Context, configured SourceRoot) error {
 	if err != nil {
 		return ErrImageStorageSource
 	}
-	gallery, galleryInfo, err := openObservedImageDirectory(root, ".gallerygo", before)
+	gallery, _, checkGallery, err := openObservedGallery(ctx, root, configured.Path, before)
 	if err != nil {
 		return err
 	}
@@ -78,7 +79,7 @@ func checkImageStorageLayout(ctx context.Context, configured SourceRoot) error {
 		parent *os.Root
 		name   string
 		info   fs.FileInfo
-	}{{root, ".gallerygo", galleryInfo}, {gallery, "tmp", temporaryInfo}, {gallery, "variants", variantsInfo}} {
+	}{{gallery, "tmp", temporaryInfo}, {gallery, "variants", variantsInfo}} {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -91,6 +92,9 @@ func checkImageStorageLayout(ctx context.Context, configured SourceRoot) error {
 		if !same || closeErr != nil {
 			return ErrImageStorageLayout
 		}
+	}
+	if err := checkGallery(ctx); err != nil {
+		return err
 	}
 	if err := stillRootCurrent(input, configured); err != nil {
 		return ErrImageStorageSource
