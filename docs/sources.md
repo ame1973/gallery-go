@@ -15,12 +15,13 @@ exclude the source-root `.gallerygo/` tree and confined symlinks into it. A Linu
 `openat2` no-symlink, no-cross-mount open pins each resolved path before reading;
 unsupported platforms or kernels and nested source mounts fail the scan closed.
 Safe confined symlinks elsewhere remain supported. Direct reserved album targets
-and existing symlink targets into that tree are rejected. Source-byte readers also
-reject a file or marker resolving into `.gallerygo/`. The independent source
-reachability endpoint does not enforce that marker rule. These source reads require
-Linux `openat2`; unsupported hosts and nested mount crossings fail closed. Register
+and existing symlink targets into that tree are rejected. Source-byte readers reject
+files or markers resolving into `.gallerygo/`; reachability checks reject such markers
+and use the same no-cross-mount boundary. These source reads require Linux
+`openat2`; unsupported hosts and nested mount crossings fail closed. Register
 each desired mount root separately rather than relying on nested mounts. Root and
-marker identities are rechecked before a walk succeeds. Temporary-directory tests do
+marker identities are rechecked before a walk succeeds. Marker path checks do not
+establish hard-link provenance or detect every mount alias. Temporary-directory tests do
 not establish behavior on a real NAS.
 
 Directly indexed source-root `.gallerygo/` album and media paths from an older
@@ -317,6 +318,8 @@ outage while the source remains active and its library relationships consistent.
 A completed inspection returns `200` and source metadata:
 
 - `state: healthy` means the declared root and regular mount marker are readable.
+  The marker must resolve outside `.gallerygo/` without crossing a nested mount;
+  unsupported hosts, unsafe paths and missing markers report `SOURCE_UNAVAILABLE`.
 - `state: unavailable` includes a safe `last_error_code`, such as
   `SOURCE_UNAVAILABLE` or `SOURCE_NOT_CONFIGURED`.
 - `last_checked_at` records inspection; `last_healthy_at` retains the latest good
@@ -328,7 +331,10 @@ A completed inspection returns `200` and source metadata:
 Filesystem access occurs outside writer transactions. Before publishing the
 result, the service rechecks the administrator/session/resource version. Missing
 roots or markers are never created; a failed probe never deletes or reconciles
-indexed entries, interactions, or metadata.
+indexed entries, interactions, or metadata. Previously recorded observations are
+not rewritten during upgrade: after upgrading, explicitly check each source before
+relying on its current status. Until a fresh check or scan updates it, readiness may
+still reflect a `healthy` result recorded under an older marker policy.
 
 Create/check receipts last 24 hours and are actor-scoped. UUID keys are recommended
 (16..128 ASCII letters, digits, underscores, or hyphens). Retry a lost response with

@@ -607,7 +607,7 @@ export interface paths {
         put?: never;
         /**
          * Check root and mount-marker reachability without scanning
-         * @description Accepts no request body. Returns 200 for a completed inspection, including state unavailable with a safe last_error_code. Missing roots or markers are never created and existing inventory is preserved. A healthy result is only reachability, not a completed generation or minimum-file guarantee. Filesystem I/O is outside writer transactions; role/session/version are rechecked before publication.
+         * @description Accepts no request body. Returns 200 for a completed inspection, including state unavailable with a safe last_error_code. The marker must resolve outside the source-root .gallerygo tree and without crossing mounts; Linux amd64/arm64 with openat2 is required, and unsupported or unsafe paths report SOURCE_UNAVAILABLE. This does not establish hard-link provenance. Missing roots or markers are never created and existing inventory is preserved. A healthy result is only reachability, not a completed generation or minimum-file guarantee. Filesystem I/O is outside writer transactions; role/session/version are rechecked before publication. Historical observations made by older versions remain recorded until checked or updated by a scan.
          */
         post: operations["checkSource"];
         delete?: never;

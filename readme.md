@@ -181,8 +181,9 @@ Choose **Groups** or open `/admin/groups` to inspect permission-group metadata a
 use **Set up access** for group creation, account membership and adding or removing
 library grants. Group renaming/deletion and album restrictions remain API-only. See
 [docs/access.md](docs/access.md) for the access rules and group screen.
-A healthy source observation is not proof of a completed inventory. Enqueue returns
-durable queued acceptance, not ingestion.
+A healthy source observation is not proof of a completed inventory. After upgrading,
+recheck each source; readiness can temporarily reflect a healthy observation recorded
+under an older marker policy. Enqueue returns durable queued acceptance, not ingestion.
 `serve` starts a scan consumer by default; [worker operation](docs/workers.md) describes
 standalone execution, validated limits, real status, and the remaining codec gates.
 

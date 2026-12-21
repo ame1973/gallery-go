@@ -555,10 +555,33 @@ isolatedTest(
     const markerHolding = await mkdtemp(join(dirname(root), '.marker-loss-'));
     const heldMarker = join(markerHolding, 'marker');
     let markerMoved = false;
+    let markerAlias = false;
     try {
       await rename(marker, heldMarker);
       markerMoved = true;
+      await symlink('.gallerygo/variants/private.png', marker);
+      markerAlias = true;
       await page.goto(`/admin/sources/${source.id}/details`);
+      const aliasCheck = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' && new URL(response.url()).pathname === checkPath,
+        { timeout: 10_000 },
+      );
+      await page.getByRole('button', { name: 'Check reachability' }).click({ timeout: 10_000 });
+      const aliasObservation = await aliasCheck;
+      expect(aliasObservation.status()).toBe(200);
+      const aliasBody = await aliasObservation.json();
+      expect(aliasBody).toMatchObject({
+        state: 'unavailable',
+        last_error_code: 'SOURCE_UNAVAILABLE',
+        scan_generation: afterSource.scan_generation,
+      });
+      expect(JSON.stringify(aliasBody)).not.toContain(root);
+      expect(JSON.stringify(aliasBody)).not.toContain('.gallerygo');
+      await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
+      expect(await readFile(artifactPath)).toEqual(artifact);
+      await unlink(marker);
+      markerAlias = false;
       const missingCheck = page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' && new URL(response.url()).pathname === checkPath,
@@ -631,6 +654,7 @@ isolatedTest(
       expect((await request.head(href!)).status()).toBe(503);
       expect(await readFile(sourcePath)).toEqual(original);
     } finally {
+      if (markerAlias) await unlink(marker);
       if (markerMoved) await rename(heldMarker, marker);
       await rmdir(markerHolding);
     }
@@ -653,8 +677,8 @@ isolatedTest(
       scan_generation: afterSource.scan_generation,
     });
     await expect(page.getByText('Healthy', { exact: true })).toBeVisible();
-    expect(checkWrites).toHaveLength(3);
-    expect(new Set(checkWrites.map((entry) => entry.key)).size).toBe(3);
+    expect(checkWrites).toHaveLength(4);
+    expect(new Set(checkWrites.map((entry) => entry.key)).size).toBe(4);
     expect(checkWrites.every((entry) => entry.tag && entry.key)).toBe(true);
     const recoveryScan = page.getByRole('button', { name: 'Start full scan' });
     await expect(recoveryScan).toBeVisible({ timeout: 10_000 });

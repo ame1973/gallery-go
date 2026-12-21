@@ -6,19 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"time"
 
 	"gallerygo/internal/auth"
 	"gallerygo/internal/media"
+	"gallerygo/internal/sourcefs"
 	"gallerygo/internal/store"
 )
 
 // ProbeRoot checks root/marker reachability only, not a complete inventory or a
 // minimum-file guard. It never creates a root, marker, source file, or directory.
-// Kernel NAS stalls are not made cancellable by a context; deployment must bound
-// those separately. Scanners still require a completed healthy generation.
+// It rejects reserved paths and mount crossings like the scanner; unsupported
+// kernels fail closed. Kernel NAS stalls are not made cancellable by a context.
 func ProbeRoot(ctx context.Context, root media.SourceRoot) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -31,25 +33,90 @@ func ProbeRoot(ctx context.Context, root media.SourceRoot) error {
 		return err
 	}
 	defer directory.Close()
-	marker, _, err := media.OpenReadOnlyFile(directory, root.Marker)
+	rootInfo, err := directory.Stat(".")
 	if err != nil {
 		return err
 	}
-	_, err = marker.Read(make([]byte, 1))
-	marker.Close()
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	folder, err := directory.Open(".")
+	markerInfo, markerPath, err := probeRootMarker(ctx, directory, root.Marker)
 	if err != nil {
 		return err
+	}
+	folder, err := sourcefs.OpenFileNoFollow(directory, ".")
+	if err != nil {
+		return err
+	}
+	folderInfo, statErr := folder.Stat()
+	if statErr != nil || !folderInfo.IsDir() || !os.SameFile(rootInfo, folderInfo) {
+		folder.Close()
+		return sourcefs.ErrChanged
 	}
 	_, err = folder.ReadDir(1)
 	folder.Close()
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
+	currentMarker, currentPath, err := probeRootMarker(ctx, directory, root.Marker)
+	if err != nil {
+		return err
+	}
+	currentRoot, err := os.Stat(root.Path)
+	if err != nil || !os.SameFile(rootInfo, currentRoot) || currentPath != markerPath || !sameProbeMarker(markerInfo, currentMarker) {
+		return sourcefs.ErrChanged
+	}
 	return ctx.Err()
+}
+
+func sameProbeMarker(before, after fs.FileInfo) bool {
+	return before != nil && after != nil && before.Mode().IsRegular() && after.Mode().IsRegular() && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
+}
+
+// Resolve symlinks before each open, then pin only the non-reserved, no-cross-mount
+// path. Reopen the logical name after reading to detect observed replacements.
+func probeRootMarker(ctx context.Context, root *os.Root, name string) (fs.FileInfo, string, error) {
+	resolved, err := sourcefs.Resolve(ctx, root, name)
+	if err != nil {
+		return nil, "", err
+	}
+	marker, err := sourcefs.OpenFileNoFollow(root, resolved)
+	if err != nil {
+		return nil, "", err
+	}
+	defer marker.Close()
+	before, err := marker.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, "", sourcefs.ErrUnsafe
+	}
+	var one [1]byte
+	if _, err := marker.Read(one[:]); err != nil && !errors.Is(err, io.EOF) {
+		return nil, "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	after, err := marker.Stat()
+	if err != nil || !sameProbeMarker(before, after) {
+		return nil, "", sourcefs.ErrChanged
+	}
+	currentPath, err := sourcefs.Resolve(ctx, root, name)
+	if err != nil {
+		return nil, "", err
+	}
+	if currentPath != resolved {
+		return nil, "", sourcefs.ErrChanged
+	}
+	current, err := sourcefs.OpenFileNoFollow(root, currentPath)
+	if err != nil {
+		return nil, "", err
+	}
+	defer current.Close()
+	currentInfo, err := current.Stat()
+	if err != nil || !sameProbeMarker(before, currentInfo) {
+		return nil, "", sourcefs.ErrChanged
+	}
+	return before, resolved, ctx.Err()
 }
 
 func (s *Sources) Check(ctx context.Context, current auth.Session, id string, version int64, key string) (Source, error) {

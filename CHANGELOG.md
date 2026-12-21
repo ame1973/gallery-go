@@ -67,6 +67,10 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ### Fixed
 
+- Reject source reachability checks whose marker resolves into the private
+  `.gallerygo/` tree or crosses a nested mount. Historical observations remain until
+  a fresh check or scan updates them.
+
 - Bind browser preview requests to their displayed account, scope and revision when
   the optional query expectations are preserved; existing unbound clients remain supported.
 

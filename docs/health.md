@@ -49,7 +49,9 @@ Source readiness is a **recent observation**, not an on-demand NAS probe or fixe
 snapshot. A source can fail after its last successful check; original requests
 still validate their live root/marker and indexed configuration. Long scans or
 manual-only source policies can leave observations stale. Use the administrative
-[source check](sources.md) and actual job history to investigate. Healthy
+[source check](sources.md) and actual job history to investigate. After upgrading,
+recheck each source: an old healthy observation can remain recorded until a fresh
+check or scan updates it, and may have used an older marker policy. Healthy
 reachability never proves a completed/minimum-file-safe inventory, full decode,
 READY variants, or authorization to reconcile/purge.
 
