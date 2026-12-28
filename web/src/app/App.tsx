@@ -96,6 +96,22 @@ export function App() {
             <Route path="/status" element={<ConnectionPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/logout/check" element={<LogoutCheck />} />
+            <Route
+              path="/password/check"
+              element={
+                <main>
+                  <h1>
+                    <FormattedMessage id="auth.passwordTitle" />
+                  </h1>
+                  <p role="alert">
+                    <FormattedMessage id="auth.passwordUnconfirmed" />
+                  </p>
+                  <Link className="text-link" to="/settings/security" replace>
+                    <FormattedMessage id="auth.checkSession" />
+                  </Link>
+                </main>
+              }
+            />
             <Route path="/" element={<Navigate to="/settings/security" replace />} />
             <Route
               element={

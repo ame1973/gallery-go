@@ -242,13 +242,46 @@ export function changePassword(
   input: components['schemas']['PasswordRequest'],
 ) {
   return protectedSessionChange(actor, async (header, signal) => {
-    const { data, error } = await api.POST('/auth/password', {
+    const hint = sessionHintRevision();
+    const { data, error, response } = await api.POST('/auth/password', {
       body: { old_password: input.old_password, new_password: input.new_password },
       params: { header },
       signal,
     });
     if (!data) throw failure(error);
-    return data;
+    // Keep the write receipt separate from the identity observed with the
+    // browser's current cookie. Neither read nor write is retried here.
+    const unconfirmed = { updated: data, confirmed: null };
+    if (
+      response.status !== 200 ||
+      !validSessionActor(data) ||
+      data.id !== actor.id ||
+      data.session_id !== actor.session_id ||
+      data.scope_id === actor.scope_id ||
+      !Number.isSafeInteger(data.version) ||
+      data.version < 1 ||
+      sessionHintRevision() !== hint
+    )
+      return unconfirmed;
+    try {
+      const result = await readSession(signal);
+      const current = result.data;
+      if (
+        result.response.status !== 200 ||
+        !current ||
+        !validSessionActor(current) ||
+        current.id !== data.id ||
+        current.session_id !== data.session_id ||
+        current.scope_id !== data.scope_id ||
+        current.version !== data.version ||
+        signal.aborted ||
+        sessionHintRevision() !== hint
+      )
+        return unconfirmed;
+      return { updated: data, confirmed: current };
+    } catch {
+      return unconfirmed;
+    }
   });
 }
 

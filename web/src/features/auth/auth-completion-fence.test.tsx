@@ -262,9 +262,41 @@ describe('authentication completion identity', () => {
     expect(screen.queryByText(confirmation)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['another account', otherAccount],
+    ['a replacement session', { ...passwordResult, session_id: 'replacement' }],
+    ['a newer scope', otherScope],
+    ['the previous scope', first],
+    ['a different account version', { ...passwordResult, version: 3 }],
+    ['an anonymous browser', null],
+  ] as const)(
+    'does not confirm a password change with %s outside the cache',
+    async (_label, effective) => {
+      const app = setup();
+      await startPassword(app.fetch);
+      app.client.setQueryData(marker, 'private data');
+      app.setServer(effective);
+      await app.finish(Response.json(passwordResult));
+      expect(screen.queryByText(confirmation)).not.toBeInTheDocument();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'could not confirm the current session',
+      );
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+      expect(app.client.getQueryData(marker)).toBeUndefined();
+      expect(app.client.getQueryData(['auth', 'me'])).toBeFalsy();
+      await userEvent.click(screen.getByRole('link', { name: 'Check current session' }));
+      if (effective)
+        expect(await screen.findByText(`Signed in as ${effective.username}`)).toBeInTheDocument();
+      else expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+      expect(app.fetch.mock.calls.filter(([r]) => r.method === 'POST')).toHaveLength(1);
+    },
+  );
+
   it('rechecks password identity after query cancellation', async () => {
     const app = setup();
     await startPassword(app.fetch);
+    app.setServer(passwordResult);
     const held = holdCancellation(app.client);
     const completion = app.finish(Response.json(passwordResult));
     await waitFor(() => expect(held.call).toHaveBeenCalled());

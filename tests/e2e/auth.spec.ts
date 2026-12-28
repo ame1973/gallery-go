@@ -247,6 +247,43 @@ test('login waits for the effective cookie and refuses an unannounced replacemen
   expect(attempts).toBe(1);
 });
 
+test('password rotation checks the effective cookie before showing success', async ({
+  page,
+  context,
+  account,
+  secondAccount,
+}) => {
+  await login(page, account);
+  let writes = 0;
+  let switched = false;
+  page.on('request', (entry) => {
+    if (new URL(entry.url()).pathname === '/api/v2/auth/password') writes++;
+  });
+  await page.route('**/api/v2/auth/me', async (route) => {
+    if (!writes || switched) return route.continue();
+    // Replace the actual cookie after the write, without notifying the page cache.
+    const changed = await context.request.post('/api/v2/auth/login', {
+      headers: { Origin: 'https://127.0.0.1:4318' },
+      data: { username: secondAccount.user.username, password: secondAccount.password },
+    });
+    expect(changed.status()).toBe(200);
+    switched = true;
+    await route.fulfill({ response: await context.request.get('/api/v2/auth/me') });
+  });
+  const next = account.password + '-changed';
+  await page.getByLabel('Current password', { exact: true }).fill(account.password);
+  await page.getByLabel('New password', { exact: true }).fill(next);
+  await page.getByLabel('Confirm new password', { exact: true }).fill(next);
+  await page.getByRole('button', { name: 'Change password', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not confirm the current session');
+  expect(switched).toBe(true);
+  await expect(page.getByText(/Signed in as|Password changed\./)).toHaveCount(0);
+  await expect(page.getByLabel('Current password')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Check current session' }).click();
+  await expect(page.getByText(`Signed in as ${secondAccount.user.username}`)).toBeVisible();
+  expect(writes).toBe(1);
+});
+
 test('a delayed login response blocks competing tab sign-ins without queuing them', async ({
   page,
   context,

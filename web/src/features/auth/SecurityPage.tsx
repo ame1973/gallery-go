@@ -141,8 +141,10 @@ function PasswordForm({
 }) {
   const intl = useIntl();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const form = useForm({ resolver: zodResolver(passwordSchema) });
   const mutation = useMutation({
+    retry: false,
     mutationFn: ({
       actor,
       input,
@@ -151,7 +153,7 @@ function PasswordForm({
       input: components['schemas']['PasswordRequest'];
       hint: number;
     }) => changePassword(actor, input),
-    onSuccess: async (updated, { actor, hint }) => {
+    onSuccess: async ({ updated, confirmed: effective }, { actor, hint }) => {
       const canApply = () => {
         const current = queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
         return (
@@ -176,11 +178,17 @@ function PasswordForm({
         return;
       }
       form.reset();
+      if (!effective) {
+        queryClient.clear();
+        queryClient.setQueryData(['auth', 'me'], null);
+        await navigate('/password/check', { replace: true });
+        return;
+      }
       queryClient.removeQueries({
         predicate: (query) => query.queryKey[0] !== 'auth' || query.queryKey[1] !== 'me',
       });
-      onSaved(updated);
-      queryClient.setQueryData(['auth', 'me'], updated);
+      onSaved(effective);
+      queryClient.setQueryData(['auth', 'me'], effective);
     },
   });
   useRevalidateReadIdentity(mutation.error);

@@ -37,6 +37,11 @@ describe('security action session identity', () => {
   it.each(actions)('sends $name with the matching session-bound CSRF token', async (action) => {
     const fetch = vi.fn(async (request: Request) => {
       if (new URL(request.url).pathname.endsWith('/auth/csrf')) return Response.json(csrf);
+      if (request.url.endsWith('/auth/me')) {
+        expect(action.name).toBe('password change');
+        expect(request.method).toBe('GET');
+        return Response.json({ ...actor, scope_id: 'rotated', version: 2 });
+      }
       expect(request.method).toBe(action.method);
       expect(new URL(request.url).pathname).toBe(`/api/v2${action.path}`);
       expect(request.headers.get('X-CSRF-Token')).toBe(csrf.token);
@@ -49,6 +54,7 @@ describe('security action session identity', () => {
       return action.name === 'password change'
         ? Response.json({
             ...actor,
+            scope_id: 'rotated',
             username: 'owner',
             role: 'admin',
             version: 2,
@@ -58,7 +64,7 @@ describe('security action session identity', () => {
     });
     vi.stubGlobal('fetch', fetch);
     await action.run();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(action.name === 'password change' ? 3 : 2);
   });
 
   const mismatches = [

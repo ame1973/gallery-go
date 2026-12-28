@@ -330,8 +330,18 @@ authentication-response ordering across browser accounts.
 - `DELETE /api/v2/auth/sessions/{session_id}` revokes one owned session. Hidden or
   nonexistent sessions return 404; revoking the current session expires its cookie.
 
-After a successful password change, the security page clears the password fields
-and retains the confirmation through the expected scope rotation. A later account,
+After a successful password response, the browser checks `/auth/me` before
+showing confirmation or accepting the rotated identity. The account and session
+must match the form, the scope must have changed, and the active account, session,
+scope and account version must agree between both responses. This read runs under
+the same Web Lock when available, with a 15-second read deadline and the remaining
+30-second action budget. If the receipt matches the action but the session cannot
+be confirmed, the browser clears the old private cache and shows a warning without
+opening another account. **Check current session** requests the current identity,
+not another password change. The password may already have changed.
+
+On confirmation the security page clears the password fields and retains the
+confirmation through the expected scope rotation. A later account,
 session or scope change clears that confirmation; a new password submission clears
 it before sending another request.
 

@@ -68,6 +68,28 @@ it('never dispatches unlocked on a lock error or after a hint before the callbac
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it('holds the lock during password confirmation and releases it on a stalled read', async () => {
+  vi.useFakeTimers();
+  locks();
+  const fetch = vi.fn(async (req: Request) => {
+    if (req.url.endsWith('/csrf')) return Response.json(csrf);
+    if (req.url.endsWith('/password'))
+      return Response.json({ ...actor, scope_id: 'new', version: 2 });
+    if (req.url.endsWith('/logout')) return new Response(null, { status: 204 });
+    return new Promise<Response>(() => {});
+  });
+  vi.stubGlobal('fetch', fetch);
+  const pending = password();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await expect(signOut(actor)).rejects.toMatchObject({ code: 'SESSION_CHANGE_BUSY' });
+  await vi.advanceTimersByTimeAsync(15000);
+  await expect(pending).resolves.toMatchObject({ confirmed: null });
+  await signOut(actor);
+  expect(fetch.mock.calls.filter(([r]) => r.url.endsWith('/password'))).toHaveLength(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('aborts a stalled password request without replaying it and allows a new action', async () => {
   vi.useFakeTimers();
   locks();

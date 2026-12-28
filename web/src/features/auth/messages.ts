@@ -22,6 +22,8 @@ const en = {
   'auth.passwordEffect':
     'Changing your password signs out your other sessions. This session stays signed in with a new security token.',
   'auth.passwordSaved': 'Password changed. Other sessions have been signed out.',
+  'auth.passwordUnconfirmed':
+    'Your password may have changed, but we could not confirm the current session. Check which account is signed in before continuing.',
   'auth.savePassword': 'Change password',
   'auth.saving': 'Saving…',
   'auth.sessionsTitle': 'Active sessions',
@@ -100,6 +102,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.passwordRule': '請使用至少 15 個字元，且不超過 72 個 UTF-8 位元組的密碼。',
     'auth.passwordEffect': '變更密碼會登出其他 Session。目前的 Session 會更新安全權杖並維持登入。',
     'auth.passwordSaved': '密碼已變更，其他 Session 已登出。',
+    'auth.passwordUnconfirmed':
+      '密碼可能已變更，但無法確認目前的工作階段。請先檢查登入的帳號，再繼續操作。',
     'auth.savePassword': '變更密碼',
     'auth.saving': '正在儲存…',
     'auth.sessionsTitle': '有效的 Session',
@@ -166,6 +170,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.passwordRule': '请使用至少 15 个字符，且不超过 72 个 UTF-8 字节的密码。',
     'auth.passwordEffect': '更改密码会退出其他 Session。当前 Session 会更新安全令牌并保持登录。',
     'auth.passwordSaved': '密码已更改，其他 Session 已退出。',
+    'auth.passwordUnconfirmed':
+      '密码可能已更改，但无法确认当前会话。请先检查登录的账号，再继续操作。',
     'auth.savePassword': '更改密码',
     'auth.saving': '正在保存…',
     'auth.sessionsTitle': '有效的 Session',
