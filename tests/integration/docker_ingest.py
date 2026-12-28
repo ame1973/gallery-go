@@ -6,6 +6,7 @@ import http.client
 import http.cookiejar
 import http.server
 import json
+import os
 from pathlib import Path
 import secrets
 import ssl
@@ -172,7 +173,63 @@ class API:
             time.sleep(0.05)
 
 
-def run(image, directory, embedded):
+def oriented_jpeg():
+    # Synthetic 12x7 Go encoder fixture shared with scan-input-diagnostics.spec.ts.
+    photo = base64.b64decode(
+        "/9j/2wCEAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDIB"
+        "CQkJDAsMGA0NGDIhHCEyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMv/AABEIAAcA"
+        "DAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFB"
+        "BhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0"
+        "dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz"
+        "9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIy"
+        "gQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqC"
+        "g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/"
+        "2gAMAwEAAhEDEQA/APn+iiigD//Z"
+    )
+    exif = b"Exif\0\0II" + struct.pack("<HIHHHIHI", 42, 8, 1, 0x112, 3, 1, 6, 0) + b"\0\0"
+    return photo[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + photo[2:]
+
+
+def check_previews(api, anonymous, identities):
+    deadline = time.monotonic() + 20
+    urls = []
+    for name, (media_id, revision) in identities.items():
+        if not name.endswith((".png", ".jpg")):
+            continue
+        while True:
+            page, _ = api.request("GET", f"/media/{media_id}/variants")
+            if len(page["items"]) >= 2:
+                break
+            if time.monotonic() > deadline:
+                jobs, _ = api.request("GET", "/admin/jobs")
+                raise AssertionError([(j["kind"], j["status"], j["error_code"]) for j in jobs["items"]])
+            time.sleep(0.15)
+        assert len(page["items"]) == 2
+        assert {v["preset_key"] for v in page["items"]} == {"thumb_320", "display_1920"}
+        for item in page["items"]:
+            assert item["revision_id"] == revision and item["mime"] == "image/webp"
+            expected = (7, 12) if name.endswith(".jpg") else (12 if name == "first.png" else 13, 7)
+            assert (item["width"], item["height"]) == expected, item
+            path = f"/media/{media_id}/variants/{item['id']}/content"
+            assert item["content_url"] == "/api/v2" + path
+            urls.append(path)
+            data, headers = api.request("GET", path, raw=True)
+            assert data[:4] == b"RIFF" and data[8:12] == b"WEBP" and headers["Content-Type"] == "image/webp"
+            assert hashlib.sha256(data).hexdigest() == item["sha256"] and len(data) == item["size_bytes"]
+            _, head = api.request("HEAD", path, raw=True)
+            assert head["ETag"] == headers["ETag"]
+            part, _ = api.request("GET", path, status=206, headers={"Range": "bytes=0-3"}, raw=True)
+            assert part == b"RIFF"
+            api.request("GET", path, status=304, headers={"If-None-Match": headers["ETag"]}, raw=True)
+            _, denied = anonymous.request("GET", path, status=401, headers={"Range": "bytes=0-3"})
+            assert "ETag" not in denied
+    jobs, _ = api.request("GET", "/admin/jobs?status=succeeded")
+    previews = [j for j in jobs["items"] if j["kind"] == "variant_still"]
+    assert len(previews) == len(urls) == 6 and all(j["status"] == "succeeded" for j in previews), previews
+    return sorted(urls)
+
+
+def run(image, directory, embedded, previews):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -180,9 +237,24 @@ def run(image, directory, embedded):
     marker.write_bytes(b"isolated container source marker")
     inputs = {"first.png": png(12, 7), "second.png": png(13, 7),
               "animation.gif": animated_gif(), "animation.apng": animated_png(), "animation.webp": animated_webp()}
+    uid, gid = (os.getuid(), os.getgid()) if previews else (65532, 65532)
+    mounts = []
+    gallery = source / ".gallerygo"
+    if previews:
+        if not uid or "," in str(directory):
+            raise SystemExit("preview check requires a non-root user and a local mount path without commas")
+        inputs["oriented.jpg"] = oriented_jpeg()
+        gallery.mkdir(mode=0o700)
+        for child in ("tmp", "variants"):
+            (gallery / child).mkdir(mode=0o700)
+        if embedded:
+            (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
+        gallery.chmod(0o500)
+        mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
     for name, data in inputs.items():
         (album / name).write_bytes(data)
         (album / name).chmod(0o444)
+    before = {name: (album / name).stat() for name in inputs}
     marker.chmod(0o444)
     album.chmod(0o555)
     source.chmod(0o555)
@@ -205,25 +277,28 @@ def run(image, directory, embedded):
         "worker": {"embedded": embedded, "concurrency": 1, "poll": "100ms", "max_attempts": 2,
                    "retry_base": "100ms", "retry_max": "200ms"},
         "scheduler": {"enabled": False},
+        "scanner": {"generate_previews": previews, "max_files": 32},
     }))
     config.chmod(0o444)  # Explicit read-only bind; no credentials are stored here.
     container, thread = None, None
     try:
         container = docker(
-            "run", "--detach", "--rm", "--read-only", "--user", "65532:65532",
+            "run", "--detach", "--rm", "--pull=never", "--read-only", "--user", f"{uid}:{gid}",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
             "--pids-limit", "128", "--memory", "512m", "--cpus", "2",
-            "--tmpfs", "/data:uid=65532,gid=65532,mode=0700",
-            "--tmpfs", "/cache:uid=65532,gid=65532,mode=0700",
+            "--tmpfs", f"/data:uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"/cache:uid={uid},gid={gid},mode=0700",
             "--tmpfs", "/tmp:noexec,nosuid,size=64m",
-            "--mount", f"type=bind,src={source},dst=/source,readonly",
+            "--mount", f"type=bind,src={source},dst=/source,readonly", *mounts,
             "--mount", f"type=bind,src={config},dst=/app/config/integration.yaml,readonly",
             "--publish", "127.0.0.1::8080", "--entrypoint", "/bin/sh", image, "-ec",
             "gallerygo migrate --config /app/config/integration.yaml && "
             "exec gallerygo serve --config /app/config/integration.yaml",
         )
         info = json.loads(docker("inspect", container))[0]
-        assert info["Config"]["User"] == "65532:65532"
+        assert info["Config"]["User"] == f"{uid}:{gid}"
+        if previews:
+            assert any(m["Destination"] == "/source/.gallerygo" and m["RW"] for m in info["Mounts"])
         assert info["HostConfig"]["ReadonlyRootfs"] is True
         assert info["HostConfig"]["CapDrop"] == ["ALL"]
         assert any(mount["Destination"] == "/source" and mount["RW"] is False for mount in info["Mounts"])
@@ -266,6 +341,19 @@ def run(image, directory, embedded):
         }, status=201)
         initial = api.scan(registration["id"])
         assert initial["attempts"] == 1 and initial["succeeded"] == 3 * len(inputs) and initial["total_known"] is True, initial
+        if previews and embedded:
+            deadline = time.monotonic() + 20
+            while True:
+                failed, _ = api.request("GET", "/admin/jobs?status=failed")
+                rejected = [j for j in failed["items"] if j["kind"] == "variant_still"]
+                if len(rejected) == 6:
+                    break
+                assert time.monotonic() < deadline, "Missing storage failure diagnostics"
+                time.sleep(0.15)
+            assert all(j["error_code"] == "IO_ERROR" for j in rejected), rejected
+            assert not list((gallery / "variants").iterdir()) and not list((gallery / "tmp").iterdir())
+            (gallery / "tmp").chmod(0o700)
+            api.scan(registration["id"])
         albums, _ = api.request("GET", "/albums")
         assert len(albums["items"]) == 1, albums
         album_id = albums["items"][0]["id"]
@@ -293,9 +381,13 @@ def run(image, directory, embedded):
                 assert (item["animated"], item["frame_count"], item["loop_count"], item["duration_ms"]) == (False, 1, 1, None), item
         anonymous = API(origin, certificate)
         anonymous.request("GET", f"/media/{next(iter(identities.values()))[0]}/original", status=401)
+        if previews:
+            urls = check_previews(api, anonymous, identities)
         for name, (media_id, _revision) in identities.items():
             original, headers = api.request("GET", f"/media/{media_id}/original", raw=True)
             expected_mime = "image/gif" if name.endswith(".gif") else "image/webp" if name.endswith(".webp") else "image/png"
+            if name.endswith(".jpg"):
+                expected_mime = "image/jpeg"
             assert original == inputs[name] and headers["Content-Type"] == expected_mime
             part, headers = api.request("GET", f"/media/{media_id}/original", status=206,
                                         headers={"Range": "bytes=0-3"}, raw=True)
@@ -332,6 +424,9 @@ def run(image, directory, embedded):
         assert next(item for item in media["items"] if item["id"] == webp["id"]) == webp
         api.request("GET", f"/media/{next(iter(identities.values()))[0]}/original", status=503)
         ready, _ = api.request("GET", "/health/ready")
+        if previews:
+            _, denied = api.request("HEAD", urls[0], status=503, raw=True)
+            assert "ETag" not in denied
         assert ready["status"] == "degraded" and ready["worker"] == "ok", ready
         assert not marker.exists(), "Container recreated a missing source marker"
         source.chmod(0o755)
@@ -344,7 +439,14 @@ def run(image, directory, embedded):
         assert next(item for item in media["items"] if item["id"] == animation["id"]) == animation
         assert next(item for item in media["items"] if item["id"] == apng["id"]) == apng
         assert next(item for item in media["items"] if item["id"] == webp["id"]) == webp
+        if previews:
+            assert check_previews(api, anonymous, identities) == urls
+            assert not list((gallery / "tmp").iterdir())
+            assert len(list((gallery / "variants").rglob("*.webp"))) == 6
         for name, expected in inputs.items():
+            after = (source / "Renamed" / name).stat()
+            for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
+                assert getattr(before[name], field) == getattr(after, field)
             assert hashlib.sha256((source / "Renamed" / name).read_bytes()).digest() == hashlib.sha256(expected).digest()
         denied = subprocess.run(["docker", "exec", container, "/bin/sh", "-ec",
                                  "touch /source/must-not-be-created"], capture_output=True, timeout=10, check=False)
@@ -356,6 +458,8 @@ def run(image, directory, embedded):
                                       "--config", "/app/config/integration.yaml"))
             assert state == {"status": "ok", "database": "ok", "worker": "ok", "sources": "ok"}
         mode = "embedded" if embedded else "standalone"
+        if previews:
+            print(f"PASS ({mode}): scan-driven JPEG/PNG previews, private HTTP, repeat scan and recovery")
         print(f"PASS ({mode}): rootless/read-only PNG/GIF/APNG/WebP ingestion, EXIF/UTC/direct plays, "
               "SQLite plans, private originals/Range, stable IDs/metadata, outage recovery, source write denial and probes")
     except BaseException:
@@ -378,9 +482,11 @@ def run(image, directory, embedded):
 
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
+    if image.startswith("-") or len(sys.argv) > 2 and sys.argv[2:] != ["--previews"]:
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews]]")
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
-            run(image, Path(temporary), embedded)
+            run(image, Path(temporary), embedded, len(sys.argv) == 3)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ func TestWorkerAndScanResourceDefaultsAndStrictOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Worker.Embedded || !c.Worker.Required || c.Worker.Policy != jobs.DefaultPolicy() || c.Scanner != scanner.DefaultPolicy() || c.Inspection != media.DefaultInspectPolicy() || c.Scheduler != scanner.DefaultSchedulePolicy() {
+	if c.Scanner.GeneratePreviews || !c.Worker.Embedded || !c.Worker.Required || c.Worker.Policy != jobs.DefaultPolicy() || c.Scanner != scanner.DefaultPolicy() || c.Inspection != media.DefaultInspectPolicy() || c.Scheduler != scanner.DefaultSchedulePolicy() {
 		t.Fatal("worker safety defaults changed", c.Worker, c.Scanner, c.Inspection)
 	}
 	c, err = LoadConfig(writeConfig(t, `worker:
@@ -30,6 +30,7 @@ func TestWorkerAndScanResourceDefaultsAndStrictOverrides(t *testing.T) {
   retry_base: 200ms
   retry_max: 2s
 scanner:
+  generate_previews: true
   max_depth: 7
   max_files: 100
   max_file_bytes: 1024
@@ -49,7 +50,7 @@ scheduler:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Worker.Embedded || c.Worker.Required || c.Worker.Concurrency != 3 || c.Worker.Lease != 6*time.Second || c.Worker.Heartbeat != time.Second || c.Worker.Poll != 100*time.Millisecond || c.Worker.MaxAttempts != 2 || c.Worker.RetryBase != 200*time.Millisecond || c.Worker.RetryMax != 2*time.Second || c.Scanner.MaxDepth != 7 || c.Scanner.MaxFiles != 100 || c.Scanner.MaxFileBytes != 1024 || c.Scanner.BatchSize != 4 || c.Scanner.Timeout != 2*time.Minute || c.Inspection.MaxPixels != 999 || c.Inspection.MaxDimension != 22 || c.Inspection.MaxFrames != 3 || c.Inspection.MaxDuration != 2*time.Second || c.Inspection.HeaderBytes != 512 || c.Inspection.Timeout != time.Second || c.Scheduler.Enabled || c.Scheduler.Interval != 2*time.Second {
+	if !c.Scanner.GeneratePreviews || c.Worker.Embedded || c.Worker.Required || c.Worker.Concurrency != 3 || c.Worker.Lease != 6*time.Second || c.Worker.Heartbeat != time.Second || c.Worker.Poll != 100*time.Millisecond || c.Worker.MaxAttempts != 2 || c.Worker.RetryBase != 200*time.Millisecond || c.Worker.RetryMax != 2*time.Second || c.Scanner.MaxDepth != 7 || c.Scanner.MaxFiles != 100 || c.Scanner.MaxFileBytes != 1024 || c.Scanner.BatchSize != 4 || c.Scanner.Timeout != 2*time.Minute || c.Inspection.MaxPixels != 999 || c.Inspection.MaxDimension != 22 || c.Inspection.MaxFrames != 3 || c.Inspection.MaxDuration != 2*time.Second || c.Inspection.HeaderBytes != 512 || c.Inspection.Timeout != time.Second || c.Scheduler.Enabled || c.Scheduler.Interval != 2*time.Second {
 		t.Fatal(c.Worker, c.Scanner, c.Inspection)
 	}
 	if _, err := os.Stat(filepath.Dir(c.Database)); !os.IsNotExist(err) {
@@ -64,6 +65,7 @@ func TestWorkerAndScanConfigurationRejectsUnsafeOrAmbiguousPolicy(t *testing.T) 
 		"worker: {lease: 2s}", "worker: {lease: 11m}", "worker: {heartbeat: 0s}", "worker: {lease: 3s, heartbeat: 2s}", "worker: {poll: 0s}",
 		"worker: {max_attempts: 0}", "worker: {max_attempts: 11}", "worker: {retry_base: 0s}", "worker: {retry_base: 2s, retry_max: 1s}",
 		"worker: {unknown: 1}", "worker: {concurrency: 2, concurrency: 3}", "worker: {lease: 30000000000}",
+		"scanner: {generate_previews: true, max_files: 1001}", "scanner: {generate_previews: null}",
 		"scanner: null", "scanner: {max_depth: 0}", "scanner: {max_depth: 257}", "scanner: {max_files: 0}", "scanner: {max_file_bytes: 0}",
 		"scanner: {batch_size: 0}", "scanner: {batch_size: 257}", "scanner: {timeout: 0s}", "scanner: {unknown: 1}",
 		"inspection: null", "inspection: {max_pixels: 0}", "inspection: {max_dimension: 0}", "inspection: {header_bytes: 511}",

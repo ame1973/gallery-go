@@ -31,11 +31,11 @@ runtime libraries, not the compiler. The Go server remains CGo-free. No host
 FFmpeg development package is required. The default Debian FFmpeg package version
 is pinned in the Dockerfile; if that version is no longer available, the build
 fails instead of silently selecting another. Review security updates and explicitly
-update and retest the pin. The helper is not yet connected to a production worker,
-so its presence does not create previews. Distribution of the image also requires
+update and retest the pin. The helper is used by opt-in preview jobs, not by
+ordinary metadata scans. Distribution of the image also requires
 review of the [codec and package notices](../docs/licenses/CONTAINER-CODECS.md).
 
-Only `/data` (SQLite), `/cache` (private variants), and bounded `/tmp` are writable.
+By default only `/data` (SQLite), `/cache` (private cache), and bounded `/tmp` are writable.
 The root filesystem is read-only. Capabilities are dropped and privilege elevation
 is disabled. Process, CPU, and memory limits are explicit in `compose.yaml`.
 Do not put `/data` or the private generated-media `/cache` on an SMB/NFS mount.
@@ -93,14 +93,42 @@ is read. This is native header/index execution, not full codecs or physical NAS 
 
 ## Source-local image storage limitation
 
-The private Linux staging helper uses `.gallerygo/tmp/` and `.gallerygo/variants/`
-inside each source. A private publisher and the authenticated reader support
-these files, but normal scans do not yet schedule publication.
-The staging test requires a dedicated read-only source mount and a single writable
-bind of its own `.gallerygo/` (mode `0500`), with pre-existing `tmp` and `variants`
-(mode `0700`), all three owned by the non-root service user. No other submounts
-are accepted. This is a disposable local filesystem test layout, not NAS deployment
-advice. Do not make the whole source writable.
+**Opt-in local demonstration, not verified NAS support.** Use only a small,
+disposable Linux source. The default remains metadata-only scanning. To try
+previews, provision the source's own `.gallerygo/` (mode `0500`) and its `tmp`
+and `variants` directories (mode `0700`) before starting. All three must belong
+to the non-root service UID (default `65532`). Use a private local filesystem,
+no symlinks, no other submounts and no shared access by other writers.
+
+Add both binds to the existing service, keeping its database, cache and
+configuration mounts. These `docker run` options assume `/source` is the declared
+root and `/srv/gallerygo-demo` already exists with a mount marker:
+
+```sh
+--mount type=bind,src=/srv/gallerygo-demo,dst=/source,readonly \
+--mount type=bind,src=/srv/gallerygo-demo/.gallerygo,dst=/source/.gallerygo
+```
+
+Never make the whole source writable. Configure every consumer consistently;
+the HTTP reader also needs the same nested bind but can use it read-only.
+Merge these settings into the private configuration, not the Compose file:
+
+```yaml
+scanner:
+  generate_previews: true
+  max_files: 32
+worker:
+  concurrency: 1
+scheduler:
+  enabled: false
+```
+
+Register the declared source, start a full scan, then open **Jobs** and check
+**Image preview** results before reopening the album. See [worker limits and
+retries](../docs/workers.md#opt-in-image-previews). No cache fallback is used.
+To exercise both worker modes with ephemeral data and the invoking non-root UID
+instead of the default UID, run `python3 -I tests/integration/docker_ingest.py gallerygo:local --previews`.
+
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal

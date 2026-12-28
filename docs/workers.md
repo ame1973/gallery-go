@@ -16,6 +16,29 @@ queue and immutable targets as the embedded worker. Use the same local SQLite fi
 and consistent source names, paths, markers, and limits in every process. Do not
 share a WAL database between hosts or put it on NFS/SMB.
 
+## Opt-in image previews
+
+Set `scanner.generate_previews: true` and `scanner.max_files` between 1 and 1000
+in every consumer after preparing the [source-local binds](../deploy/readme.md#source-local-image-storage-limitation).
+The switch defaults to false. Do not mix enabled and disabled scan workers:
+only enabled consumers enqueue or claim previews. Disabling the switch does not
+remove existing files, retire READY rows or cancel queued jobs.
+
+Each selected, available static JPEG/PNG with successful inspection can enqueue
+`thumb_320` and `display_1920` in the same transaction as its inventory, at most
+2000 jobs per source publication. An active job for the same media, revision and
+preset coalesces. A source-local READY row skips scheduling; this does not detect
+or repair a missing file. A conflicting legacy or retired record is never replaced.
+An enabled process runs one preview at a time with a two-minute processing timeout,
+including the [shorter codec limits](media.md#static-image-preset-contract).
+
+A successful scan does **not** mean previews succeeded. Check **Jobs → Image
+preview** separately. For `IO_ERROR`, check mount identity, ownership and modes;
+for `UNSUPPORTED_JOB`, check the packaged helper and kernel isolation. After a
+repair run a full scan to enqueue missing rows, including for unchanged inputs.
+Scheduled scans can also create new jobs after failures. Use manual scheduling
+for a small trial. Reload the album after processing.
+
 ## Start an actual scan
 
 1. Declare read-only roots and existing regular mount markers in YAML.
@@ -48,8 +71,8 @@ published inventory/health merely because an intent was accepted. Inactive or
 mismatched registry pins are skipped. Source edits cancel old dependent jobs and
 reset dispatch deadlines; the next accepted intent binds the new epoch.
 
-A worker claims only supported `scan`, `batch_tags`, `batch_covers` and
-`search_media_index` jobs. It rejects malformed private intents rather than guessing
+A worker claims `scan`, `batch_tags`, `batch_covers`, `search_media_index` and,
+only when enabled, `variant_still` jobs. It rejects malformed private intents rather than guessing
 roots/scopes or expanding frozen selections. Metadata batches use current
 original-administrator authority and DB-only per-target resource/media/lease fences;
 filename maintenance also uses bounded DB-only work and no filesystem access. Queued
@@ -76,7 +99,8 @@ and explicitly zoned creation tags. Its private trusted-installation epoch joins
 inspector v11/resource policy in immutable staging, with per-child epoch checks and
 post-probe source rehashing. Keep trusted codecs immutable while workers run.
 Missing tools/kernel support count as unsupported failed media, not successful or
-silently skipped work; the current container still does not include codecs.
+silently skipped work. The container has the fixed still renderer but not the
+FFprobe or libvips header executables.
 PNG/GIF/WebP inspection streams each complete file without allocating frame pixels or
 decoding zlib/LZW/VP8 pixels. It is bounded by `inspection.header_bytes`, `max_frames`,
 `max_duration` and `timeout`. PNG eXIf/WebP EXIF separately have fixed 64 KiB bounds; APNG uses

@@ -21,6 +21,8 @@ worker:
   retry_base: 1s
   retry_max: 5m
 scanner:
+  # Opt in only with max_files <= 1000 and protected source binds (deploy/readme.md).
+  generate_previews: false
   max_depth: 64
   max_files: 1000000
   max_file_bytes: 34359738368 # 32 GiB
@@ -37,7 +39,7 @@ inspection:
 scheduler:
   enabled: true
   interval: 1s
-# Source roots are never created or written by GalleryGo.
+# Source roots and originals stay read-only. Only opt-in image binds accept artifacts.
 # Names are unique 1..64-byte UTF-8 labels; markers are normalized relative paths.
 # Register a declared name through /api/v2/admin/sources; paths are never API input.
 # Provision the marker yourself on the mounted NAS before configuring a source.

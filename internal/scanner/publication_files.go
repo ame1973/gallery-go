@@ -69,7 +69,7 @@ func (s *Inventory) publishPaths(ctx context.Context, tx *sql.Tx, lease jobs.Lea
 				if !p.albumID.Valid {
 					return ErrGeneration
 				}
-				mediaChanged, err := s.publishMedia(ctx, tx, p, entry)
+				mediaChanged, err := s.publishMedia(ctx, tx, generation, p, entry)
 				if err != nil {
 					return err
 				}
@@ -134,7 +134,7 @@ func (s *Inventory) publishEntry(ctx context.Context, tx *sql.Tx, generation Gen
 	return id, changed, nil
 }
 
-func (s *Inventory) publishMedia(ctx context.Context, tx *sql.Tx, p publicationFile, entryID string) (bool, error) {
+func (s *Inventory) publishMedia(ctx context.Context, tx *sql.Tx, generation Generation, p publicationFile, entryID string) (bool, error) {
 	var id, albumID, kind, fileName, availability, metadata string
 	var revision, sourceHash sql.NullString
 	var sourceSize, sourceMtime sql.NullInt64
@@ -184,6 +184,13 @@ func (s *Inventory) publishMedia(ctx context.Context, tx *sql.Tx, p publicationF
 			return false, err
 		}
 		if err := store.Change(ctx, tx, "system", "media_revision", revision.String, "upsert", number, map[string]any{"id": revision.String, "media_id": id, "version": number, "source_sha256": p.file.SHA256, "source_size": p.file.SizeBytes}, now); err != nil {
+			return false, err
+		}
+	}
+	// Also schedule missing previews on unchanged inputs after an operator
+	// enables generation or repairs the layout. Nothing runs until commit.
+	if s.policy.GeneratePreviews && desiredAvailability == "available" {
+		if err := media.EnqueueStillTx(ctx, tx, s.queue, generation.SourceID, generation.ConfigVersion, id, revision.String, p.inspection); err != nil {
 			return false, err
 		}
 	}

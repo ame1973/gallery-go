@@ -30,23 +30,23 @@ selection and ID/capture keysets; see [selection rules](docs/media.md#album-medi
 A basic three-language album, people, and media-metadata browser is available; ready image
 previews appear only when a protected variant exists. Media details prefer a ready
 display variant, while gallery cards prefer thumbnails. Full home/management screens,
-normal variant production, playback, and offline downloads are still being built.
-Do not expose this build
-to the Internet or connect sensitive media yet.
+playback, and offline downloads are still being built.
+Do not expose this build to the Internet or connect sensitive media yet.
 
-**Source-local image storage is not ready:** the intended image temporary and
-variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
-source. The scanner excludes that source-root tree and confined symlinks into
-it. The internal Linux publisher and protected reader use source-local keys for
-new WebP files. Scans do not invoke the publisher yet. Legacy ready variants
+**Local preview only:** on Linux, the [opt-in container setup](deploy/readme.md#source-local-image-storage-limitation)
+lets scans queue a thumbnail and display WebP for each eligible JPEG/PNG. Check
+**Jobs** for image preview results separately from scan completion, then reload
+the album. This is off by default. Temporary files and outputs stay in the
+owning source's `.gallerygo/tmp/` and `.gallerygo/variants/`. The scanner excludes
+that source-root tree and confined symlinks into it. Legacy ready variants
 still use `cache_root`; it is not a fallback for source-local files.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
 reads; original downloads and static-image input preparation also reject symlinks
 into that tree. Those source reads now fail closed when the opened file reports a
 link count other than one, including for legitimate hard-linked originals. This does
 not identify old aliases in metadata or ready cached variants; those rows, change
-records and previously retained client data can remain visible. Source-local publishing, complete protection of old
-indexes, and verification on the target NAS remain release blockers. See
+records and previously retained client data can remain visible. Protection of old
+indexes and verification on the target NAS remain release blockers. See
 [source scanning](docs/sources.md).
 
 **Known authentication issues:** Delayed authentication responses can replace or
@@ -135,8 +135,7 @@ With explicit original-download permission, choose **Download original** on the
 media details page to request the displayed revision as a protected attachment;
 the original may contain private metadata such as location. This does not create a
 download statistic.
-An unavailable preview is not a claim that the source is absent: normal variant
-generation is not enabled yet. An expired or scope-changed page offers a return
+A missing preview can also mean generation is disabled, pending or failed. An expired or scope-changed page offers a return
 to the first page. On an album detail, choose one to five stars or **No rating**,
 then **Save rating**; the current personal vote and shared average refresh after the request.
 Conflicts require reloading the current value, and an uncertain response can be

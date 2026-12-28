@@ -181,6 +181,18 @@ describe('administrative job history', () => {
     },
   );
 
+  it('distinguishes failed image previews from scan results', async () => {
+    const preview = { ...job, kind: 'variant_still', status: 'failed', error_code: 'IO_ERROR' };
+    installFetch((url) =>
+      url.pathname.endsWith('/auth/me')
+        ? Response.json(admin)
+        : Response.json({ ...emptyPage, items: [preview] }),
+    );
+    renderPage('/admin/jobs');
+    expect(await screen.findByText('Image preview')).toBeInTheDocument();
+    expect(screen.getByText('IO_ERROR')).toBeInTheDocument();
+  });
+
   it('shows truthful cumulative progress and resets the scoped cursor on filter changes', async () => {
     const requests: URL[] = [];
     installFetch((url) => {

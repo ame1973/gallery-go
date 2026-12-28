@@ -17,11 +17,12 @@ var (
 )
 
 type Policy struct {
-	MaxDepth     int           `yaml:"max_depth"`
-	MaxFiles     int64         `yaml:"max_files"`
-	MaxFileBytes int64         `yaml:"max_file_bytes"`
-	BatchSize    int           `yaml:"batch_size"`
-	Timeout      time.Duration `yaml:"timeout"`
+	GeneratePreviews bool          `yaml:"generate_previews"`
+	MaxDepth         int           `yaml:"max_depth"`
+	MaxFiles         int64         `yaml:"max_files"`
+	MaxFileBytes     int64         `yaml:"max_file_bytes"`
+	BatchSize        int           `yaml:"batch_size"`
+	Timeout          time.Duration `yaml:"timeout"`
 }
 
 func DefaultPolicy() Policy {
@@ -29,6 +30,10 @@ func DefaultPolicy() Policy {
 }
 
 func (policy Policy) Validate() error {
+	// Bound the additional durable work in a single inventory transaction.
+	if policy.GeneratePreviews && policy.MaxFiles > 1000 {
+		return fmt.Errorf("%w: preview generation requires max_files <= 1000", ErrPolicy)
+	}
 	if policy.MaxDepth < 1 || policy.MaxDepth > 256 || policy.MaxFiles < 1 || policy.MaxFiles > 10000000 || policy.MaxFileBytes < 1 || policy.MaxFileBytes > 1<<40 || policy.BatchSize < 1 || policy.BatchSize > 256 || policy.Timeout < time.Second || policy.Timeout > 24*time.Hour {
 		return ErrPolicy
 	}

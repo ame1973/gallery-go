@@ -28,6 +28,7 @@ type scanRuntime struct {
 	sources        *library.Sources
 	scans          *scanner.Scans
 	handler        jobs.Handler
+	preview        jobs.Handler
 	batches        *access.AlbumBatches
 	maintenance    *search.MediaMaintenance
 	roots          map[string]media.SourceRoot
@@ -64,12 +65,17 @@ func newScanRuntime(db *sql.DB, c Config) (*scanRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	var preview jobs.Handler
+	if c.Scanner.GeneratePreviews {
+		preview = media.New(db, authentication, c.CacheRoot, roots).StillHandler(queue)
+	}
 	return &scanRuntime{
 		authentication: authentication,
 		queue:          queue,
 		sources:        sources,
 		scans:          scans,
 		handler:        handler,
+		preview:        preview,
 		batches:        access.NewAlbumBatches(db, authentication, queue),
 		maintenance:    search.NewMediaMaintenance(db, queue, authentication),
 		roots:          roots,
@@ -83,10 +89,14 @@ func (r *scanRuntime) run(ctx context.Context, role string) error {
 	defer cancel()
 	done := make(chan error, 3)
 	go func() {
-		done <- r.queue.Run(runCtx, role, map[string]jobs.Handler{
+		handlers := map[string]jobs.Handler{
 			"scan": r.handler, "batch_tags": r.batches.Process, "batch_covers": r.batches.Process,
 			search.MediaMaintenanceKind: r.maintenance.Process,
-		})
+		}
+		if r.preview != nil {
+			handlers[media.StillJobKind] = r.preview
+		}
+		done <- r.queue.Run(runCtx, role, handlers)
 	}()
 	go func() { done <- r.maintenance.RunSchedule(runCtx, r.poll) }()
 	components := 2

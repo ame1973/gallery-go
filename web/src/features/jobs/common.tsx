@@ -50,6 +50,7 @@ export function Status({ status }: { status: JobStatus }) {
 }
 
 export function Kind({ kind }: { kind: string }) {
+  if (kind === 'variant_still') return <FormattedMessage id="jobs.stillPreview" />;
   const key =
     kind === 'scan'
       ? 'jobs.scan'

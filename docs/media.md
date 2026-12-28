@@ -9,7 +9,7 @@ metadata publication are implemented. Native JPEG/PNG/GIF/WebP dimensions,
 whitelisted image EXIF, GIF/APNG/WebP frame/cycle/loop metadata, controlled AVIF
 primary-item/sequence metadata, HEVC HEIF/HEIC primary stills, classic TIFF first-page
 dimensions/EXIF and sandboxed MP4/MOV/MKV/WebM geometry/duration/creation evidence are available.
-External image capabilities, normal variant publication, the full media viewer/
+Additional image formats, the full media viewer/
 player, and offline manifests remain under development. Basic album pages can show
 already-ready protected previews and otherwise display a placeholder. A fresh
 installation has no indexed media until a configured source is scanned; test
@@ -17,14 +17,15 @@ fixtures are not production seed
 data. Video inspection requires a trusted system FFprobe and mandatory Linux
 isolation; the container includes FFmpeg shared libraries for a private still
 renderer but does not include the FFprobe or libvips executables. The still
-renderer is not connected to a production worker. Metadata
-and original downloads do not establish full image/video decoding or playback.
+renderer requires explicit worker configuration. Metadata and original downloads
+do not establish full image/video decoding or playback.
 
 The optional [image layout observation](sources.md#source-local-image-layout-checks)
 can report pre-existing private source directories without writing them; it does not
 establish readiness or generate previews.
 
-**Scans do not yet generate previews.** The internal Linux publisher uses the
+**Previews are opt-in.** [Configured workers](workers.md#opt-in-image-previews)
+queue separate thumbnail and display jobs during scan publication. The Linux publisher uses the
 owning source's `.gallerygo/tmp/` and `.gallerygo/variants/`. Only verified,
 committed READY records qualify for protected reads. The separate cache protocol
 below is not a fallback for this path. New scanner inventories exclude
@@ -164,9 +165,9 @@ UI remain separate required work; this endpoint does not claim complete search.
 
 Internal artifact validation recognizes only version 1 of these static WebP
 recipes. A private Linux renderer can produce bounded bytes from a prepared
-JPEG/PNG input under the existing codec sandbox, but no production worker invokes
-it. Rendering or validation alone
-does not create a READY row or make bytes downloadable.
+JPEG/PNG input under the existing codec sandbox. Scans schedule only `thumb_320`
+and `display_1920` when enabled. Rendering or validation alone does not create a
+READY row or make bytes downloadable.
 
 | Preset         | Maximum long edge | Encoded output byte limit |
 | -------------- | ----------------- | ------------------------- |
@@ -214,7 +215,7 @@ conflicts fail without overwriting. The installed file is checked again before
 return. A failed or interrupted operation may leave private unreferenced files.
 No cache cleanup procedure owns these files. This assumes a stable, trusted mount
 namespace and exclusive service control of the private directories. It does not
-prove hidden backing provenance or NAS behavior. No normal job invokes this path yet.
+prove hidden backing provenance or NAS behavior.
 
 ### Source-local publication and reads
 
@@ -390,9 +391,10 @@ remain separate requirements; this private protocol does not finish those featur
 ### Private revision-bound source preparation
 
 A Linux amd64/arm64-only internal source capsule can prepare an existing indexed
-image for a future static producer. This is **not a renderer, decoded-pixel proof,
-READY publisher, download grant or enabled worker operation**. No public endpoint
-or application consumer for the private `variant_still` work identity is registered.
+image for the opt-in `variant_still` worker. Preparation alone is not proof of
+decoded pixels, a READY publisher or a download grant. The handler matches the
+bound source configuration epoch and current revision to the immutable work key;
+there is no public endpoint for submitting arbitrary render targets.
 
 Preparation requires the exact live media/revision/finite-preset job identity and
 its original creation-bound media/source dependencies. Library/source activity,
@@ -419,7 +421,7 @@ fail closed without a weaker fallback. Closing the capsule invalidates reuse;
 private paths, hashes and lease owners have no serialized/public representation.
 These checks do not provide an atomic NAS snapshot or interrupt arbitrary kernel
 filesystem stalls. Preparation alone does not invoke the publisher. Automatic
-job scheduling and source-local orphan recovery remain separate work.
+source-local orphan recovery remains separate work.
 
 ### Orientation and capture time
 
@@ -437,7 +439,7 @@ when evidence is absent:
   not an inferred value of 1. Image viewers must respect it unless their decoder
   already does. Video uses equivalent validated orthogonal display transforms as
   described below; browser video decoders may already apply that transform. Never
-  transform twice. Generated orientation-normalized variants are still pending.
+  transform twice. The generated JPEG/PNG previews already apply the orientation.
 - `capture_at` is a UTC RFC3339 instant derived only from validated JPEG/PNG/WebP/AVIF/HEIF/TIFF
   `DateTimeOriginal` plus an explicit `OffsetTimeOriginal`. Missing original time,
   absent offset, or the unknown offset `-00:00` leaves it null. The server never

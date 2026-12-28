@@ -33,8 +33,8 @@ conservatively blocks legitimate hard-linked originals as well. See the
 [hard-link decision](source-hardlink-policy.md). Their database rows are not
 deleted; metadata or already-ready cached variants for aliases can remain visible.
 Change records and data already retained by clients are not retracted. Do not connect sensitive sources
-or rely on those prior entries as safe originals. Source-local publishing, complete
-protection for old indexes and NAS verification remain release blockers.
+or rely on those prior entries as safe originals. Complete protection for old
+indexes and NAS verification remain release blockers.
 
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in
@@ -44,8 +44,9 @@ sessions receive `401 UNAUTHENTICATED`. Authorization is rechecked in transactio
 
 ## First source: isolated local demonstration
 
-This development build has unresolved authentication limitations and does not yet
-produce normal previews. Use only a disposable local test image and account; do not
+This development build has unresolved authentication limitations. Previews require
+[opt-in container configuration](../deploy/readme.md#source-local-image-storage-limitation).
+Use only a disposable local test image and account; do not
 expose the server to the Internet or connect sensitive media. Source registration
 and a full scan can be requested in the browser after configuring the declared root.
 
@@ -90,8 +91,8 @@ and a full scan can be requested in the browser after configuring the declared r
    for this administrator's active, consistent source. If its actual account has
    `download_original: true`, the detail page offers **Download original**; otherwise
    the policy must be changed explicitly, which revokes the changed account's sessions.
-   Normal preview generation is not enabled, so a missing preview is expected and is
-   not proof that the original is absent. See [protected media](media.md).
+   With the default configuration a missing preview is expected. With generation
+   enabled check the [separate preview jobs](workers.md#opt-in-image-previews).
 8. To test a regular account, create a group, grant it to the library, add the account
    to the group with fresh ETags, and separately enable original-download permission if
    appropriate. A library grant alone does not allow original downloads. See
@@ -199,8 +200,8 @@ hidden backing aliases or remote filesystem behavior. This point-in-time read do
 not establish source read-only status, destination writability, atomic rename or
 protection from later changes. It does not run a decoder, publish a variant, or
 verify a real NAS. It cannot guarantee a deadline for a stalled kernel filesystem
-call. Operators still need a verified source-local producer and the target-filesystem
-acceptance checks before relying on image storage.
+call. Operators must test real production and reads on their target filesystem
+before relying on image storage.
 
 ## Declare storage outside the API
 
