@@ -309,6 +309,11 @@ The host port binds to loopback by default. The image's Go, Node, and Debian bas
 are pinned by digest. No image is pushed or published by the included CI.
 To rehearse initialization, HTTPS login and a switch to the standalone worker
 without touching deployment volumes, run the [isolated Compose check](deploy/readme.md#isolated-compose-check).
+The default configuration declares no sources. For a small local JPEG/PNG gallery,
+use the [opt-in Compose preview launcher](deploy/readme.md#compose-preview-example)
+instead of the commands above. It checks the host paths before mounting originals
+read-only and the same source's private `.gallerygo/` separately. This is not a
+verified NAS deployment.
 
 ## API
 

@@ -1,0 +1,28 @@
+# Use compose-previews.sh to check host paths before invoking Compose.
+x-preview-mounts: &preview-mounts
+  - type: bind
+    source: ${GALLERYGO_CONFIG:?Set the absolute path to the private configuration file}
+    target: /app/config/config.yaml
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${GALLERYGO_CHECKED_SOURCE:?Use compose-previews.sh}
+    target: /source
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${GALLERYGO_CHECKED_SOURCE:?Use compose-previews.sh}/.gallerygo
+    target: /source/.gallerygo
+    read_only: false
+    bind:
+      create_host_path: false
+
+services:
+  app:
+    restart: 'no'
+    volumes: *preview-mounts
+  worker:
+    restart: 'no'
+    volumes: *preview-mounts

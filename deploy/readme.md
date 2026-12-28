@@ -120,6 +120,71 @@ retention/recovery and denied source writes. Only its own fixture host directory
 renamed/modified to simulate an external source change; no real NAS or Compose volume
 is read. This is native header/index execution, not full codecs or physical NAS proof.
 
+## Compose preview example
+
+**Local Linux demo only, not NAS verification.** Use this instead of the default
+initialization commands for a fresh project. Use a local Docker daemon, trusted
+stable paths and a disposable source outside the repository. Do not use a remote
+Docker context, a source with submounts, or a tree other users can change during
+startup. Host checks cannot prevent replacement between inspection and mounting.
+
+1. Prepare a readable source with a regular `.mounted` marker and a small album
+   directory containing a JPEG and PNG. Pre-create its own `.gallerygo/` (mode
+   `0500`) containing only `tmp/` and `variants/` (both `0700`). All three
+   directories must belong to service UID `65532`. Do not change ownership or
+   permissions recursively on originals. Do not mount the two children separately.
+2. Copy [config.previews.example.yaml](config.previews.example.yaml) to a private
+   file outside the repository and source. Make it readable by the service and set
+   `base_url` to your exact [HTTPS origin](#tls-and-reverse-proxy). The example
+   enables manual scans only, up to 32 files, with one embedded worker.
+3. From the repository root, use existing absolute paths with no symlinks,
+   trailing slash, spaces or special characters. Choose an unused project name
+   and loopback port. The launcher uses exported variables, not a project `.env`.
+
+```sh
+export GALLERYGO_SOURCE=/srv/gallerygo-demo
+export GALLERYGO_CONFIG=/etc/gallerygo/demo.yaml
+preview() { deploy/compose-previews.sh -p gallerygo-demo "$@"; }
+preview config --quiet
+preview build app
+preview run --rm app migrate --config /app/config/config.yaml
+preview run --rm app doctor --image-storage --config /app/config/config.yaml
+preview run --rm app bootstrap-admin --config /app/config/config.yaml --username owner
+preview up -d app
+```
+
+Stop on any failure. `observed` checks the directory layout, not writability or
+atomic publication. Sign in over HTTPS, create a library, register **photos**
+with a minimum matching the sample, and request a full scan. Check the scan and
+four **Image preview** jobs for two images, then open the album and each image.
+For a standalone worker, set `worker.embedded: false` before startup and use
+`preview --profile worker up -d app worker`. Stop either setup with
+`preview --profile worker down` (keep the named volumes). If paths are missing,
+stop the demo with `docker compose -p gallerygo-demo -f deploy/compose.yaml --profile worker down`.
+
+Always start through [compose-previews.sh](compose-previews.sh). The launcher
+checks the source, marker, gallery directory and configuration **before** invoking
+Compose. A direct `compose run` on Compose v5.1.4 created a missing `.gallerygo`
+even though the merged config reported `create_host_path: false`. Do not invoke
+[the overlay](compose.previews.yaml) directly or set `GALLERYGO_CHECKED_SOURCE`
+yourself. Automatic restart is disabled for this demo. Both services retain the
+read-only source and configuration binds; the only writable source mount is
+`/source/.gallerygo`. Its permissions restrict writes to the two children.
+Never expose any of these mounts through the proxy.
+
+To test the launcher and example with a local image and temporary HTTPS, run:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --compose-previews
+```
+
+This uses two disposable projects, one per worker mode. A test override selects
+one CPU and 384 MiB per service, the invoking non-root UID/GID and private temporary
+DB/cache binds instead of the default named volumes. It checks missing and symlink
+paths, mounted permissions, generated WebPs, authenticated reads, anonymous and
+post-logout denial, and unchanged originals. It does not run a production proxy
+or test a physical NAS.
+
 ## Source-local image storage limitation
 
 **Opt-in local demonstration, not verified NAS support.** Use only a small,

@@ -22,11 +22,11 @@ import uuid
 import zlib
 
 
-def docker(*args, input=None, env=None):
-    result = subprocess.run(["docker", *args], input=input, text=True, env=env,
+def docker(*args, input=None, env=None, executable="docker"):
+    result = subprocess.run([executable, *args], input=input, text=True, env=env,
                             capture_output=True, timeout=60, check=False)
     if result.returncode != 0:
-        raise RuntimeError(f"Docker operation {args[0]} failed: {result.stderr}")
+        raise RuntimeError(f"Docker operation {executable} {args[0]} failed: {result.stderr}")
     return (result.stdout + result.stderr if args[0] == "logs" else result.stdout).strip()
 
 
@@ -191,7 +191,7 @@ def oriented_jpeg():
     return photo[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + photo[2:]
 
 
-def check_previews(api, anonymous, identities):
+def check_previews(api, anonymous, identities, expected_count=6):
     deadline = time.monotonic() + 20
     urls = []
     for name, (media_id, revision) in identities.items():
@@ -226,7 +226,7 @@ def check_previews(api, anonymous, identities):
             assert "ETag" not in denied
     jobs, _ = api.request("GET", "/admin/jobs?status=succeeded")
     previews = [j for j in jobs["items"] if j["kind"] == "variant_still"]
-    assert len(previews) == len(urls) == 6 and all(j["status"] == "succeeded" for j in previews), previews
+    assert len(previews) == len(urls) == expected_count and all(j["status"] == "succeeded" for j in previews), previews
     return sorted(urls)
 
 
@@ -434,7 +434,7 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             docker("volume", "rm", volume)
 
 
-def compose_drill(image, source, config, proxy, origin, certificate):
+def compose_drill(image, source, config, proxy, origin, certificate, previews, embedded):
     # Always use the checked-in model, never a local override, .env or existing project.
     project = "gallerygo-check-" + uuid.uuid4().hex
     base = Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml"
@@ -444,32 +444,54 @@ def compose_drill(image, source, config, proxy, origin, certificate):
     env.update(GALLERYGO_PORT="0", COMPOSE_DISABLE_ENV_FILE="1")
     image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
     volumes = {"metadata": project + "_metadata", "variants": project + "_variants"}
+    command = ["docker", "compose", "--env-file", os.devnull, "-f", str(base)]
+    runtime_user = "65532:65532"
+    private = {}
+    if previews:
+        # Test the example's actual source/config mounts without a privileged
+        # setup step. The temporary DB and cache belong to the caller too.
+        command = [str(base.with_name("compose-previews.sh"))]
+        env.update(GALLERYGO_SOURCE=str(source), GALLERYGO_CONFIG=str(config))
+        runtime_user = f"{os.getuid()}:{os.getgid()}"
+        for name in ("data", "cache"):
+            directory = config.parent / name
+            directory.mkdir(mode=0o700)
+            private["/" + name] = directory
     project_label = "com.docker.compose.project"
     for kind in ("volume", "network", "container"):
         if docker(kind, "ls", "--quiet", "--filter", f"name={project}"):
             raise RuntimeError("Compose fixture name already exists")
 
     def compose(*args, input=None):
-        return docker("compose", "--env-file", os.devnull, "--project-name", project,
-                      "--parallel", "1", "--profile", "worker", "-f", str(base), "-f", str(override),
-                      *args, input=input, env=env)
+        return docker(*command[1:], "--project-name", project, "--parallel", "1", "--profile", "worker",
+                      "-f", str(override), *args, input=input, env=env, executable=command[0])
 
     def configure(path):
+        bindings = {settings: path, "/source": source}
+        if previews:
+            bindings["/source/.gallerygo"] = source / ".gallerygo"
         runtime = {"image": image, "pull_policy": "never", "cpus": 1, "mem_limit": "384m",
                    "volumes": [{"type": "bind", "source": str(src), "target": dst,
-                                "read_only": True, "bind": {"create_host_path": False}}
-                               for src, dst in ((path, settings), (source, "/source"))]}
+                                "read_only": not previews, "bind": {"create_host_path": False}}
+                               for dst, src in (private if previews else bindings).items()]}
+        if previews:
+            runtime["user"] = runtime_user
         override.write_text(json.dumps({"services": {"app": runtime, "worker": runtime}}))
         model = json.loads(compose("config", "--format", "json"))
         assert model["name"] == project and set(model["services"]) == {"app", "worker"}
         assert model["networks"]["default"]["name"] == project + "_default"
-        assert model["volumes"] == {k: {"name": v} for k, v in volumes.items()}
+        expected_volumes = {} if previews else {k: {"name": v} for k, v in volumes.items()}
+        assert model.get("volumes", {}) == expected_volumes
+        destinations = private or {"/data": "metadata", "/cache": "variants"}
+        expected = {dst: str(src) for dst, src in {**bindings, **destinations}.items()}
         for name, service in model["services"].items():
-            assert service["image"] == image and service["user"] == "65532:65532"
+            assert service["image"] == image and service["user"] == runtime_user
             assert service["read_only"] and service["cap_drop"] == ["ALL"]
-            assert {v["target"]: v["source"] for v in service["volumes"]} == {
-                "/data": "metadata", "/cache": "variants", settings: str(path), "/source": str(source)}
-            assert all(v.get("read_only") for v in service["volumes"] if v["type"] == "bind")
+            assert {v["target"]: v["source"] for v in service["volumes"]} == expected
+            for mount in service["volumes"]:
+                if mount["target"] in bindings or previews:
+                    assert mount["type"] == "bind" and mount["bind"]["create_host_path"] is False
+                    assert bool(mount.get("read_only")) == (mount["target"] in (settings, "/source"))
             ports = service.get("ports", [])
             if name == "app":
                 assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1" and ports[0]["published"] == "0"
@@ -488,7 +510,12 @@ def compose_drill(image, source, config, proxy, origin, certificate):
             assert host["Memory"] == 384 * 1024 * 1024 and host["NanoCpus"] == 1_000_000_000
             mounts = {m["Destination"]: m for m in info["Mounts"]}
             assert not mounts["/source"]["RW"] and not mounts[settings]["RW"]
-            assert mounts["/data"]["Name"] == volumes["metadata"] and mounts["/cache"]["Name"] == volumes["variants"]
+            assert info["Config"]["User"] == runtime_user
+            if previews:
+                for dst, src in {**private, "/source/.gallerygo": source / ".gallerygo"}.items():
+                    assert mounts[dst]["Source"] == str(src) and mounts[dst]["RW"]
+            else:
+                assert mounts["/data"]["Name"] == volumes["metadata"] and mounts["/cache"]["Name"] == volumes["variants"]
             if service == "app":
                 (binding,) = info["NetworkSettings"]["Ports"]["8080/tcp"]
                 assert binding["HostIp"] == "127.0.0.1"
@@ -508,25 +535,51 @@ def compose_drill(image, source, config, proxy, origin, certificate):
                         raise
                     time.sleep(0.25)
             assert state == {"status": "ok", "database": "ok", "worker": "ok", "sources": "ok"}, state
-        doctor = json.loads(compose("exec", "-T", "app", "gallerygo", "doctor", "--config", settings))
+        flags = ["--image-storage"] if previews else []
+        doctor = json.loads(compose("exec", "-T", "app", "gallerygo", "doctor", *flags, "--config", settings))
         assert doctor["schema"] == doctor["database"] == "ok"
+        if previews:
+            assert doctor["image_storage"] == [{"root_name": "photos", "state": "observed"}]
 
     configure(config)
     thread = threading.Thread(target=proxy.serve_forever, daemon=True)
     thread.start()
     try:
         cli = ["run", "--rm", "-T", "--pull", "never", "--no-deps", "app"]
+        if previews and embedded:
+            empty = config.parent / "unprepared"
+            empty.mkdir(mode=0o700)
+            def refuse(path, reason):
+                env["GALLERYGO_SOURCE"] = str(path)
+                try:
+                    compose(*cli, "doctor", "--config", settings)
+                except RuntimeError as error:
+                    assert "Preview preflight:" in str(error) and reason in str(error), error
+                else:
+                    raise AssertionError("Unsafe preview bind accepted")
+                finally:
+                    env["GALLERYGO_SOURCE"] = str(source)
+
+            refuse(empty, ".gallerygo")
+            assert not list(empty.iterdir())
+            (empty / ".gallerygo").symlink_to(source / ".gallerygo")
+            refuse(empty, ".gallerygo")
+            refuse(empty / "missing", "canonical")
+            assert not (empty / "missing").exists()
         compose(*cli, "migrate", "--config", settings)
         password = secrets.token_urlsafe(32)
         compose(*cli, "bootstrap-admin", "--config", settings, "--username", "owner", "--password-stdin",
                 input=password + "\n")
-        start("app")
+        if embedded:
+            start("app")
+        else:
+            start("app", "worker")
         api = API(origin, certificate)
         api.request("GET", "/albums", status=401)
         user, _ = api.request("POST", "/auth/login", {"username": "owner", "password": password})
         library, _ = api.request("POST", "/admin/libraries", {"name": "Compose fixture"}, status=201)
         registration, _ = api.request("POST", "/admin/sources", {
-            "library_id": library["id"], "root_name": "fixture", "minimum_files": 2,
+            "library_id": library["id"], "root_name": "photos" if previews else "fixture", "minimum_files": 2,
         }, status=201)
         api.scan(registration["id"])
         albums, _ = api.request("GET", "/albums")
@@ -534,18 +587,29 @@ def compose_drill(image, source, config, proxy, origin, certificate):
         path = f"/albums/{album['id']}/media"
         media, _ = api.request("GET", path)
         assert {item["file_name"] for item in media["items"]} == {"first.png", "oriented.jpg"}
-        compose("down")  # Recreate both processes, preserving only this project's named volumes.
-        standalone = config.with_name("worker.yaml")
-        options = json.loads(config.read_text())
-        options["worker"].update(embedded=False, required=True)
-        standalone.write_text(json.dumps(options))
-        standalone.chmod(0o444)
-        configure(standalone)
-        start("app", "worker")
-        assert api.request("GET", "/auth/me")[0] == user
-        assert api.request("GET", path)[0] == media
-        api.scan(registration["id"])
-        assert api.request("GET", path)[0] == media
+        urls = []
+        if previews:
+            identities = {item["file_name"]: (item["id"], item["revision"]) for item in media["items"]}
+            urls = check_previews(api, API(origin, certificate), identities, expected_count=4)
+            gallery = source / ".gallerygo"
+            assert not list((gallery / "tmp").iterdir())
+            published = list((gallery / "variants").rglob("*.webp"))
+            assert len(published) == 4 and not list(private["/cache"].rglob("*.webp"))
+            assert sorted(file.read_bytes() for file in published) == sorted(
+                api.request("GET", url, raw=True)[0] for url in urls)
+        else:
+            compose("down")  # Recreate both processes, preserving only this project's named volumes.
+            standalone = config.with_name("worker.yaml")
+            options = json.loads(config.read_text())
+            options["worker"].update(embedded=False, required=True)
+            standalone.write_text(json.dumps(options))
+            standalone.chmod(0o444)
+            configure(standalone)
+            start("app", "worker")
+            assert api.request("GET", "/auth/me")[0] == user
+            assert api.request("GET", path)[0] == media
+            api.scan(registration["id"])
+            assert api.request("GET", path)[0] == media
         photo = next(item for item in media["items"] if item["file_name"] == "first.png")
         original = f"/media/{photo['id']}/original"
         request_range = {"Range": "bytes=0-3"}
@@ -553,8 +617,9 @@ def compose_drill(image, source, config, proxy, origin, certificate):
         assert part == png(12, 7)[:4] and headers["Content-Type"] == "image/png"
         api.request("POST", "/auth/logout", status=204)
         api.request("GET", path, status=401)
-        _, denied = api.request("GET", original, status=401, headers=request_range)
-        assert "ETag" not in denied and "Content-Range" not in denied
+        for content in [original, *urls]:
+            _, denied = api.request("GET", content, status=401, headers=request_range)
+            assert "ETag" not in denied and "Content-Range" not in denied
     finally:
         proxy.shutdown()
         thread.join(timeout=5)
@@ -590,7 +655,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         gallery.mkdir(mode=0o700)
         for child in ("tmp", "variants"):
             (gallery / child).mkdir(mode=0o700)
-        if embedded and not browser:
+        if embedded and not browser and not compose:
             (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
         gallery.chmod(0o500)
         mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
@@ -622,21 +687,29 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
     origin = f"https://127.0.0.1:{proxy.server_port}"
     config = directory / "config.yaml"
-    config.write_text(json.dumps({
-        "listen": "0.0.0.0:8080", "base_url": origin, "database": "/data/gallerygo.db",
-        "cache_root": "/cache", "web_root": "/app/web",
-        "sources": [{"name": "fixture", "root": "/source", "marker": ".mounted"}],
-        "worker": {"embedded": embedded, "concurrency": 1, "poll": "100ms", "max_attempts": 2,
-                   "retry_base": "100ms", "retry_max": "200ms"},
-        "scheduler": {"enabled": False},
-        "scanner": {"generate_previews": previews, "max_files": 32},
-    }))
+    if compose and previews:
+        template = Path(__file__).resolve().parents[2] / "deploy" / "config.previews.example.yaml"
+        text = template.read_text().replace("https://localhost:8443", origin)
+        assert "embedded: true" in text
+        if not embedded:
+            text = text.replace("embedded: true", "embedded: false")
+        config.write_text(text)
+    else:
+        config.write_text(json.dumps({
+            "listen": "0.0.0.0:8080", "base_url": origin, "database": "/data/gallerygo.db",
+            "cache_root": "/cache", "web_root": "/app/web",
+            "sources": [{"name": "fixture", "root": "/source", "marker": ".mounted"}],
+            "worker": {"embedded": embedded, "concurrency": 1, "poll": "100ms", "max_attempts": 2,
+                       "retry_base": "100ms", "retry_max": "200ms"},
+            "scheduler": {"enabled": False},
+            "scanner": {"generate_previews": previews, "max_files": 32},
+        }))
     config.chmod(0o444)  # Explicit read-only bind; no credentials are stored here.
     container, thread = None, None
     try:
         if recovery or upgrade_from or compose:
             if compose:
-                compose_drill(image, source, config, proxy, origin, certificate)
+                compose_drill(image, source, config, proxy, origin, certificate, previews, embedded)
             else:
                 recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from)
             for name, expected in inputs.items():
@@ -644,7 +717,10 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
                 after = (album / name).stat()
                 for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns", "st_nlink"):
                     assert getattr(before[name], field) == getattr(after, field)
-            if compose:
+            if compose and previews:
+                mode = "embedded" if embedded else "standalone"
+                print(f"PASS: Compose {mode} worker, source-local JPEG/PNG previews, protected reads and logout")
+            elif compose:
                 print("PASS: Compose bootstrap, embedded and standalone scans, retained session and media, logout")
             elif upgrade_from:
                 assert private.stat().st_ino == before["linked.png"].st_ino
@@ -868,9 +944,10 @@ def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
     options = sys.argv[2:]
     upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
-    if image.startswith("-") or (options not in ([], ["--previews"], ["--browser"], ["--recovery"], ["--compose"])
-                                 and (not upgrade or upgrade.startswith("-"))):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --compose | --recovery | --upgrade-from old-image]]")
+    modes = ([], ["--previews"], ["--browser"], ["--recovery"], ["--compose"], ["--compose-previews"])
+    if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --compose | "
+                         "--compose-previews | --recovery | --upgrade-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
             if "," in temporary or not __debug__:
@@ -880,7 +957,10 @@ def main():
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
-            run(image, Path(temporary), embedded, len(sys.argv) == 3, sys.argv[2:] == ["--browser"])
+            if options == ["--compose-previews"] and not __debug__:
+                raise SystemExit("require enabled verification assertions")
+            run(image, Path(temporary), embedded, bool(options), options == ["--browser"],
+                compose=options == ["--compose-previews"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,19 @@
+# Copy outside the repository and set the exact HTTPS browser origin.
+listen: 0.0.0.0:8080
+base_url: https://localhost:8443
+database: /data/gallerygo.db
+cache_root: /cache
+web_root: /app/web
+sources:
+  - name: photos
+    root: /source
+    marker: .mounted
+scanner:
+  generate_previews: true
+  max_files: 32
+worker:
+  embedded: true
+  required: true
+  concurrency: 1
+scheduler:
+  enabled: false
