@@ -385,6 +385,67 @@ test('a stale security page cannot sign out a newer session of the same account'
   expect(await current.json()).toMatchObject(newerIdentity);
 });
 
+test('a delayed login cannot restore access after a later logout', async ({
+  page,
+  context,
+  request,
+  account,
+  secondAccount,
+}) => {
+  await page.goto('/login');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let ready = false;
+  await page.route(
+    '**/api/v2/auth/login',
+    async (route) => {
+      const upstream = await request.fetch(route.request());
+      expect(upstream.status()).toBe(200);
+      ready = true;
+      await held;
+      await route.fulfill({ response: upstream });
+    },
+    { times: 1 },
+  );
+  try {
+    await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+    await page.getByLabel('Password', { exact: true }).fill(account.password);
+    const arrived = page.waitForResponse('**/api/v2/auth/login');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect.poll(() => ready).toBe(true);
+    const Origin = 'https://127.0.0.1:4318';
+    const newer = await context.request.post('/api/v2/auth/login', {
+      headers: { Origin },
+      data: { username: secondAccount.user.username, password: secondAccount.password },
+    });
+    expect(newer.status()).toBe(200);
+    const csrf = await (await context.request.get('/api/v2/auth/csrf')).json();
+    expect(csrf.user_id).toBe(secondAccount.user.id);
+    const logout = await context.request.post('/api/v2/auth/logout', {
+      headers: { Origin, 'X-CSRF-Token': csrf.token },
+    });
+    expect(logout.status()).toBe(204);
+    expect(
+      (await context.request.get('/api/v2/auth/me')).headers()['x-gallerygo-session-cookie'],
+    ).toBe('absent');
+    release();
+    expect((await arrived).status()).toBe(200);
+    expect((await context.cookies()).filter(isSessionCookie).length).toBe(1);
+    for (const path of ['/auth/me', '/auth/csrf', '/albums']) {
+      expect((await context.request.get(`/api/v2${path}`)).status()).toBe(401);
+    }
+    await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
+    await login(page, secondAccount);
+    expect((await (await context.request.get('/api/v2/auth/me')).json()).id).toBe(
+      secondAccount.user.id,
+    );
+  } finally {
+    release();
+  }
+});
+
 test('concurrent anonymous logins fail closed and explain cookie recovery', async ({
   page,
   context,

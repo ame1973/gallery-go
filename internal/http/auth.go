@@ -63,7 +63,7 @@ func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 			requestError(w, auth.ErrUnauthenticated)
 			return
 		}
-		session, err := a.service.Authenticate(r.Context(), cookie.Value)
+		session, err := a.service.AuthenticateAfterLogout(r.Context(), cookie.Value, cookie.markers)
 		if err != nil {
 			requestError(w, err)
 			return
@@ -97,28 +97,45 @@ func sessionCookieName(token string) string {
 	return sessionCookie + "-" + hex.EncodeToString(sum[:16])
 }
 
+const logoutPrefix = "__Host-gallerygo_logout-"
+
+type browserCookies struct {
+	Name, Value string
+	markers     []string
+}
+
 // An absent cookie permits an anonymous login. Never choose between multiple
 // credentials, even if only one of them is currently valid.
-func readSessionCookie(r *http.Request) (http.Cookie, bool) {
-	var found http.Cookie
+func readSessionCookie(r *http.Request) (browserCookies, bool) {
+	var found browserCookies
 	for _, line := range r.Header.Values("Cookie") {
-		if !strings.Contains(line, sessionCookie) {
+		if !strings.Contains(line, sessionCookie) && !strings.Contains(line, logoutPrefix) {
 			continue
 		}
 		// Request.Cookies silently skips malformed entries. Do not let that
 		// turn an ambiguous header into a single usable credential.
 		cookies, err := http.ParseCookie(line)
 		if err != nil {
-			return http.Cookie{}, false
+			return browserCookies{}, false
 		}
 		for _, cookie := range cookies {
+			if marker, ok := strings.CutPrefix(cookie.Name, logoutPrefix); ok {
+				if len(marker) != 64 || cookie.Value != "1" || len(found.markers) >= auth.MaxLogoutMarkers {
+					return browserCookies{}, false
+				}
+				if _, err := hex.DecodeString(marker); err != nil {
+					return browserCookies{}, false
+				}
+				found.markers = append(found.markers, marker)
+				continue
+			}
 			if cookie.Name != sessionCookie && !strings.HasPrefix(cookie.Name, sessionCookie+"-") {
 				continue
 			}
 			if found.Name != "" || (cookie.Name != sessionCookie && cookie.Name != sessionCookieName(cookie.Value)) {
-				return http.Cookie{}, false
+				return browserCookies{}, false
 			}
-			found = *cookie
+			found.Name, found.Value = cookie.Name, cookie.Value
 		}
 	}
 	return found, true
@@ -142,7 +159,11 @@ func expireSessionCookie(w http.ResponseWriter, r *http.Request) {
 	if !ok || cookie.Name == "" {
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Unix(1, 0).UTC(), MaxAge: -1})
+	expireCookie(w, cookie.Name)
+}
+
+func expireCookie(w http.ResponseWriter, name string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Unix(1, 0).UTC(), MaxAge: -1})
 }
 
 func peerIP(r *http.Request) string {
@@ -175,7 +196,12 @@ func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 	}
 	userAgent = strings.ToValidUTF8(userAgent, "")
 	cookie, ok := readSessionCookie(r)
-	if !ok {
+	known, err := a.service.KnownLogoutMarkers(r.Context(), cookie.markers)
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	if !ok || !known {
 		problem(w, 409, "SESSION_COOKIE_CONFLICT", "Clear this site's conflicting session cookies before signing in.")
 		return
 	}
@@ -204,8 +230,23 @@ func (a authentication) logout(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	expireSessionCookie(w, r)
+	finishLogout(w, r, session)
 	w.WriteHeader(204)
+}
+
+// Distinct names prevent an older logout response from replacing a later
+// marker. Retire only markers actually observed before this revocation.
+func finishLogout(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	expireSessionCookie(w, r)
+	http.SetCookie(w, &http.Cookie{
+		Name: logoutPrefix + session.LogoutMarker(), Value: "1", Path: "/",
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(auth.LogoutMarkerLifetime.Seconds()), Expires: time.Now().UTC().Add(auth.LogoutMarkerLifetime),
+	})
+	cookies, _ := readSessionCookie(r)
+	for _, marker := range cookies.markers {
+		expireCookie(w, logoutPrefix+marker)
+	}
 }
 
 func (a authentication) password(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +288,7 @@ func (a authentication) revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == session.ID {
-		expireSessionCookie(w, r)
+		finishLogout(w, r, session)
 	}
 	w.WriteHeader(204)
 }

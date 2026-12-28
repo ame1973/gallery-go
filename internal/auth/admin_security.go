@@ -55,6 +55,11 @@ func (s *Service) RevokeUserSession(ctx context.Context, current Session, userID
 	if err := store.Change(ctx, tx, user.ScopeID, "session", id, "delete", 1, map[string]string{"user_id": userID}, now); err != nil {
 		return err
 	}
+	if id == current.ID {
+		if err := recordLogout(ctx, tx, current, now); err != nil {
+			return err
+		}
+	}
 	if err := store.Audit(ctx, tx, current.User.ID, "admin_session_revoked", "session", id, map[string]any{"user_id": userID, "current": id == current.ID}, now); err != nil {
 		return err
 	}

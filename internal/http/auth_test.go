@@ -95,7 +95,7 @@ func TestAuthHTTPLoginMeCSRFLogout(t *testing.T) {
 	if w.Code != 204 || w.Body.Len() != 0 {
 		t.Fatalf("logout: %d %s", w.Code, w.Body.String())
 	}
-	assertSessionExpiry(t, w, cookie)
+	assertLogoutCookies(t, w, cookie)
 	w = requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie)
 	if w.Code != 401 {
 		t.Fatalf("revoked cookie accepted: %d", w.Code)
@@ -316,5 +316,5 @@ func TestAuthHTTPRevokeEndpoint(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatal("current session revoke failed")
 	}
-	assertSessionExpiry(t, w, cookie)
+	assertLogoutCookies(t, w, cookie)
 }

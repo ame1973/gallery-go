@@ -250,6 +250,10 @@ func scanSession(row *sql.Row, token string) (Session, error) {
 }
 
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
+	return s.AuthenticateAfterLogout(ctx, token, nil)
+}
+
+func (s *Service) AuthenticateAfterLogout(ctx context.Context, token string, markers []string) (Session, error) {
 	if !validToken(token) {
 		return Session{}, ErrUnauthenticated
 	}
@@ -260,6 +264,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}
 	if s.expiredAt(session, now) {
 		return Session{}, s.confirmExpiry(ctx, token, now)
+	}
+	if err := s.checkLogoutOrder(ctx, session.ID, markers); err != nil {
+		return Session{}, err
 	}
 	if now.After(session.LastSeenAt) {
 		result, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at=max(last_seen_at,?) WHERE id_hash=? AND revoked_at IS NULL AND expires_at>? AND last_seen_at>? AND EXISTS(SELECT 1 FROM users WHERE users.id=sessions.user_id AND active=1)`, now.UnixMilli(), digest(token), now.UnixMilli(), now.Add(-s.policy.Idle).UnixMilli())
@@ -387,6 +394,11 @@ func (s *Service) Revoke(ctx context.Context, current Session, id string) error 
 	}
 	if err := store.Change(ctx, tx, current.User.ScopeID, "session", id, "delete", 1, map[string]string{"user_id": current.User.ID}, now); err != nil {
 		return err
+	}
+	if id == current.ID {
+		if err := recordLogout(ctx, tx, current, now); err != nil {
+			return err
+		}
 	}
 	if err := store.Audit(ctx, tx, current.User.ID, "session_revoked", "session", id, map[string]bool{"current": id == current.ID}, now); err != nil {
 		return err

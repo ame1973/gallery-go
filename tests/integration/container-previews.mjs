@@ -42,7 +42,10 @@ async function logout(page) {
   await button(page, 'Sign out').click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect((await checked).headers()['x-gallerygo-session-cookie']).toBe('absent');
-  expect((await page.context().cookies()).length).toBe(0);
+  const cookies = await page.context().cookies();
+  expect(cookies.length).toBe(1);
+  expect(/^__Host-gallerygo_logout-[a-f0-9]{64}$/.test(cookies[0].name)).toBe(true);
+  expect(cookies[0]).toMatchObject({ value: '1', secure: true, httpOnly: true, sameSite: 'Lax' });
 }
 
 async function changePassword(page, previous) {

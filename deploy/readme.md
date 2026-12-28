@@ -168,7 +168,8 @@ old-index protection and scan behavior are verified on the target NAS.
 
 To rehearse the verification upgrade with two **trusted local builds**, use a
 schema 0036 image with the legacy fixed-name session cookie and preview configuration
-support, and the current schema 0038 image with credential-specific cookie names.
+support, and the current schema 0039 image with credential-specific cookies and
+logout markers.
 Supply the new image first:
 
 ```sh
@@ -262,7 +263,9 @@ proxy must set HSTS on HTTPS responses and must not publicly cache `/api` or any
 authenticated media route. Preserve request methods, Origin, cookies, ETag,
 Range, If-Range, and streaming response bodies. Forward each `Set-Cookie` field
 separately: rotation issues a new cookie and expires the previous one. Do not
-filter cookies by a fixed session name. Forward `X-GalleryGo-Session-Cookie` on
+filter cookies by a fixed session name. Preserve `__Host-gallerygo_logout-`
+markers as well as session credentials. Stripping a marker can restore access
+from a delayed login. Forward `X-GalleryGo-Session-Cookie` on
 401 responses unchanged so the browser can distinguish absence from conflict.
 Do not add a public static alias for source or variant storage.
 

@@ -249,7 +249,10 @@ def check_cookie_upgrade(api, credentials, previous, rating, saved):
     assert api.request("GET", rating)[0] == saved
     api.identity = (current["id"], current["session_id"])
     api.request("POST", "/auth/logout", status=204)
-    assert len(api.cookies) == 0
+    assert len(api.cookies) == 1
+    marker = next(iter(api.cookies))
+    assert marker.name.startswith("__Host-gallerygo_logout-") and marker.value == "1"
+    assert marker.secure and not marker.domain_specified and marker.has_nonstandard_attr("HttpOnly")
     _, headers = api.request("GET", "/auth/me", status=401)
     assert headers["X-GalleryGo-Session-Cookie"] == "absent"
     api.request("GET", rating, status=401)

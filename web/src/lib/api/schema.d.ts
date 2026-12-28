@@ -302,7 +302,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in and rotate the current browser session
-         * @description If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, an invalid suffix or a malformed session cookie header return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Clear conflicting site cookies before signing in again. This does not order already committed responses or simultaneous anonymous logins.
+         * @description If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, an invalid suffix, a malformed session cookie header or an unknown logout marker return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Clear conflicting site cookies before signing in again. This does not order already committed responses or simultaneous anonymous logins.
          */
         post: operations["login"];
         delete?: never;
@@ -3125,7 +3125,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The current session is revoked. Only its request cookie name expires. */
+            /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker only denies access to sessions established before this logout committed; it is not an authentication credential and cannot revoke other browser sessions. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3263,7 +3263,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Session revoked; revoking the current session also expires its cookie. */
+            /** @description Session revoked; revoking the current session expires its credential and sets a denial-only logout marker. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3481,7 +3481,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Session revoked and audited. */
+            /** @description Session revoked and audited. Revoking the current session expires its credential and sets a denial-only logout marker. */
             204: {
                 headers: {
                     [name: string]: unknown;

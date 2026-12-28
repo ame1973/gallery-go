@@ -52,7 +52,8 @@ Logout, current-session revocation and administrative self-revocation expire
 only the cookie presented by that request, after successful server-side action.
 
 **Upgrade:** the old `__Host-gallerygo_session` cookie still works on its own.
-No migration or forced logout is required. Update clients that extract a fixed
+Run migration `0039` before starting the new server; it does not force a logout.
+Update clients that extract a fixed
 name and proxies that filter or combine `Set-Cookie` fields **before** rollout.
 Use an HTTPS cookie jar; do not rename cookies or log their names or values.
 Drain old servers first: older versions do not understand newly issued cookies.
@@ -63,6 +64,31 @@ cookies returns `409 SESSION_COOKIE_CONFLICT` without creating a session or
 changing cookies. Close all tabs for this site, clear **all** of its session
 cookies together, then sign in explicitly. Clearing cookies is not revocation:
 review active sessions for each affected account and revoke any unwanted ones.
+
+## Decision: reject login responses committed before logout
+
+A login response held in transit can install the only credential in a browser
+**after** a different session signs out. A cookie name alone cannot distinguish
+that case from a fresh login. Migration `0039` indexes session creation events
+and adds private logout markers. Logout and explicit current-session revocation
+record a marker hash and the committed event position in the same transaction as
+revocation. The browser receives a separate `__Host-gallerygo_logout-<suffix>`
+marker with Secure, HttpOnly, SameSite=Lax, Path=/, no Domain and a 30-day
+lifetime. It cannot authenticate a user. Preserve these cookies across logins.
+
+With a marker, the original login must have committed after that logout before a
+protected request can refresh idle time or use the session. This uses journal
+order, not wall time. Overlapping logout responses use different names; the next
+logout expires markers already seen. At most eight are checked. Unknown markers
+(for example after restoring an older database) block protected requests and
+new sign-ins. Follow the cookie conflict recovery instructions above, clearing
+both the credential and marker cookies together. Never remove only the marker.
+
+This protects a cooperating cookie jar, not other browsers or a copied token.
+It cannot order a login that commits after logout, cover a lost logout response,
+or survive stripping, expiry or eviction of the marker. Account changes other
+than explicit session revocation do not issue a marker. Retain login journal
+entries for live sessions; missing evidence with a marker denies access.
 
 ## Passwords and usernames
 

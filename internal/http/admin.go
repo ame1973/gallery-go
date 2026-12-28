@@ -185,7 +185,7 @@ func (a authentication) revokeUserSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if id == current.ID {
-		expireSessionCookie(w, r)
+		finishLogout(w, r, current)
 	}
 	w.WriteHeader(204)
 }

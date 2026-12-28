@@ -40,6 +40,20 @@ func TestSessionCookieLogoutObservation(t *testing.T) {
 	}
 }
 
+func assertLogoutCookies(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) *http.Cookie {
+	t.Helper()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatalf("expected an expiry and a logout marker, got %d cookies", len(cookies))
+	}
+	checkExpiredCookie(t, cookies[0], old)
+	marker := cookies[1]
+	if !strings.HasPrefix(marker.Name, logoutPrefix) || marker.Value != "1" || marker.MaxAge != 30*24*3600 || !marker.Secure || !marker.HttpOnly || marker.Domain != "" || marker.Path != "/" || marker.SameSite != http.SameSiteLaxMode || strings.Contains(marker.Name, old.Value) {
+		t.Fatal("unsafe logout marker")
+	}
+	return marker
+}
+
 func assertSessionExpiry(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) {
 	t.Helper()
 	cookies := w.Result().Cookies()
@@ -95,7 +109,7 @@ func TestSessionCookieUpgradeAndReplacement(t *testing.T) {
 	if w.Code != 204 {
 		t.Fatal("legacy logout failed", w.Code)
 	}
-	assertSessionExpiry(t, w, legacy)
+	assertLogoutCookies(t, w, legacy)
 	if got := requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie); got.Code != 200 {
 		t.Fatal("unrelated session lost")
 	}
