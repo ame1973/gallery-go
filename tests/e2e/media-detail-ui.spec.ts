@@ -88,7 +88,7 @@ test('media detail uses current visibility, protected previews, and honest metad
     const variantsPath = (candidate: URL) => candidate.pathname === `${mediaAPI}/variants`;
     const syntheticThumbnail = `${mediaID}-synthetic-thumbnail`;
     let comparedPresets = false;
-    // The current development build has no image producer. Add only a synthetic
+    // This fixture seeds a single ready image. Add only a synthetic
     // thumbnail candidate to the real, authorized fixture metadata; the display
     // candidate still loads through the real protected content endpoint.
     await page.route(variantsPath, async (route) => {
@@ -133,6 +133,40 @@ test('media detail uses current visibility, protected previews, and honest metad
     } finally {
       await page.unroute(variantsPath);
     }
+    // Keep the READY row visible while the protected bytes are temporarily unavailable.
+    const unavailable = (url: URL) => url.pathname === preview;
+    let failures = 0;
+    await page.route(unavailable, async (route) => {
+      failures++;
+      await route.fulfill({ status: 503, contentType: 'application/problem+json', body: '{}' });
+    });
+    const retryPreview = page.getByRole('button', { name: 'Retry preview' });
+    try {
+      await page.reload();
+      await expect(retryPreview).toBeVisible();
+      await expect(page.getByText('Could not load the preview.')).toBeVisible();
+      await expect(page.getByRole('img', { name: 'Preview of fixture.png' })).toHaveCount(0);
+      expect(failures).toBeGreaterThan(0);
+      expect(failures).toBeLessThanOrEqual(2);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+        false,
+      );
+    } finally {
+      await page.unroute(unavailable);
+    }
+    await retryPreview.focus();
+    const refreshed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === mediaAPI,
+    );
+    await page.keyboard.press('Enter');
+    expect((await refreshed).status()).toBe(200);
+    await expect(page.getByRole('main')).toBeFocused();
+    const recovered = page.getByRole('img', { name: 'Preview of fixture.png' });
+    await expect(recovered).toHaveAttribute('src', boundPreview);
+    await expect
+      .poll(() => recovered.evaluate((node: HTMLImageElement) => node.naturalWidth))
+      .toBe(1);
+    await expect(retryPreview).toHaveCount(0);
     const currentPreview = await page.request.get(boundPreview);
     expect(currentPreview.status()).toBe(200);
     const etag = currentPreview.headers().etag;

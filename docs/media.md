@@ -76,7 +76,11 @@ and scope, remove previously displayed content, or fix delayed cookie responses.
 Account, scope and revision IDs may appear in proxy logs.
 A missing preview does not prove the source is absent.
 After a preview load fails, the page rechecks media access without endlessly
-retrying a broken image. An account with original-download permission can choose
+retrying a broken image. On the details page, **Retry preview** rechecks access,
+the current revision and the ready variants after a load failure. If there is no
+usable preview yet, choose **Check for a preview** after processing finishes.
+Neither action starts a job, repairs a missing file or downloads the original.
+An account with original-download permission can choose
 **Download original** explicitly when the current revision is available. This uses
 the existing protected attachment endpoint and does not automatically fetch an
 original as a preview. Original files may contain private metadata, including GPS. An administrator can

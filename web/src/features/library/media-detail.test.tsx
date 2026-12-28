@@ -591,6 +591,89 @@ describe('protected media detail', () => {
     await waitFor(() => expect(mediaReads).toBe(4));
   });
 
+  it('checks for a newly ready preview without automatically polling', async () => {
+    let reads = 0;
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/variants')) {
+        reads += 1;
+        return Response.json(reads === 1 ? emptyPage : { ...emptyPage, items: [variant] });
+      }
+      return Response.json(media);
+    });
+    renderPage('/inspect/media-one/details');
+    expect(await screen.findByRole('button', { name: 'Check for a preview' })).toBeInTheDocument();
+    expect(screen.queryByText('Could not load the preview.')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    expect(screen.getByRole('button', { name: '檢查是否有預覽' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    expect(reads).toBe(1);
+    await userEvent.click(screen.getByRole('button', { name: '检查是否有预览' }));
+    expect(await screen.findByRole('img', { name: 'photo.png 的预览' })).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it('rechecks access before retrying a failed preview and uses only the new revision', async () => {
+    let revision = media.revision;
+    let variantReads = 0;
+    let finish!: (response: Response) => void;
+    const fetch = installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/variants')) {
+        variantReads += 1;
+        return Response.json({
+          ...emptyPage,
+          items: [variant, { ...variant, id: 'fresh', revision_id: 'revision-two' }],
+        });
+      }
+      if (revision === media.revision) return Response.json(media);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    renderPage('/inspect/media-one/details');
+    fireEvent.error(await screen.findByRole('img', { name: 'Preview of photo.png' }));
+    const retry = await screen.findByRole('button', { name: 'Retry preview' });
+    const beforeRetry = variantReads;
+    expect(screen.getByText('Could not load the preview.')).toBeInTheDocument();
+    revision = 'revision-two';
+    await userEvent.click(retry);
+    expect(await screen.findByText('Loading media details…')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    expect(variantReads).toBe(beforeRetry);
+    await act(async () => finish(Response.json({ ...media, revision })));
+    expect(await screen.findByRole('img', { name: 'Preview of photo.png' })).toHaveAttribute(
+      'src',
+      '/api/v2/media/media-one/variants/fresh/content?expected_user_id=account-a&expected_scope_id=scope-a&expected_revision_id=revision-two',
+    );
+    expect(variantReads).toBe(beforeRetry + 1);
+    expect(fetch.mock.calls.every(([request]) => !request.url.includes('/original'))).toBe(true);
+  });
+
+  it('does not retry variant reads after the media grant is revoked', async () => {
+    let revoked = false;
+    let variantReads = 0;
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/variants')) {
+        variantReads += 1;
+        return problem(503, 'INTERNAL_ERROR');
+      }
+      return revoked ? problem(404, 'NOT_FOUND') : Response.json(media);
+    });
+    renderPage('/inspect/media-one/details');
+    const retry = await screen.findByRole('button', { name: 'Retry preview' });
+    expect(screen.queryByText('private path')).not.toBeInTheDocument();
+    revoked = true;
+    await userEvent.click(retry);
+    expect(
+      await screen.findByText('This media item is unavailable or you no longer have access.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    expect(variantReads).toBe(1);
+  });
+
   it('hides details when the preview endpoint reports lost access', async () => {
     installFetch((url) => {
       if (url.pathname.endsWith('/auth/me')) return Response.json(user);

@@ -16,6 +16,7 @@ export function Preview({
   onAccessLost,
   onImageError,
   onImageLoad,
+  onRetry,
 }: {
   mediaID: string | null;
   user: User;
@@ -25,6 +26,7 @@ export function Preview({
   onAccessLost?: (error: APIError) => void;
   onImageError?: (url: string) => void;
   onImageLoad?: () => void;
+  onRetry?: () => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
@@ -56,43 +58,65 @@ export function Preview({
     refetchOnReconnect: true,
   });
   useRevalidateReadIdentity(preview.error);
+  const denial =
+    preview.error instanceof APIError &&
+    [
+      'NOT_FOUND',
+      'UNAUTHENTICATED',
+      'FORBIDDEN',
+      'VERSION_CONFLICT',
+      'READ_CONTEXT_MISMATCH',
+    ].includes(preview.error.code)
+      ? preview.error
+      : null;
   useEffect(() => {
-    if (
-      preview.error instanceof APIError &&
-      [
-        'NOT_FOUND',
-        'UNAUTHENTICATED',
-        'FORBIDDEN',
-        'VERSION_CONFLICT',
-        'READ_CONTEXT_MISMATCH',
-      ].includes(preview.error.code)
-    ) {
-      onAccessLost?.(preview.error);
-    }
-  }, [onAccessLost, preview.error]);
+    if (denial) onAccessLost?.(denial);
+  }, [onAccessLost, denial]);
   const url = revision !== null && !preview.isError && !preview.isFetching ? preview.data : null;
+  const failed = preview.isError || (url != null && failedURL === url);
+  const canRetry =
+    onRetry &&
+    revision !== null &&
+    !denial &&
+    !preview.isPending &&
+    !preview.isFetching &&
+    (!url || failed);
   return (
-    <div className="gallery-preview" ref={element}>
-      {url && failedURL !== url ? (
-        <img
-          alt={alt}
-          src={url}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onLoad={onImageLoad}
-          onError={() => {
-            setFailedURL(url);
-            onImageError?.(url);
-          }}
-        />
-      ) : (
-        <span>
-          <FormattedMessage
-            id={preview.isFetching ? 'library.loadingPreview' : 'library.noPreview'}
+    <>
+      <div className="gallery-preview" ref={element}>
+        {url && failedURL !== url ? (
+          <img
+            alt={alt}
+            src={url}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={onImageLoad}
+            onError={() => {
+              setFailedURL(url);
+              onImageError?.(url);
+            }}
           />
-        </span>
+        ) : (
+          <span>
+            <FormattedMessage
+              id={preview.isFetching ? 'library.loadingPreview' : 'library.noPreview'}
+            />
+          </span>
+        )}
+      </div>
+      {canRetry && (
+        <>
+          {failed && (
+            <p role="status">
+              <FormattedMessage id="media.previewFailed" />
+            </p>
+          )}
+          <button className="button button-secondary" type="button" onClick={onRetry}>
+            <FormattedMessage id={failed ? 'media.retryPreview' : 'media.checkPreview'} />
+          </button>
+        </>
       )}
-    </div>
+    </>
   );
 }

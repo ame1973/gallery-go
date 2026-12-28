@@ -49,6 +49,7 @@ function MediaPageContent({ user, mediaId }: { user: User; mediaId: string }) {
   const identity = JSON.stringify([user.id, user.scope_id, mediaId]);
   const [previewDenial, setPreviewDenial] = useState<APIError | null>(null);
   const failedPreview = useRef<string | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const main = usePageFocus(null, mediaId);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'media', mediaId],
@@ -144,7 +145,14 @@ function MediaPageContent({ user, mediaId }: { user: User; mediaId: string }) {
                 <FormattedMessage id="media.preview" />
               </h2>
               <Preview
-                key={`${identity}:${query.data.revision}`}
+                key={`${identity}:${query.data.revision}:${previewAttempt}`}
+                onRetry={() => {
+                  main.current?.focus();
+                  failedPreview.current = null;
+                  void query.refetch();
+                  // Even a fast metadata response must reset the failed image and reselect a variant.
+                  setPreviewAttempt((attempt) => attempt + 1);
+                }}
                 mediaID={mediaId}
                 user={user}
                 revision={query.data.revision}
