@@ -153,11 +153,12 @@ hard-linked originals. After upgrade even legacy cached previews require a healt
 verifiable source and original up to 64 MiB. Outages block delivery without deleting
 files or rows.
 
-**Upgrade from schema 0036 or earlier:** stop all processes and back up metadata
+**Upgrade from schema 0037 or earlier:** stop all processes and back up metadata
 before migration. Use matching server and worker builds. Run a full scan of each
-source after migration `0037`; previous source-entry media and READY lists are
-hidden until reverified. Review `UNSAFE_ENTRY` diagnostics before relying on the
-results. Old album and person names, history and prior client copies can remain.
+source after migration `0038` even if you already scanned under `0037`. Previous
+path-derived albums and people stay hidden until the scanner maps those paths
+again. A root check is not enough. Review `UNSAFE_ENTRY` diagnostics before
+relying on the results. Stored history and prior client copies can remain.
 Keep current source mounts read-only
 and use only disposable development media until source-local storage, complete
 old-index protection and scan behavior are verified on the target NAS.

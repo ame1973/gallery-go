@@ -55,7 +55,7 @@ func ProjectAlbumCreatorTx(ctx context.Context, tx *sql.Tx, source sql.NullStrin
 		return sql.NullString{}, nil
 	}
 	var id string
-	err := tx.QueryRowContext(ctx, `SELECT p.id FROM people p WHERE p.id=? AND p.source_id=? AND p.relative_path IS NOT NULL AND length(p.relative_path)>0 AND p.relative_path!='.'`, selected, source).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT p.id FROM people p WHERE p.id=? AND p.source_id=? AND `+personIdentity, selected, source).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sql.NullString{}, nil
 	}

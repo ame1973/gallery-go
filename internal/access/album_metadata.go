@@ -57,7 +57,29 @@ func (s *Service) AdminAlbumMetadata(ctx context.Context, current auth.Session, 
 	}
 	defer tx.Rollback()
 	state, err := scanAlbumMetadata(tx.QueryRowContext(ctx, albumMetadataSelect+` WHERE `+AlbumVisible+` AND a.id=?`, actor.ID, actor.ID, id))
-	return state.value, err
+	if err != nil {
+		return AlbumMetadata{}, err
+	}
+	return visibleCoverPreferences(ctx, tx, state.value)
+}
+
+// Redact only the response, including historical receipts. A display-only
+// update must preserve the stored preference even if it is currently hidden.
+func visibleCoverPreferences(ctx context.Context, tx *sql.Tx, value AlbumMetadata) (AlbumMetadata, error) {
+	for _, id := range []**string{&value.CoverMediaID, &value.CoverOverrideID} {
+		if *id == nil {
+			continue
+		}
+		var hidden bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media m JOIN source_entries e ON e.id=m.source_entry_id
+		 WHERE m.id=? AND (e.source_verified=0 OR e.relative_path='.gallerygo' OR substr(e.relative_path,1,11)='.gallerygo/'))`, **id).Scan(&hidden); err != nil {
+			return AlbumMetadata{}, err
+		}
+		if hidden {
+			*id = nil
+		}
+	}
+	return value, nil
 }
 
 func sameOverride(a, b *string) bool {
@@ -90,13 +112,15 @@ func (s *Service) UpdateAlbumMetadata(ctx context.Context, current auth.Session,
 		Patch   AlbumMetadataPatch `json:"patch"`
 	}{id, version, patch})
 	command := store.Command{Actor: actor.ID, Key: key, Operation: "album.metadata.update", Metadata: string(data)}
-	var result AlbumMetadata
-	if found, err := command.Replay(ctx, tx, now, &result); found || err != nil {
-		return result, err
-	}
 	state, err := scanAlbumMetadata(tx.QueryRowContext(ctx, albumMetadataSelect+` WHERE `+AlbumVisible+` AND a.id=?`, actor.ID, actor.ID, id))
 	if err != nil {
 		return AlbumMetadata{}, err
+	}
+	var result AlbumMetadata
+	if found, err := command.Replay(ctx, tx, now, &result); err != nil {
+		return AlbumMetadata{}, err
+	} else if found {
+		return visibleCoverPreferences(ctx, tx, result)
 	}
 	if state.value.Version != version {
 		return AlbumMetadata{}, auth.ErrConflict
@@ -142,7 +166,10 @@ func applyAlbumMetadataTx(ctx context.Context, tx *sql.Tx, actor string, state a
 	if err != nil {
 		return AlbumMetadata{}, err
 	}
-	result := updated.value
+	result, err := visibleCoverPreferences(ctx, tx, updated.value)
+	if err != nil {
+		return AlbumMetadata{}, err
+	}
 	if changed {
 		if err := store.JournalAlbumTx(ctx, tx, id, now); err != nil {
 			return AlbumMetadata{}, err

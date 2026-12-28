@@ -43,10 +43,10 @@ still use `cache_root`; it is not a fallback for source-local files.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
 reads. Original downloads, preview reads and static-image preparation reject symlinks
 into that tree and originals with a link count other than one. **Upgrade note:**
-after migration `0037`, run a full scan of every source. Source-entry media,
-including READY listings, are hidden until verified. Legacy previews require a
-healthy source and a verifiable original up to 64 MiB. Historical album and person
-labels, change records and prior client copies can remain visible. Protection of old
+after migrations `0037` and `0038`, run a full scan of every source. Old indexed
+albums, people and source-entry media, including READY listings, are hidden until
+verified. Legacy previews require a healthy source and a verifiable original up to
+64 MiB. Change records and prior client copies can remain. Protection of old
 indexes and verification on the target NAS remain release blockers. See
 [source scanning](docs/sources.md).
 

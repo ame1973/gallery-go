@@ -40,6 +40,13 @@ for all viewers, including administrators. This returns 404 for direct reads and
 omits those items from counts and projected covers. Manual media without source
 entries are not classified by this rule.
 
+Migration `0038` also withholds existing path-derived albums and people until
+scan publication confirms their mapping. A visible album with a manual creator
+association does not validate that creator's label. Missing mappings remain
+hidden, not deleted. Current administrative metadata and retries mask unverified
+cover IDs without clearing the stored choice. Metadata retries require current
+resource visibility before returning historical labels.
+
 Run a full scan per source. The private manifest now records single-link evidence,
 checked again during manifest verification. Only a committed scan can publish this
 evidence. A previously unverified entry cannot be adopted by a hash-only rename;
@@ -68,7 +75,7 @@ the verified namespace, concurrent privileged filesystem changes, network filesy
 semantics and uninterruptible I/O need separate analysis and target-filesystem tests.
 
 This decision does not establish how historical cache files were produced or
-hide historical album or person labels, retained changes or prior client copies. Do not expose
+erase retained changes or prior client copies. Do not expose
 sensitive sources or call the old-alias or 1.0 release gate complete on this basis.
 A future approach that safely supports ordinary hard links requires explicit source
 provenance, race-resistant verification and compatible real-filesystem evidence.

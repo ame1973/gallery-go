@@ -33,8 +33,10 @@ conservatively blocks legitimate hard-linked originals as well. See the
 [hard-link decision](source-hardlink-policy.md). Their database rows are not
 deleted. Migration `0037` hides source-entry media and their READY listings
 until a new scan verifies the corresponding paths. This is a scan-time check,
-not a live probe on every metadata request. Album and person labels, stored
-preferences, change records and data retained by clients are not retracted. Do not connect sensitive sources
+not a live probe on every metadata request. Migration `0038` also hides prior
+path-derived album and person labels until a scan publishes their mapping again.
+Manual albums without a source path are unaffected. Stored preferences, change
+records and data retained by clients are not deleted. Do not connect sensitive sources
 or rely on those prior entries as safe originals. Complete protection for old
 indexes and NAS verification remain release blockers.
 
@@ -386,7 +388,7 @@ the final source also commits terminal job completion. Intermediate source parts
 keep a multi-source job running with an unknown total, never report all-source
 success after one source. Filesystem and codec work never run inside that transaction.
 
-**After upgrading from schema 0036 or earlier**, run a full scan for each
+**After upgrading from schema 0037 or earlier**, run a full scan for each
 configured source before relying on its gallery. A marker check cannot restore
 visibility. Only paths selected and verified in a committed scan regain media
 visibility. Previously indexed reserved aliases that are absent from the new

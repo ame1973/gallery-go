@@ -16,7 +16,8 @@ import (
 // display label. A cross-source album link must not reveal another person's name.
 const personAlbumRelation = `a.person_id=p.id AND a.source_id=p.source_id`
 const personIdentity = `p.source_id IS NOT NULL AND p.relative_path IS NOT NULL
- AND length(p.relative_path)>0 AND p.relative_path!='.'`
+ AND length(p.relative_path)>0 AND p.relative_path!='.' AND p.label_pending=0
+ AND p.relative_path COLLATE BINARY!='.gallerygo' AND substr(p.relative_path,1,11) COLLATE BINARY!='.gallerygo/'`
 const PersonVisible = personIdentity + ` AND EXISTS (
  SELECT 1 FROM albums a JOIN libraries l ON l.id=a.library_id
  WHERE ` + personAlbumRelation + ` AND ` + AlbumVisible + `)`
@@ -134,13 +135,13 @@ func (s *Service) UpdatePersonMetadata(ctx context.Context, current auth.Session
 		Patch   PersonMetadataPatch `json:"patch"`
 	}{id, version, patch})
 	command := store.Command{Actor: actor.ID, Key: key, Operation: "person.metadata.update", Metadata: string(data)}
-	var result PersonMetadata
-	if found, err := command.Replay(ctx, tx, now, &result); found || err != nil {
-		return result, err
-	}
-	result, err = scanPersonMetadata(tx.QueryRowContext(ctx, personMetadataSelect+` WHERE `+PersonVisible+` AND p.id=?`, actor.ID, id))
+	result, err := scanPersonMetadata(tx.QueryRowContext(ctx, personMetadataSelect+` WHERE `+PersonVisible+` AND p.id=?`, actor.ID, id))
 	if err != nil {
 		return PersonMetadata{}, err
+	}
+	var receipt PersonMetadata
+	if found, err := command.Replay(ctx, tx, now, &receipt); found || err != nil {
+		return receipt, err
 	}
 	if result.Version != version {
 		return PersonMetadata{}, auth.ErrConflict

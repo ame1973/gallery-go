@@ -67,6 +67,37 @@ func TestAlbumMetadataHTTPVersionsReceiptsClearAndPublicProjection(t *testing.T)
 	}
 }
 
+func TestAlbumMetadataHTTPRedactsButRetainsUnverifiedCover(t *testing.T) {
+	f := protectedMedia(t)
+	const path = "/api/v2/admin/albums/media-album"
+	const tag = `"album:media-album:1"`
+	key := store.NewID()
+	patch := map[string]any{"cover_media_id": "protected"}
+	first := f.admin.request("PATCH", path, patch, tag, key)
+	if value := decodeResponse[access.AlbumMetadata](t, first, 200); value.CoverOverrideID == nil {
+		t.Fatal("missing initial preference")
+	}
+	if _, err := f.db.Exec(`UPDATE source_entries SET source_verified=0`); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []access.AlbumMetadata{
+		decodeResponse[access.AlbumMetadata](t, f.admin.request("GET", path, nil, "", ""), 200),
+		decodeResponse[access.AlbumMetadata](t, f.admin.request("PATCH", path, patch, tag, key), 200),
+		decodeResponse[access.AlbumMetadata](t, f.admin.request("PATCH", path, map[string]any{"display_name": "Renamed"}, first.Header().Get("ETag"), store.NewID()), 200),
+	} {
+		if value.CoverOverrideID != nil || value.CoverMediaID != nil {
+			t.Fatal("unverified cover disclosed", value)
+		}
+	}
+	if _, err := f.db.Exec(`UPDATE source_entries SET source_verified=1`); err != nil {
+		t.Fatal(err)
+	}
+	value := decodeResponse[access.AlbumMetadata](t, f.admin.request("GET", path, nil, "", ""), 200)
+	if value.CoverOverrideID == nil || *value.CoverOverrideID != "protected" || value.DisplayName == nil || *value.DisplayName != "Renamed" {
+		t.Fatal("label update lost the stored preference", value)
+	}
+}
+
 func TestAlbumMetadataHTTPRejectsUnsafeBodiesHeadersRolesAndJournalFailures(t *testing.T) {
 	f := protectedMedia(t)
 	const path = "/api/v2/admin/albums/media-album"

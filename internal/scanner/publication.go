@@ -210,13 +210,14 @@ func (s *Inventory) publishPeople(ctx context.Context, tx *sql.Tx, lease jobs.Le
 				}
 			} else {
 				var oldPath, oldName string
-				if err := tx.QueryRowContext(ctx, `SELECT relative_path,source_name,display_name,version FROM people WHERE id=? AND source_id=?`, p.id, source.ID).Scan(&oldPath, &oldName, &display, &version); err != nil {
+				var pending bool
+				if err := tx.QueryRowContext(ctx, `SELECT relative_path,source_name,display_name,version,label_pending FROM people WHERE id=? AND source_id=?`, p.id, source.ID).Scan(&oldPath, &oldName, &display, &version, &pending); err != nil {
 					return err
 				}
-				changed = oldPath != p.path || oldName != p.name
+				changed = pending || oldPath != p.path || oldName != p.name
 				if changed {
 					version++
-					if _, err := tx.ExecContext(ctx, `UPDATE people SET relative_path=?,source_name=?,version=?,updated_at=max(updated_at,?) WHERE id=?`, p.path, p.name, version, now.UnixMilli(), p.id); err != nil {
+					if _, err := tx.ExecContext(ctx, `UPDATE people SET label_pending=0,relative_path=?,source_name=?,version=?,updated_at=max(updated_at,?) WHERE id=?`, p.path, p.name, version, now.UnixMilli(), p.id); err != nil {
 						return err
 					}
 				}
@@ -285,7 +286,8 @@ func (s *Inventory) publishAlbums(ctx context.Context, tx *sql.Tx, lease jobs.Le
 			} else {
 				var previousLibrary, previousPath, previousName, mode string
 				var previousPerson, previousMapped, override sql.NullString
-				if err := tx.QueryRowContext(ctx, `SELECT library_id,relative_path,source_name,person_id,mapped_person_id,person_mode,person_override_id FROM albums WHERE id=? AND source_id=?`, a.id, source.ID).Scan(&previousLibrary, &previousPath, &previousName, &previousPerson, &previousMapped, &mode, &override); err != nil {
+				var pending bool
+				if err := tx.QueryRowContext(ctx, `SELECT library_id,relative_path,source_name,person_id,mapped_person_id,person_mode,person_override_id,label_pending FROM albums WHERE id=? AND source_id=?`, a.id, source.ID).Scan(&previousLibrary, &previousPath, &previousName, &previousPerson, &previousMapped, &mode, &override, &pending); err != nil {
 					return err
 				}
 				projected, err := access.ProjectAlbumCreatorTx(ctx, tx, sql.NullString{String: source.ID, Valid: true}, mode, mapped, override)
@@ -298,8 +300,8 @@ func (s *Inventory) publishAlbums(ctx context.Context, tx *sql.Tx, lease jobs.Le
 					}
 					scopesRevoked = true
 				}
-				if previousLibrary != source.LibraryID || previousPath != a.path || previousName != a.name || previousPerson != projected || previousMapped != mapped {
-					if _, err := tx.ExecContext(ctx, `UPDATE albums SET library_id=?,relative_path=?,source_name=?,person_id=?,mapped_person_id=? WHERE id=?`, source.LibraryID, a.path, a.name, projected, mapped, a.id); err != nil {
+				if pending || previousLibrary != source.LibraryID || previousPath != a.path || previousName != a.name || previousPerson != projected || previousMapped != mapped {
+					if _, err := tx.ExecContext(ctx, `UPDATE albums SET label_pending=0,library_id=?,relative_path=?,source_name=?,person_id=?,mapped_person_id=? WHERE id=?`, source.LibraryID, a.path, a.name, projected, mapped, a.id); err != nil {
 						return err
 					}
 					if err := dirtyAlbum(ctx, tx, a.id.String, false); err != nil {

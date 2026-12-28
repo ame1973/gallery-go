@@ -12,20 +12,21 @@ import (
 	"testing/fstest"
 
 	"gallerygo/internal/access"
+	"gallerygo/internal/library"
 	"gallerygo/internal/media"
 	"gallerygo/internal/store"
 	"gallerygo/migrations"
 )
 
-func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
-	ctx := t.Context()
+func inventorySetupBefore(t *testing.T, version string) inventoryFixture {
+	t.Helper()
 	previous := fstest.MapFS{}
 	names, err := fs.Glob(migrations.Files, "*.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if name >= "0037_" {
+		if name >= version {
 			continue
 		}
 		data, err := fs.ReadFile(migrations.Files, name)
@@ -34,7 +35,56 @@ func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
 		}
 		previous[name] = &fstest.MapFile{Data: data}
 	}
-	f := inventorySetupWithSchema(t, previous)
+	return inventorySetupWithSchema(t, previous)
+}
+
+func TestSourceLabelUpgradeRequiresSafeMapping(t *testing.T) {
+	ctx := t.Context()
+	f := inventorySetupBefore(t, "0038_")
+	mapping := library.Mapping{AlbumDepth: 2, PersonDepth: 1}
+	var err error
+	f.source, err = f.sources.Update(ctx, f.owner, f.source.ID, f.source.Version, library.SourcePatch{Mapping: &mapping})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := media.SourceRoot{Path: f.rootPath, Marker: ".mounted"}
+	writeInput(t, root, "Safe/Trip/photo.png", publicationPNG(t, 12))
+	writeInput(t, root, ".gallerygo/variants/Trip/private.png", publicationPNG(t, 11))
+	if err := os.Symlink(".gallerygo/variants", filepath.Join(f.rootPath, "Alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Safe", "Alias"} {
+		if _, err := f.db.Exec(`INSERT INTO people(id,source_id,relative_path,source_name,display_name,created_at) VALUES(?,?,?,?,?,0)`, name, f.source.ID, name, name, name+" override"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.db.Exec(`INSERT INTO albums(id,library_id,source_id,relative_path,source_name,person_id,mapped_person_id,created_at,updated_at) VALUES(?,?,?,?,'Trip',?,?,0,0)`, name, f.source.LibraryID, f.source.ID, name+"/Trip", name, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Migrate(ctx, f.db, migrations.Files); err != nil {
+		t.Fatal(err)
+	}
+	acl := access.New(f.db, f.auth)
+	for _, name := range []string{"Safe", "Alias"} {
+		_, err := acl.Album(ctx, f.owner, name)
+		walkError(t, err, sql.ErrNoRows)
+		_, err = acl.Person(ctx, f.owner, name)
+		walkError(t, err, sql.ErrNoRows)
+	}
+	f.publish(t, "full", ".")
+	people, err := acl.People(ctx, f.owner, "", 10)
+	if err != nil || len(people) != 1 || people[0].ID != "Safe" || people[0].Name != "Safe override" {
+		t.Fatal("unexpected creator projection", people, err)
+	}
+	albums, err := acl.Albums(ctx, f.owner, access.AlbumFilter{}, access.AlbumPosition{}, 10)
+	if err != nil || len(albums) != 1 || albums[0].ID != "Safe" {
+		t.Fatal("unexpected album projection", albums, err)
+	}
+}
+
+func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	f := inventorySetupBefore(t, "0037_")
 	root := media.SourceRoot{Path: f.rootPath, Marker: ".mounted"}
 	data := publicationPNG(t, 12)
 	original := writeInput(t, root, "Album/safe.png", data)
@@ -100,7 +150,16 @@ func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
 			walkError(t, err, sql.ErrNoRows)
 		}
 	}
-	check(false)
+	checkPending := func() {
+		t.Helper()
+		_, err := acl.Album(ctx, f.owner, "album")
+		walkError(t, err, sql.ErrNoRows)
+		_, err = acl.AdminAlbumMetadata(ctx, f.owner, "album")
+		walkError(t, err, sql.ErrNoRows)
+		_, err = service.Variants(ctx, f.owner, "alias", "", 10)
+		walkError(t, err, sql.ErrNoRows)
+	}
+	checkPending()
 	lease, g := f.preparePublication(t, "full", ".")
 	if _, err := f.db.Exec(`CREATE TRIGGER abort_publish BEFORE UPDATE OF state ON inventory_generations WHEN NEW.state='published' BEGIN SELECT RAISE(ABORT,'test rollback'); END`); err != nil {
 		t.Fatal(err)
@@ -108,7 +167,7 @@ func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
 	if _, err := f.inventory.Publish(ctx, lease, g.ID); err == nil {
 		t.Fatal("expected publication rollback")
 	}
-	check(false)
+	checkPending()
 	if _, err := f.db.Exec(`DROP TRIGGER abort_publish`); err != nil {
 		t.Fatal(err)
 	}

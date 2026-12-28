@@ -10,8 +10,8 @@ import (
 // AlbumSourceOutsideArtifacts uses alias a. The reservation applies only to a
 // source-root path; manually created albums and nested names remain valid. This
 // lexical guard is separate from the per-entry scan evidence below.
-const AlbumSourceOutsideArtifacts = `(a.source_id IS NULL OR a.relative_path IS NULL OR (
- a.relative_path COLLATE BINARY!='.gallerygo' AND substr(a.relative_path,1,11) COLLATE BINARY!='.gallerygo/'))`
+const AlbumSourceOutsideArtifacts = `(a.label_pending=0 AND (a.source_id IS NULL OR a.relative_path IS NULL OR (
+ a.relative_path COLLATE BINARY!='.gallerygo' AND substr(a.relative_path,1,11) COLLATE BINARY!='.gallerygo/')))`
 
 // MediaSourceConsistent uses aliases m/a; it is an identity fence, not a grant.
 // Share it between authorized reads and the transaction-only canonical journal.
