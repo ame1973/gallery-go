@@ -426,7 +426,7 @@ try {
       const entry = suffix === 'media' ? `${prefix}-entry` : `${prefix}-other-entry`;
       fixtureDB
         .prepare(
-          'INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(?,?,?,?,?,?,1,?)',
+          'INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(1,?,?,?,?,?,?,1,?)',
         )
         .run(entry, `${prefix}-source`, filename, stat.size, stat.mtimeNs, hash, Date.now());
       const id = `${prefix}-${suffix}`;
@@ -466,7 +466,7 @@ try {
       const originalRevision = `${prefix}-unprocessed-revision`;
       fixtureDB
         .prepare(
-          'INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(?,?,?,?,?,?,1,?)',
+          'INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(1,?,?,?,?,?,?,1,?)',
         )
         .run(
           originalEntry,

@@ -22,7 +22,7 @@ func seedDuplicate(t *testing.T, tx *sql.Tx, id, revision, album, source, hash s
 		query string
 		args  []any
 	}{
-		{`INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(?,?,?, ?,0,?,1,0)`, []any{"entry-" + id, source, "duplicates/" + id + ".png", max(0, size), hash}},
+		{`INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,sha256,source_config_version,updated_at) VALUES(1,?,?,?, ?,0,?,1,0)`, []any{"entry-" + id, source, "duplicates/" + id + ".png", max(0, size), hash}},
 		{`INSERT INTO media(id,album_id,source_entry_id,kind,file_name,mime,width,height,current_revision_id,created_at,updated_at) VALUES(?,?,?,'image',?,'image/png',8,8,?,0,0)`, []any{id, album, "entry-" + id, id + ".png", revision}},
 		{`INSERT INTO media_revisions(id,media_id,source_sha256,source_size,source_mtime_ns,version,created_at) VALUES(?,?,?,?,0,1,0)`, []any{revision, id, hash, size}},
 	}

@@ -23,14 +23,28 @@ source-open platforms and kernels have no weaker fallback.
 
 A multiply linked file may be a perfectly legitimate original with no link to
 `.gallerygo/`; it is nevertheless unavailable for original download and still-input
-preparation. The scanner can still inventory it. Its files, metadata, memberships
-and user interactions are not deleted or modified, and GalleryGo does not try to
-repair the links. If access to such a file is needed, the storage owner must decide
+preparation. The scanner can still inventory it but does not publish it as
+visible media. GalleryGo does not repair links or delete retained user data. If access to such a file is needed, the storage owner must decide
 how to provide an independently single-linked source file without risking their
 original data; GalleryGo will not unlink or rewrite it automatically. Ambiguity
-detected before a response returns `503 SOURCE_UNAVAILABLE`; a change detected
+detected while opening a still-visible original returns `503 SOURCE_UNAVAILABLE`; a change detected
 during streaming interrupts the response. Neither case uses a public copy or a
 cache fallback.
+
+### Upgrade and scan evidence
+
+Migration `0037` defaults existing source entries and staged files to unverified.
+Old paths alone cannot distinguish safe files from reserved aliases. Rather than
+guess or delete data, exclude unverified entries from the shared media predicate
+for all viewers, including administrators. This returns 404 for direct reads and
+omits those items from counts and projected covers. Manual media without source
+entries are not classified by this rule.
+
+Run a full scan per source. The private manifest now records single-link evidence,
+checked again during manifest verification. Only a committed scan can publish this
+evidence. A previously unverified entry cannot be adopted by a hash-only rename;
+review moves separately. The evidence can go stale between scans, so live content
+checks still apply. See [scan behavior](sources.md#inventory-processing-boundaries).
 
 ### Legacy cache compatibility
 
@@ -42,7 +56,7 @@ full revision hash within the same 64 MiB input budget as still previews. This
 also blocks larger legacy inputs and records without an indexed source entry.
 Require a single link on the cached representation too. Retain both the cache
 and the READY row so qualifying reads can resume when the source is restored.
-No new download authority, migration or on-disk conversion is involved.
+No new download authority or cache conversion is involved.
 
 ## Limits
 
@@ -54,7 +68,7 @@ the verified namespace, concurrent privileged filesystem changes, network filesy
 semantics and uninterruptible I/O need separate analysis and target-filesystem tests.
 
 This decision does not establish how historical cache files were produced or
-hide indexed metadata, READY listings, retained changes or prior client copies. Do not expose
+hide historical album or person labels, retained changes or prior client copies. Do not expose
 sensitive sources or call the old-alias or 1.0 release gate complete on this basis.
 A future approach that safely supports ordinary hard links requires explicit source
 provenance, race-resistant verification and compatible real-filesystem evidence.

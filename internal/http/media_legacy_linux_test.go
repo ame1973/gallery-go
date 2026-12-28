@@ -88,3 +88,23 @@ func TestMediaHTTPLegacyPreviewRequiresSafeSource(t *testing.T) {
 		}
 	}
 }
+
+func TestUnverifiedSourceMediaHiddenFromHTTP(t *testing.T) {
+	f := protectedMedia(t)
+	if _, err := f.db.Exec(`UPDATE source_entries SET source_verified=0; UPDATE albums SET cover_media_id='protected' WHERE id='media-album'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range []adminClient{f.admin, f.reader} {
+		for _, path := range []string{"/api/v2/media/protected", "/api/v2/media/protected/variants", f.originalURL, f.variantURL} {
+			w := mediaRequest(client, "GET", path, nil)
+			expectCode(t, w, 404, "NOT_FOUND")
+			if w.Header().Get("ETag") != "" || strings.Contains(w.Body.String(), f.hash) {
+				t.Fatal("unverified media disclosed a validator")
+			}
+		}
+		page := mediaRequest(client, "GET", "/api/v2/albums/media-album/media", nil)
+		if page.Code != 200 || strings.Contains(page.Body.String(), "protected") {
+			t.Fatal("unverified media visible on album page", page.Code)
+		}
+	}
+}

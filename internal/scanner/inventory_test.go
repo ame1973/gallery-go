@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,12 +33,17 @@ type inventoryFixture struct {
 
 func inventorySetup(t *testing.T) inventoryFixture {
 	t.Helper()
+	return inventorySetupWithSchema(t, migrations.Files)
+}
+
+func inventorySetupWithSchema(t *testing.T, schema fs.FS) inventoryFixture {
+	t.Helper()
 	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "inventory.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := store.Migrate(t.Context(), db, migrations.Files); err != nil {
+	if err := store.Migrate(t.Context(), db, schema); err != nil {
 		t.Fatal(err)
 	}
 	a, err := auth.New(db, auth.DefaultPolicy())

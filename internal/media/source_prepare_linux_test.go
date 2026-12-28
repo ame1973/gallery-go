@@ -94,7 +94,7 @@ func indexedStillFixture(t *testing.T, base, root, preset string) stillInputFixt
 		{`INSERT INTO libraries(id,name,created_at) VALUES('input-library','Input',0)`, nil},
 		{`INSERT INTO sources(id,library_id,name,root_path,root_config_sha256,mapping_json,state,created_at) VALUES('input-source','input-library','owned',?,?,'{}','healthy',0)`, []any{root, configured.Signature()}},
 		{`INSERT INTO albums(id,library_id,source_id,source_name,created_at,updated_at) VALUES('input-album','input-library','input-source','Input',0,0)`, nil},
-		{`INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,sha256,file_identity,source_config_version,updated_at) VALUES('input-entry','input-source','owned.png',?,?,?,?,1,0)`, []any{info.Size(), info.ModTime().UnixNano(), hash, stillFileIdentity(info)}},
+		{`INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,sha256,file_identity,source_config_version,updated_at) VALUES(1,'input-entry','input-source','owned.png',?,?,?,?,1,0)`, []any{info.Size(), info.ModTime().UnixNano(), hash, stillFileIdentity(info)}},
 		{`INSERT INTO media(id,album_id,source_entry_id,kind,file_name,mime,width,height,metadata_json,current_revision_id,created_at,updated_at) VALUES('input-media','input-album','input-entry','image','owned.png','image/png',3,2,?,'input-revision',0,0)`, []any{string(data)}},
 		{`INSERT INTO media_revisions(id,media_id,source_sha256,source_size,source_mtime_ns,version,created_at) VALUES('input-revision','input-media',?,?,?,1,0)`, []any{hash, info.Size(), info.ModTime().UnixNano()}},
 	}

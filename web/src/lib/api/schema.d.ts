@@ -1377,7 +1377,7 @@ export interface paths {
         };
         /**
          * List authorized media with indexed kind, capture and order selection
-         * @description An unauthorized or missing album returns 404 even when no media matches. Filters run in SQL before default 30/max 100 keyset pagination, using the same fresh session and shared visibility as content reads. ID order is the default; capture order freezes the last public UTC-millisecond/missing key plus media ID, with both tie-break components reversed together. Unknown capture comes first ascending and last descending; it never falls back to mtime or host timezone. Capture bounds are inclusive/exclusive explicit RFC3339 instants of exact millisecond precision, years 0001..9999 after UTC conversion; unknown offset -00:00 is rejected. Only the documented parameters are accepted, with one nonempty value each. Cursors bind literal filter/sort values after URL/key-order canonicalization; changing even an equivalent timestamp spelling requires a new first page. Live changes can move records between pages; this is not an immutable inventory or offline snapshot. Processing media may have a null current revision. No source path, GPS, decoded-pixel proof, READY or offline/download grant is returned.
+         * @description An unauthorized or missing album returns 404 even when no media matches. Unverified source entries are omitted, including from projected covers and counts. Filters run in SQL before default 30/max 100 keyset pagination, using the same fresh session and shared visibility as content reads. ID order is the default; capture order freezes the last public UTC-millisecond/missing key plus media ID, with both tie-break components reversed together. Unknown capture comes first ascending and last descending; it never falls back to mtime or host timezone. Capture bounds are inclusive/exclusive explicit RFC3339 instants of exact millisecond precision, years 0001..9999 after UTC conversion; unknown offset -00:00 is rejected. Only the documented parameters are accepted, with one nonempty value each. Cursors bind literal filter/sort values after URL/key-order canonicalization; changing even an equivalent timestamp spelling requires a new first page. Live changes can move records between pages; this is not an immutable inventory or offline snapshot. Processing media may have a null current revision. No source path, GPS, decoded-pixel proof, READY or offline/download grant is returned.
          */
         get: operations["listAlbumMedia"];
         put?: never;
@@ -1395,7 +1395,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read authorized media metadata */
+        /**
+         * Read authorized media metadata
+         * @description Source-entry media require committed scan verification. After upgrading from schema 0036 or earlier, rescan each source. Unverified items return 404 for metadata, variant lists and content. Metadata is not a live filesystem check.
+         */
         get: operations["getMedia"];
         put?: never;
         post?: never;
@@ -1414,7 +1417,7 @@ export interface paths {
         };
         /**
          * List latest ready presets for the current media revision
-         * @description URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants and other revisions are not advertised. READY metadata can remain visible while content is unavailable; the list does not verify files. Offline downloads remain disabled.
+         * @description URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants and other revisions are not advertised. Unverified source entries return 404. For verified entries READY metadata can remain visible while content is unavailable; the list does not verify files. Offline downloads remain disabled.
          */
         get: operations["listVariants"];
         put?: never;

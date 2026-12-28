@@ -31,8 +31,10 @@ preparation reject old symlink aliases into the reserved tree. They also fail
 closed unless the source inode reports exactly one link; this
 conservatively blocks legitimate hard-linked originals as well. See the
 [hard-link decision](source-hardlink-policy.md). Their database rows are not
-deleted; indexed metadata for aliases, including READY listings, can remain visible.
-Change records and data already retained by clients are not retracted. Do not connect sensitive sources
+deleted. Migration `0037` hides source-entry media and their READY listings
+until a new scan verifies the corresponding paths. This is a scan-time check,
+not a live probe on every metadata request. Album and person labels, stored
+preferences, change records and data retained by clients are not retracted. Do not connect sensitive sources
 or rely on those prior entries as safe originals. Complete protection for old
 indexes and NAS verification remain release blockers.
 
@@ -384,8 +386,21 @@ the final source also commits terminal job completion. Intermediate source parts
 keep a multi-source job running with an unknown total, never report all-source
 success after one source. Filesystem and codec work never run inside that transaction.
 
+**After upgrading from schema 0036 or earlier**, run a full scan for each
+configured source before relying on its gallery. A marker check cannot restore
+visibility. Only paths selected and verified in a committed scan regain media
+visibility. Previously indexed reserved aliases that are absent from the new
+manifest stay hidden. If publication rolls back, visibility does not change.
+After verification, a later mount outage alone does not hide the indexed media.
+
+Files with ambiguous link counts remain in the private manifest and are hashed,
+but the scanner skips decoding them. A selected ambiguous file produces an
+`UNSAFE_ENTRY` issue and failed job work, hides any existing media for that path
+and does not queue previews. Other safe files can still be published. A later
+successful scan of a safe file at the same path can restore its visibility.
+
 Matching gives an existing exact path priority. A missing old path and unmatched
-new path can retain an entry/media identity only when their full SHA-256 and size
+new path can retain an entry/media identity only when both are verified and their full SHA-256 and size
 candidates are uniquely paired in a frozen pre-mutation plan. Duplicates and mixed
 folder moves are diagnosed, never guessed. A provable whole-folder transition can
 retain album/person IDs, display overrides, restrictions, tags, favorites, ratings,

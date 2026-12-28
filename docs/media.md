@@ -35,8 +35,9 @@ from normal album/media reads and rejected as static-image worker inputs, but th
 rows are not deleted. Original downloads, static-image worker inputs and variant
 content reads reject symlink aliases into the reserved tree and refuse source files
 reporting anything other than one link, including legitimate hard-linked originals.
-These checks do not identify all historical aliases or hide their indexed metadata;
-change records and previously retained client data are not retracted. See the
+Upgrade `0037` hides media associated with unverified source entries, including
+READY lists, until a safe rescan. Counts and projected covers use the same filter.
+This does not retract change records or previously retained client data. See the
 [hard-link decision](source-hardlink-policy.md). Safe source-local storage,
 complete protection for old indexes, and real filesystem verification remain release
 gates.
@@ -716,7 +717,7 @@ nested mount crossings and fail closed on unsupported hosts or kernels; other
 confined relative symlinks may be followed when their source file has exactly one
 link. Original reads reject missing or ambiguous link-count evidence before any
 bytes, validators or range information are returned, and recheck it during streaming.
-This does not identify all aliases or hide previously indexed metadata. Cache
+Metadata visibility uses scan evidence, not a live filesystem check. Cache
 keys are immutable revision/preset/version/SHA-256 keys; a DB row cannot redirect a
 variant to another revision's storage key.
 
@@ -771,7 +772,8 @@ Range request produces 206.
 A source outage returns `503 SOURCE_UNAVAILABLE` for originals and
 `503 VARIANT_UNAVAILABLE` for both source-local and legacy cache previews. A
 missing or inconsistent variant file also returns `503 VARIANT_UNAVAILABLE`.
-The index, READY metadata and files are retained. Restore the source and marker,
+The index, READY metadata and files are retained. An entry withheld by the
+scan visibility rule instead returns 404, including for metadata. Restore the source and marker,
 check source health and rescan if the configuration or inventory changed.
 
 **Compatibility change:** older cache records no longer authorize serving during

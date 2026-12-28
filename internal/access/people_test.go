@@ -50,7 +50,7 @@ func indexedPeopleFixture(t *testing.T) personFixture {
  ('a-secret-media','person-private','image','secret.jpg',0,0),
  ('archived-cover','person-open','image','archived.jpg',0,0);
  UPDATE media SET availability='archived' WHERE id='archived-cover';
- INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES('wrong-person-entry','other-person-source','never-read.jpg',1,0,0);
+ INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES(1,'wrong-person-entry','other-person-source','never-read.jpg',1,0,0);
  INSERT INTO media(id,album_id,source_entry_id,kind,file_name,created_at,updated_at) VALUES('0-wrong-source-media','person-open','wrong-person-entry','image','wrong.jpg',0,0)`); err != nil {
 		t.Fatal(err)
 	}

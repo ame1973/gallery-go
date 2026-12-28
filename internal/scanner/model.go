@@ -45,6 +45,7 @@ type File struct {
 	SizeBytes        int64
 	MtimeNS          int64
 	Identity         string
+	SingleLink       bool
 	QuickFingerprint string
 	SHA256           string
 }

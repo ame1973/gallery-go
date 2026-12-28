@@ -28,7 +28,7 @@ func albumMetadataFixture(t *testing.T) (*Service, auth.Session) {
  ('cover-foreign','metadata-other','image','foreign.jpg',0,0),('cover-archived','metadata-album','image','archived.jpg',0,0),('cover-not-media','metadata-album','image','invalid.jpg',0,0);
  UPDATE media SET availability='archived' WHERE id='cover-archived';
  UPDATE media SET metadata_json='{"status":"not_media"}' WHERE id='cover-not-media';
- INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES('wrong-cover-entry','metadata-other-source','never-open.jpg',1,0,0);
+ INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES(1,'wrong-cover-entry','metadata-other-source','never-open.jpg',1,0,0);
  INSERT INTO media(id,album_id,source_entry_id,kind,file_name,created_at,updated_at) VALUES('cover-wrong-source','metadata-album','wrong-cover-entry','image','wrong.jpg',0,0)`); err != nil {
 		t.Fatal(err)
 	}

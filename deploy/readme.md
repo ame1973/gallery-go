@@ -151,7 +151,14 @@ reads. Original downloads, preview reads and static-image inputs reject symlinks
 into that tree and files reporting anything other than one link, including legitimate
 hard-linked originals. After upgrade even legacy cached previews require a healthy,
 verifiable source and original up to 64 MiB. Outages block delivery without deleting
-files or rows. Old alias metadata, change records and prior client copies can remain. Keep current source mounts read-only
+files or rows.
+
+**Upgrade from schema 0036 or earlier:** stop all processes and back up metadata
+before migration. Use matching server and worker builds. Run a full scan of each
+source after migration `0037`; previous source-entry media and READY lists are
+hidden until reverified. Review `UNSAFE_ENTRY` diagnostics before relying on the
+results. Old album and person names, history and prior client copies can remain.
+Keep current source mounts read-only
 and use only disposable development media until source-local storage, complete
 old-index protection and scan behavior are verified on the target NAS.
 

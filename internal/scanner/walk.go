@@ -33,6 +33,11 @@ func fileIdentity(info fs.FileInfo) string {
 	return strconv.FormatUint(uint64(stat.Dev), 16) + ":" + strconv.FormatUint(stat.Ino, 16)
 }
 
+func singleLink(info fs.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Nlink == 1
+}
+
 func sameSignature(before, after fs.FileInfo) bool {
 	return os.SameFile(before, after) && before.Mode().Type() == after.Mode().Type() && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 }
@@ -318,11 +323,11 @@ func (w *walk) hashFile(name string, listed fs.FileInfo) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if read != before.Size() || !sameSignature(before, after) || !sameSignature(before, current) {
+	if singleLink(before) != singleLink(after) || singleLink(before) != singleLink(current) || read != before.Size() || !sameSignature(before, after) || !sameSignature(before, current) {
 		return File{}, ErrChanged
 	}
 	var size [8]byte
 	binary.LittleEndian.PutUint64(size[:], uint64(read))
 	quick.Write(size[:])
-	return File{RelativePath: name, SizeBytes: read, MtimeNS: before.ModTime().UnixNano(), Identity: fileIdentity(before), QuickFingerprint: hex.EncodeToString(quick.Sum(nil)), SHA256: hex.EncodeToString(hash.Sum(nil))}, nil
+	return File{RelativePath: name, SizeBytes: read, MtimeNS: before.ModTime().UnixNano(), Identity: fileIdentity(before), SingleLink: singleLink(before), QuickFingerprint: hex.EncodeToString(quick.Sum(nil)), SHA256: hex.EncodeToString(hash.Sum(nil))}, nil
 }

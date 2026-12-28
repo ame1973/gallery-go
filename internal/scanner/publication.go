@@ -74,7 +74,7 @@ func (s *Inventory) publishVerified(ctx context.Context, lease jobs.Lease, gener
 		return Generation{}, err
 	}
 	var diagnosticWork int64
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inventory_issues WHERE generation_id=? AND error_code IN ('AMBIGUOUS_RENAME','AMBIGUOUS_ALBUM_RENAME','TARGET_RENAME_OUTSIDE_SCOPE')`, id).Scan(&diagnosticWork); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inventory_issues WHERE generation_id=? AND error_code IN ('UNSAFE_ENTRY','AMBIGUOUS_RENAME','AMBIGUOUS_ALBUM_RENAME','TARGET_RENAME_OUTSIDE_SCOPE')`, id).Scan(&diagnosticWork); err != nil {
 		return Generation{}, err
 	}
 	if diagnosticWork > 0 {
@@ -83,7 +83,9 @@ func (s *Inventory) publishVerified(ctx context.Context, lease jobs.Lease, gener
 		}
 	}
 	var ownershipChanged bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM albums a WHERE a.source_id=? AND a.library_id!=?) OR EXISTS(SELECT 1 FROM gg_publish_paths p JOIN media m ON m.source_entry_id=p.entry_id JOIN gg_publish_albums a ON a.path=p.album_path WHERE p.selected=1 AND (a.album_id IS NULL OR a.album_id!=m.album_id))`, source.ID, source.LibraryID).Scan(&ownershipChanged); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM albums a WHERE a.source_id=? AND a.library_id!=?) OR EXISTS(SELECT 1 FROM gg_publish_paths p JOIN media m ON m.source_entry_id=p.entry_id JOIN gg_publish_albums a ON a.path=p.album_path WHERE p.selected=1 AND p.is_media=1 AND (a.album_id IS NULL OR a.album_id!=m.album_id))
+	 OR EXISTS(SELECT 1 FROM gg_publish_paths p JOIN source_entries e ON e.id=p.entry_id JOIN media m ON m.source_entry_id=e.id
+	 JOIN inventory_files f ON f.generation_id=? AND f.relative_path=p.path WHERE p.selected=1 AND e.source_verified=1 AND f.single_link=0)`, source.ID, source.LibraryID, id).Scan(&ownershipChanged); err != nil {
 		return Generation{}, err
 	}
 	if ownershipChanged {

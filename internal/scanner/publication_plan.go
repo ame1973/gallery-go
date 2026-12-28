@@ -55,9 +55,9 @@ func (s *Inventory) publicationPlan(ctx context.Context, tx *sql.Tx, lease jobs.
 		type planned struct {
 			path, kind, albumPath, albumName, personPath, personName string
 			entry                                                    sql.NullString
-			selected, ambiguous, outside                             bool
+			selected, ambiguous, outside, singleLink                 bool
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT f.relative_path,md.kind,e.id,COALESCE(h.new_count,0),COALESCE(h.old_count,0),h.entry_id,renamed.relative_path
+		rows, err := tx.QueryContext(ctx, `SELECT f.relative_path,md.kind,e.id,COALESCE(h.new_count,0),COALESCE(h.old_count,0),h.entry_id,renamed.relative_path,f.single_link,renamed.source_verified
 		 FROM inventory_files f JOIN inventory_media md ON md.generation_id=f.generation_id AND md.relative_path=f.relative_path
 		 LEFT JOIN source_entries e ON e.source_id=? AND e.relative_path=f.relative_path
 		 LEFT JOIN gg_publish_hashes h ON h.sha256=f.sha256 AND h.size_bytes=f.size_bytes
@@ -71,13 +71,14 @@ func (s *Inventory) publicationPlan(ctx context.Context, tx *sql.Tx, lease jobs.
 			var p planned
 			var added, missing int64
 			var candidate, oldPath sql.NullString
-			if err := rows.Scan(&p.path, &p.kind, &p.entry, &added, &missing, &candidate, &oldPath); err != nil {
+			var candidateVerified sql.NullBool
+			if err := rows.Scan(&p.path, &p.kind, &p.entry, &added, &missing, &candidate, &oldPath, &p.singleLink, &candidateVerified); err != nil {
 				rows.Close()
 				return err
 			}
 			p.selected = inScope(generation.scope, p.path)
-			if !p.entry.Valid {
-				if added == 1 && missing == 1 && candidate.Valid {
+			if !p.entry.Valid && p.singleLink {
+				if added == 1 && missing == 1 && candidate.Valid && candidateVerified.Bool {
 					p.entry = candidate
 					if p.selected != inScope(generation.scope, oldPath.String) {
 						p.selected = false
@@ -104,8 +105,8 @@ func (s *Inventory) publicationPlan(ctx context.Context, tx *sql.Tx, lease jobs.
 			break
 		}
 		for _, p := range batch {
-			isMedia := p.kind != ""
-			if !isMedia && p.entry.Valid {
+			isMedia := p.singleLink && p.kind != ""
+			if p.singleLink && !isMedia && p.entry.Valid {
 				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media WHERE source_entry_id=?)`, p.entry).Scan(&isMedia); err != nil {
 					return err
 				}
@@ -114,6 +115,9 @@ func (s *Inventory) publicationPlan(ctx context.Context, tx *sql.Tx, lease jobs.
 				return err
 			}
 			code := ""
+			if p.selected && !p.singleLink {
+				code = "UNSAFE_ENTRY"
+			}
 			if p.ambiguous {
 				code = "AMBIGUOUS_RENAME"
 			}

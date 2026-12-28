@@ -16,19 +16,20 @@ import (
 )
 
 type publicationFile struct {
-	file             File
-	inspection       media.Inspection
-	entryID, albumID sql.NullString
-	isMedia          bool
+	file                 File
+	inspection           media.Inspection
+	entryID, albumID     sql.NullString
+	isMedia, wasVerified bool
 }
 
 func (s *Inventory) publishPaths(ctx context.Context, tx *sql.Tx, lease jobs.Lease, generation Generation, source library.Source) error {
 	after := ""
 	for {
-		rows, err := tx.QueryContext(ctx, `SELECT f.relative_path,f.size_bytes,f.mtime_ns,f.file_identity,f.quick_fingerprint,f.sha256,md.inspection_json,p.entry_id,a.album_id,p.is_media
+		rows, err := tx.QueryContext(ctx, `SELECT f.relative_path,f.size_bytes,f.mtime_ns,f.file_identity,f.quick_fingerprint,f.sha256,md.inspection_json,p.entry_id,a.album_id,p.is_media,f.single_link,COALESCE(e.source_verified,0)
 		 FROM gg_publish_paths p JOIN inventory_files f ON f.relative_path=p.path AND f.generation_id=?
 		 JOIN inventory_media md ON md.generation_id=f.generation_id AND md.relative_path=f.relative_path
 		 LEFT JOIN gg_publish_albums a ON a.path=p.album_path
+		 LEFT JOIN source_entries e ON e.id=p.entry_id
 		 WHERE p.selected=1 AND p.path>? ORDER BY p.path LIMIT ?`, generation.ID, after, s.policy.BatchSize)
 		if err != nil {
 			return err
@@ -37,7 +38,7 @@ func (s *Inventory) publishPaths(ctx context.Context, tx *sql.Tx, lease jobs.Lea
 		for rows.Next() {
 			var p publicationFile
 			var data string
-			if err := rows.Scan(&p.file.RelativePath, &p.file.SizeBytes, &p.file.MtimeNS, &p.file.Identity, &p.file.QuickFingerprint, &p.file.SHA256, &data, &p.entryID, &p.albumID, &p.isMedia); err != nil {
+			if err := rows.Scan(&p.file.RelativePath, &p.file.SizeBytes, &p.file.MtimeNS, &p.file.Identity, &p.file.QuickFingerprint, &p.file.SHA256, &data, &p.entryID, &p.albumID, &p.isMedia, &p.file.SingleLink, &p.wasVerified); err != nil {
 				rows.Close()
 				return err
 			}
@@ -64,6 +65,12 @@ func (s *Inventory) publishPaths(ctx context.Context, tx *sql.Tx, lease jobs.Lea
 			entry, changed, err := s.publishEntry(ctx, tx, generation, source, p)
 			if err != nil {
 				return err
+			}
+			if p.wasVerified && !p.file.SingleLink {
+				// Preserve prior revisions and preferences but refresh the public cover.
+				if _, err := tx.ExecContext(ctx, `INSERT INTO gg_publish_dirty_albums(id) SELECT album_id FROM media WHERE source_entry_id=? ON CONFLICT(id) DO NOTHING`, entry); err != nil {
+					return err
+				}
 			}
 			if p.isMedia {
 				if !p.albumID.Valid {
@@ -102,7 +109,7 @@ func (s *Inventory) publishEntry(ctx context.Context, tx *sql.Tx, generation Gen
 	changed := true
 	if !p.entryID.Valid {
 		id = store.NewID()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,quick_fingerprint,sha256,seen_generation,source_config_version,file_identity,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, source.ID, p.file.RelativePath, p.file.SizeBytes, p.file.MtimeNS, p.file.QuickFingerprint, p.file.SHA256, generation.Number, generation.ConfigVersion, p.file.Identity, now.UnixMilli()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,quick_fingerprint,sha256,seen_generation,source_config_version,file_identity,source_verified,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, source.ID, p.file.RelativePath, p.file.SizeBytes, p.file.MtimeNS, p.file.QuickFingerprint, p.file.SHA256, generation.Number, generation.ConfigVersion, p.file.Identity, p.file.SingleLink, now.UnixMilli()); err != nil {
 			return "", false, err
 		}
 	} else {
@@ -112,10 +119,10 @@ func (s *Inventory) publishEntry(ctx context.Context, tx *sql.Tx, generation Gen
 		if err := tx.QueryRowContext(ctx, `SELECT relative_path,size_bytes,mtime_ns,COALESCE(quick_fingerprint,''),COALESCE(sha256,''),file_identity,availability,source_config_version,missing_since,missing_full_scans,version FROM source_entries WHERE id=? AND source_id=?`, id, source.ID).Scan(&relative, &size, &mtime, &quick, &hash, &identity, &availability, &config, &missingSince, &missingFull, &version); err != nil {
 			return "", false, err
 		}
-		changed = relative != p.file.RelativePath || size != p.file.SizeBytes || mtime != p.file.MtimeNS || quick != p.file.QuickFingerprint || hash != p.file.SHA256 || identity != p.file.Identity || availability != "present" || config != generation.ConfigVersion || missingSince.Valid || missingFull != 0
+		changed = p.wasVerified != p.file.SingleLink || relative != p.file.RelativePath || size != p.file.SizeBytes || mtime != p.file.MtimeNS || quick != p.file.QuickFingerprint || hash != p.file.SHA256 || identity != p.file.Identity || availability != "present" || config != generation.ConfigVersion || missingSince.Valid || missingFull != 0
 		if changed {
 			version++
-			if _, err := tx.ExecContext(ctx, `UPDATE source_entries SET relative_path=?,size_bytes=?,mtime_ns=?,quick_fingerprint=?,sha256=?,file_identity=?,seen_generation=?,availability='present',source_config_version=?,missing_since=NULL,missing_full_scans=0,version=?,updated_at=max(updated_at,?) WHERE id=?`, p.file.RelativePath, p.file.SizeBytes, p.file.MtimeNS, p.file.QuickFingerprint, p.file.SHA256, p.file.Identity, generation.Number, generation.ConfigVersion, version, now.UnixMilli(), id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE source_entries SET relative_path=?,size_bytes=?,mtime_ns=?,quick_fingerprint=?,sha256=?,file_identity=?,source_verified=?,seen_generation=?,availability='present',source_config_version=?,missing_since=NULL,missing_full_scans=0,version=?,updated_at=max(updated_at,?) WHERE id=?`, p.file.RelativePath, p.file.SizeBytes, p.file.MtimeNS, p.file.QuickFingerprint, p.file.SHA256, p.file.Identity, p.file.SingleLink, generation.Number, generation.ConfigVersion, version, now.UnixMilli(), id); err != nil {
 				return "", false, err
 			}
 		} else {
@@ -194,7 +201,7 @@ func (s *Inventory) publishMedia(ctx context.Context, tx *sql.Tx, generation Gen
 			return false, err
 		}
 	}
-	changed := isNew || newRevision || albumID != p.albumID.String || kind != desiredKind || fileName != path.Base(p.file.RelativePath) || availability != desiredAvailability || metadata != string(data)
+	changed := !p.wasVerified || isNew || newRevision || albumID != p.albumID.String || kind != desiredKind || fileName != path.Base(p.file.RelativePath) || availability != desiredAvailability || metadata != string(data)
 	if !changed {
 		return false, nil
 	}

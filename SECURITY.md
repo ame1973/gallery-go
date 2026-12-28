@@ -24,8 +24,8 @@ open an issue asking for a private reporting channel without disclosing the flaw
   writable, with writes restricted to `tmp` and `variants`. Source-local reads
   require the original source and never fall back to the separate cache.
   Legacy ready variants still use that cache but require a verifiable live original
-  up to 64 MiB. This does not repair historical alias metadata or prove the provenance
-  of existing cache files. Keep source mounts read-only and use only
+  up to 64 MiB. Migration `0037` withholds source-entry media until rescanned.
+  This does not sanitize historical labels or prove the provenance of cache files. Keep source mounts read-only and use only
   disposable development media; see
   [protected media](docs/media.md) and [container deployment](deploy/readme.md).
 - Authentication, authorization, CSRF protection, and safe paths are server duties.

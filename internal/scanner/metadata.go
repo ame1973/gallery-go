@@ -17,7 +17,7 @@ import (
 	"gallerygo/internal/store"
 )
 
-const inspectVersion = 11
+const inspectVersion = 12
 
 type inspectedFile struct {
 	file       File
@@ -143,7 +143,12 @@ func inspectStagedFile(ctx context.Context, hasher *walk, file File, policy medi
 		input.Close()
 		return media.Inspection{}, ErrChanged
 	}
-	inspection, err := media.Inspect(ctx, input, file.RelativePath, policy)
+	// Retain manifest evidence but do not decode ambiguous files. The
+	// publication plan records UNSAFE_ENTRY and excludes them from media.
+	inspection := media.Inspection{Status: "not_media", MIME: "application/octet-stream"}
+	if file.SingleLink {
+		inspection, err = media.Inspect(ctx, input, file.RelativePath, policy)
+	}
 	input.Close()
 	if err != nil {
 		return media.Inspection{}, err
@@ -161,7 +166,7 @@ func inspectStagedFile(ctx context.Context, hasher *walk, file File, policy medi
 }
 
 func matchesStagedFile(file File, info os.FileInfo) bool {
-	return info.Mode().IsRegular() && file.SizeBytes == info.Size() && file.MtimeNS == info.ModTime().UnixNano() && file.Identity == fileIdentity(info)
+	return info.Mode().IsRegular() && file.SingleLink == singleLink(info) && file.SizeBytes == info.Size() && file.MtimeNS == info.ModTime().UnixNano() && file.Identity == fileIdentity(info)
 }
 
 func (s *Inventory) fileBatch(ctx context.Context, id, after string, limit int) ([]File, error) {

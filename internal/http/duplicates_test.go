@@ -26,7 +26,7 @@ func duplicateHTTPSource(t *testing.T, db *sql.DB) {
 
 func duplicateHTTPRow(t *testing.T, tx *sql.Tx, id, revision, hash, source, album string) {
 	t.Helper()
-	if _, err := tx.Exec(`INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,sha256,updated_at) VALUES(?,?,?,123,0,?,0)`, "entry-"+id, source, "private/"+id+".jpg", hash); err != nil {
+	if _, err := tx.Exec(`INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,sha256,updated_at) VALUES(1,?,?,?,123,0,?,0)`, "entry-"+id, source, "private/"+id+".jpg", hash); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(`INSERT INTO media(id,album_id,source_entry_id,kind,file_name,current_revision_id,created_at,updated_at) VALUES(?,?,?,'image',?,?,0,0)`, id, album, "entry-"+id, "/private/basename/"+id+".jpg", revision); err != nil {

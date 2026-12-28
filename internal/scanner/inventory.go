@@ -237,7 +237,7 @@ func (s *Inventory) Record(ctx context.Context, lease jobs.Lease, id string, fil
 		if !validRelative(file.RelativePath) || file.SizeBytes < 0 || file.SizeBytes > s.policy.MaxFileBytes || !validDigest(file.SHA256) || !validDigest(file.QuickFingerprint) || !identityPattern.MatchString(file.Identity) {
 			return Generation{}, ErrUnsafeEntry
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO inventory_files(generation_id,relative_path,size_bytes,mtime_ns,file_identity,quick_fingerprint,sha256) VALUES(?,?,?,?,?,?,?) ON CONFLICT(generation_id,relative_path) DO NOTHING`, id, file.RelativePath, file.SizeBytes, file.MtimeNS, file.Identity, file.QuickFingerprint, file.SHA256)
+		result, err := tx.ExecContext(ctx, `INSERT INTO inventory_files(generation_id,relative_path,size_bytes,mtime_ns,file_identity,quick_fingerprint,sha256,single_link) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(generation_id,relative_path) DO NOTHING`, id, file.RelativePath, file.SizeBytes, file.MtimeNS, file.Identity, file.QuickFingerprint, file.SHA256, file.SingleLink)
 		if err != nil {
 			return Generation{}, err
 		}
@@ -293,11 +293,11 @@ func stagedCounts(generation Generation) (jobs.Counts, error) {
 	return counts, nil
 }
 
-const fileSelect = `SELECT relative_path,size_bytes,mtime_ns,file_identity,quick_fingerprint,sha256 FROM inventory_files`
+const fileSelect = `SELECT relative_path,size_bytes,mtime_ns,file_identity,quick_fingerprint,sha256,single_link FROM inventory_files`
 
 func readFile(row interface{ Scan(...any) error }) (File, error) {
 	var file File
-	err := row.Scan(&file.RelativePath, &file.SizeBytes, &file.MtimeNS, &file.Identity, &file.QuickFingerprint, &file.SHA256)
+	err := row.Scan(&file.RelativePath, &file.SizeBytes, &file.MtimeNS, &file.Identity, &file.QuickFingerprint, &file.SHA256, &file.SingleLink)
 	return file, err
 }
 

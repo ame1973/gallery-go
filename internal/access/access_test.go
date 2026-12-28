@@ -218,7 +218,7 @@ func TestVisibilityCoversCountsCoversInactiveLibrariesAndSourceChanges(t *testin
 	}{
 		{`INSERT INTO sources(id,library_id,name,root_path,mapping_json,created_at) VALUES('source-one',?,'one','/fixture/one','{}',0),('source-two',?,'two','/fixture/two','{}',0)`, []any{first.ID, second.ID}},
 		{`UPDATE albums SET source_id='source-one',display_name='Visible title',cover_media_id='wrong-source' WHERE id=?`, []any{id}},
-		{`INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES('entry-one','source-one','one.jpg',1,0,0),('entry-two','source-two','two.jpg',1,0,0)`, nil},
+		{`INSERT INTO source_entries(source_verified,id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES(1,'entry-one','source-one','one.jpg',1,0,0),(1,'entry-two','source-two','two.jpg',1,0,0)`, nil},
 		{`INSERT INTO media(id,album_id,source_entry_id,kind,file_name,created_at,updated_at) VALUES('visible',?,'entry-one','image','one.jpg',0,0),('wrong-source',?,'entry-two','image','two.jpg',0,0)`, []any{id, id}},
 		{`INSERT INTO ratings(user_id,album_id,rating,updated_at) VALUES(?,?,5,0)`, []any{viewer.User.ID, id}},
 	}

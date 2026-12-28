@@ -1,0 +1,147 @@
+//go:build linux && (amd64 || arm64)
+
+package scanner
+
+import (
+	"bytes"
+	"database/sql"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+
+	"gallerygo/internal/access"
+	"gallerygo/internal/media"
+	"gallerygo/internal/store"
+	"gallerygo/migrations"
+)
+
+func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	previous := fstest.MapFS{}
+	names, err := fs.Glob(migrations.Files, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if name >= "0037_" {
+			continue
+		}
+		data, err := fs.ReadFile(migrations.Files, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous[name] = &fstest.MapFile{Data: data}
+	}
+	f := inventorySetupWithSchema(t, previous)
+	root := media.SourceRoot{Path: f.rootPath, Marker: ".mounted"}
+	data := publicationPNG(t, 12)
+	original := writeInput(t, root, "Album/safe.png", data)
+	private := writeInput(t, root, ".gallerygo/variants/private.png", data)
+	if err := os.Symlink("../.gallerygo/variants/private.png", filepath.Join(f.rootPath, "Album", "alias.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO albums(id,library_id,source_id,relative_path,source_name,display_name,created_at,updated_at) VALUES('album',?,?,'Album','Album','My album',0,0)`, f.source.LibraryID, f.source.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"safe", "alias"} {
+		if _, err := f.db.Exec(`INSERT INTO source_entries(id,source_id,relative_path,size_bytes,mtime_ns,updated_at) VALUES(?,?,?,1,0,0)`, id, f.source.ID, "Album/"+id+".png"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.db.Exec(`INSERT INTO media(id,album_id,source_entry_id,kind,file_name,current_revision_id,created_at,updated_at) VALUES(?,'album',?,'image',?,?,0,0)`, id, id, id+".png", id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.db.Exec(`INSERT INTO media_revisions(id,media_id,source_sha256,source_size,source_mtime_ns,version,created_at) VALUES(?,?,?,1,0,1,0)`, id, id, hashForTest()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.Exec(`INSERT INTO media_variants(id,revision_id,preset_key,preset_version,storage_path,mime,size_bytes,sha256,status,created_at) VALUES('old','alias','thumb_320',1,'private','image/webp',1,?,'ready',0)`, hashForTest()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`UPDATE albums SET cover_media_id='alias',cover_override_id='alias' WHERE id='album'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO ratings(user_id,album_id,rating,updated_at) VALUES(?,'album',4,0)`, f.owner.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, f.db, migrations.Files); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.VerifySchema(ctx, f.db, migrations.Files); err != nil {
+		t.Fatal(err)
+	}
+	service := media.New(f.db, f.auth, t.TempDir(), map[string]media.SourceRoot{"fixture": root})
+	acl := access.New(f.db, f.auth)
+	check := func(safe bool) {
+		t.Helper()
+		album, err := acl.Album(ctx, f.owner, "album")
+		if err != nil || album.Title != "My album" {
+			t.Fatal(album, err)
+		}
+		items, err := service.AlbumMedia(ctx, f.owner, "album", media.AlbumMediaFilter{}, media.AlbumMediaPosition{}, 10)
+		if err != nil || int64(len(items)) != album.MediaCount {
+			t.Fatal(items, album, err)
+		}
+		if safe {
+			if len(items) != 1 || items[0].ID != "safe" || album.CoverMediaID == nil || *album.CoverMediaID != "safe" {
+				t.Fatal("wrong verified projection", items, album)
+			}
+		} else if len(items) != 0 || album.CoverMediaID != nil {
+			t.Fatal("unverified cover or count", items, album)
+		}
+		for _, id := range []string{"safe", "alias"} {
+			if id == "safe" && safe {
+				continue
+			}
+			_, err := service.Get(ctx, f.owner, id)
+			walkError(t, err, sql.ErrNoRows)
+			_, err = service.Variants(ctx, f.owner, id, "", 10)
+			walkError(t, err, sql.ErrNoRows)
+		}
+	}
+	check(false)
+	lease, g := f.preparePublication(t, "full", ".")
+	if _, err := f.db.Exec(`CREATE TRIGGER abort_publish BEFORE UPDATE OF state ON inventory_generations WHEN NEW.state='published' BEGIN SELECT RAISE(ABORT,'test rollback'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.inventory.Publish(ctx, lease, g.ID); err == nil {
+		t.Fatal("expected publication rollback")
+	}
+	check(false)
+	if _, err := f.db.Exec(`DROP TRIGGER abort_publish`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.inventory.Publish(ctx, lease, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	link := filepath.Join(filepath.Dir(private), "linked.png")
+	if err := os.Link(original, link); err != nil {
+		t.Fatal(err)
+	}
+	g = f.publish(t, "full", ".")
+	check(false)
+	job, err := f.queue.Get(ctx, g.JobID)
+	if err != nil || job.Status != "failed" || job.Failed != 1 {
+		t.Fatal("ambiguous input not reported", job, err)
+	}
+	var issues int
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM job_issues WHERE job_id=? AND error_code='UNSAFE_ENTRY'`, g.JobID).Scan(&issues); err != nil || issues != 1 {
+		t.Fatal(issues, err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(t, "full", ".")
+	check(true)
+	var retained bool
+	if err := f.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM ratings WHERE album_id='album' AND rating=4) AND EXISTS(SELECT 1 FROM albums WHERE cover_override_id='alias') AND EXISTS(SELECT 1 FROM media_variants WHERE id='old' AND status='ready')`).Scan(&retained); err != nil || !retained {
+		t.Fatal("lost retained data", err)
+	}
+	for _, file := range []string{original, private} {
+		if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, data) {
+			t.Fatal("fixture changed", err)
+		}
+	}
+}
