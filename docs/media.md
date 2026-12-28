@@ -32,10 +32,10 @@ below is not a fallback for this path. New scanner inventories exclude
 source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-cross-
 mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
 from normal album/media reads and rejected as static-image worker inputs, but their
-rows are not deleted. Original downloads and static-image worker inputs reject older
-symlink aliases into the reserved tree and refuse source files reporting anything
-other than one link, including legitimate hard-linked originals. This conservative
-check does not identify old aliases in metadata or already-ready cached variants;
+rows are not deleted. Original downloads, static-image worker inputs and variant
+content reads reject symlink aliases into the reserved tree and refuse source files
+reporting anything other than one link, including legitimate hard-linked originals.
+These checks do not identify all historical aliases or hide their indexed metadata;
 change records and previously retained client data are not retracted. See the
 [hard-link decision](source-hardlink-policy.md). Safe source-local storage,
 complete protection for old indexes, and real filesystem verification remain release
@@ -716,7 +716,7 @@ nested mount crossings and fail closed on unsupported hosts or kernels; other
 confined relative symlinks may be followed when their source file has exactly one
 link. Original reads reject missing or ambiguous link-count evidence before any
 bytes, validators or range information are returned, and recheck it during streaming.
-This does not identify all aliases or hide previously indexed metadata and cached variants. Cache
+This does not identify all aliases or hide previously indexed metadata. Cache
 keys are immutable revision/preset/version/SHA-256 keys; a DB row cannot redirect a
 variant to another revision's storage key.
 
@@ -769,10 +769,19 @@ Range request produces 206.
 ## Availability, cancellation, and deployment
 
 A source outage returns `503 SOURCE_UNAVAILABLE` for originals and
-`503 VARIANT_UNAVAILABLE` for source-local previews. Indexed metadata and
-otherwise authorized legacy cached previews remain available. A missing or
-inconsistent variant file also returns `503 VARIANT_UNAVAILABLE`. These failures
-do not delete source files or reconcile away the index.
+`503 VARIANT_UNAVAILABLE` for both source-local and legacy cache previews. A
+missing or inconsistent variant file also returns `503 VARIANT_UNAVAILABLE`.
+The index, READY metadata and files are retained. Restore the source and marker,
+check source health and rescan if the configuration or inventory changed.
+
+**Compatibility change:** older cache records no longer authorize serving during
+an outage. Every legacy variant requires a current, verifiable original no larger
+than 64 MiB, even for non-image presets. An absent entry, stale configuration,
+unsafe alias, multiply linked cache file or unverified source blocks content, not
+just original downloads. An older entry without an inode identity must still pass
+all path, stat, single-link and full digest checks. A recorded identity must match.
+The server never substitutes original bytes or requires original-download rights
+for previews. See the [decision and limits](source-hardlink-policy.md).
 
 Source configuration is a strict allowlist:
 its name and canonical root must match the indexed source, its private path/marker
@@ -791,12 +800,12 @@ Before returning a strong SHA-256 ETag or evaluating conditional headers, each
 original or variant request hashes the complete opened file using a bounded buffer
 and compares it to the indexed representation hash. This includes HEAD, 304 and
 Range requests. After hashing, the server rechecks the rooted file identity, fresh
-authorization and the relevant source/revision pins. Originals and source-local
-previews also recheck the source root and marker. Hashing occurs outside SQLite transactions. Each media
+authorization and the relevant source/revision pins. All content requests recheck
+the source root and marker. Hashing occurs outside SQLite transactions. Each media
 service allows four concurrent verifications; waiting requests honor cancellation.
 
 This correctness-first policy can make every Range seek, HEAD or 304 read the entire
-source or cache file. Large files, concurrent clients and slow NAS links can cause
+original and, for previews, the entire variant too. Large files, concurrent clients and slow NAS links can cause
 substantial I/O and latency; a real deployment must measure the impact. Content
 streams do not inherit the 10-second metadata timeout. Writes have a 30-second
 refreshed idle deadline, and reads/seeks check cancellation and file identity, size

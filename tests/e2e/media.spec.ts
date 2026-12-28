@@ -195,7 +195,7 @@ test('real browser media decode, HEAD, single Range, and original policy share o
   }
 });
 
-test('an unavailable source preserves private ready previews and rejects old or mismatched variant IDs', async ({
+test('an unavailable source retains ready metadata but blocks cached bytes and rejects mismatched IDs', async ({
   account,
   administrator,
   page,
@@ -208,8 +208,14 @@ test('an unavailable source preserves private ready previews and rejects old or 
     await grant(administrator, account, `${prefix}-library`, groupID);
     await signIn(page, account);
     const variantURL = `/api/v2/media/${mediaID}/variants/${prefix}-media-variant/content`;
-    const ready = await context.request.get(variantURL);
-    expect(ready.status()).toBe(200);
+    const unavailable = await context.request.get(variantURL, { headers: { Range: 'bytes=0-3' } });
+    expect(unavailable.status()).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: 'VARIANT_UNAVAILABLE' });
+    expect(unavailable.headers()['content-range']).toBeUndefined();
+    const head = await context.request.head(variantURL, { headers: { 'If-None-Match': '*' } });
+    expect(head.status()).toBe(503);
+    expect(head.headers().etag).toBeUndefined();
+    expect(await head.body()).toHaveLength(0);
     const metadata = await context.request.get(`/api/v2/media/${mediaID}/variants`);
     expect(metadata.status()).toBe(200);
     const variants = (await metadata.json()) as components['schemas']['VariantPage'];
@@ -230,7 +236,8 @@ test('an unavailable source preserves private ready previews and rejects old or 
     const ownOther = await context.request.get(
       `/api/v2/media/${prefix}-other-media/variants/${prefix}-other-media-variant/content`,
     );
-    expect(ownOther.status()).toBe(200);
+    expect(ownOther.status()).toBe(503);
+    expect(await ownOther.json()).toMatchObject({ code: 'VARIANT_UNAVAILABLE' });
   } finally {
     await removeGroup(administrator, groupID);
   }

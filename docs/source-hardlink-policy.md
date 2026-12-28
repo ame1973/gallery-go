@@ -1,15 +1,15 @@
 # Decision: ambiguous source hard links
 
-**Status:** interim fail-closed protection for original downloads and prepared
-still-image inputs, not complete old-index repair or NAS acceptance.
+**Status:** interim fail-closed protection for originals, variant content and
+prepared still-image inputs, not complete old-index repair or NAS acceptance.
 
 ## Context
 
 An indexed path outside a source's `.gallerygo/` can name the same inode as a
 private artifact inside that directory. A relative-path or symlink check cannot
 identify that relationship. Download permission for an indexed original must not
-silently authorize a reserved artifact. Existing indexed metadata and cached
-variants for old aliases remain a separate unresolved exposure.
+silently authorize a reserved artifact. A valid cache digest alone says nothing
+about whether the indexed source is an alias into private storage.
 
 ## Decision and compatibility
 
@@ -32,6 +32,18 @@ detected before a response returns `503 SOURCE_UNAVAILABLE`; a change detected
 during streaming interrupts the response. Neither case uses a public copy or a
 cache fallback.
 
+### Legacy cache compatibility
+
+Previously a READY cache file could be read while the source was unavailable.
+Without the live source the server cannot exclude an indexed alias. Prefer a
+recoverable `503 VARIANT_UNAVAILABLE` over disclosing those bytes or validators.
+Require a healthy, current source and recheck its marker, confined original and
+full revision hash within the same 64 MiB input budget as still previews. This
+also blocks larger legacy inputs and records without an indexed source entry.
+Require a single link on the cached representation too. Retain both the cache
+and the READY row so qualifying reads can resume when the source is restored.
+No new download authority, migration or on-disk conversion is involved.
+
 ## Limits
 
 A reported link count of one is only a conservative point-in-time observation; it
@@ -41,8 +53,8 @@ filesystem-wide alias inventory or an atomic snapshot. Path/mount aliasing outsi
 the verified namespace, concurrent privileged filesystem changes, network filesystem
 semantics and uninterruptible I/O need separate analysis and target-filesystem tests.
 
-This decision does not remove or hide already indexed metadata, old ready cached
-variants, retained change records or data already received by clients. Do not expose
+This decision does not establish how historical cache files were produced or
+hide indexed metadata, READY listings, retained changes or prior client copies. Do not expose
 sensitive sources or call the old-alias or 1.0 release gate complete on this basis.
 A future approach that safely supports ordinary hard links requires explicit source
 provenance, race-resistant verification and compatible real-filesystem evidence.

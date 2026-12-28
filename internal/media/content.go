@@ -19,6 +19,7 @@ import (
 	"syscall"
 
 	"gallerygo/internal/auth"
+	"gallerygo/internal/sandbox"
 )
 
 var presetPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -173,7 +174,7 @@ func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID
 	}
 	// No filesystem I/O runs while holding SQLite's writer transaction.
 	canonical, err := VariantPath(state.revision, state.preset, state.presetVersion, state.hash, state.contentType)
-	local := state.source.sourceID != ""
+	local := strings.HasPrefix(state.storage, sourceStillPrefix)
 	if err != nil || state.size < 1 || (local && state.storage != sourceStillPrefix+canonical) ||
 		(!local && (state.storage != canonical || !filepath.IsAbs(s.cacheRoot))) {
 		return nil, ErrVariantUnavailable
@@ -222,7 +223,7 @@ func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID
 	}
 	contentType := safeMIME(state.contentType)
 	filename := strings.TrimSuffix(baseName(state.name), path.Ext(baseName(state.name))) + "." + mediaExtensions[contentType]
-	content := &Content{MIME: contentType, Filename: filename, ETag: `"sha256-` + state.hash + `"`, Size: state.size, file: file, info: info, ctx: ctx}
+	content := &Content{MIME: contentType, Filename: filename, ETag: `"sha256-` + state.hash + `"`, Size: state.size, file: file, info: info, ctx: ctx, singleLinkOnly: true}
 	if err := content.verifyDigest(state.hash); err != nil {
 		file.Close()
 		if ctx.Err() != nil {
@@ -230,6 +231,17 @@ func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID
 		}
 		return nil, fmt.Errorf("%w: %w", ErrVariantUnavailable, err)
 	}
+	// Verify the source after the cache hash, outside SQLite and under the
+	// same verification slot. Never return the original descriptor to a viewer.
+	input, err := openIndexedInputFile(ctx, state.source, s.sources[state.source.sourceName], sandbox.StillInputBytes)
+	if err != nil {
+		file.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrVariantUnavailable
+	}
+	defer input.close()
 	if err := content.sameNamedFile(root, state.storage); err != nil {
 		file.Close()
 		if ctx.Err() != nil {

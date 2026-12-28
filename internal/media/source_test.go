@@ -35,12 +35,8 @@ func TestOriginalRequiresExactRootMarkerPinAndActiveSource(t *testing.T) {
 		}
 		_, err := f.svc.OpenOriginal(t.Context(), f.reader, f.mediaID)
 		requireError(t, err, ErrSourceUnavailable)
-		// An unavailable root does not revoke an otherwise authorized ready cache.
-		preview, err := f.svc.OpenVariant(t.Context(), f.reader, f.mediaID, "variant")
-		if err != nil {
-			t.Fatal("root pin failure removed cached preview access", err)
-		}
-		preview.Close()
+		_, err = f.svc.OpenVariant(t.Context(), f.reader, f.mediaID, "variant")
+		requireError(t, err, ErrVariantUnavailable)
 	}
 	if _, err := f.db.Exec(`UPDATE sources SET root_config_sha256=?,is_active=0 WHERE id='source'`, (SourceRoot{Path: f.source, Marker: ".mount-marker"}).Signature()); err != nil {
 		t.Fatal(err)

@@ -1414,7 +1414,7 @@ export interface paths {
         };
         /**
          * List latest ready presets for the current media revision
-         * @description URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants and other revisions are not advertised. Offline downloads remain disabled.
+         * @description URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants and other revisions are not advertised. READY metadata can remain visible while content is unavailable; the list does not verify files. Offline downloads remain disabled.
          */
         get: operations["listVariants"];
         put?: never;
@@ -1444,7 +1444,7 @@ export interface paths {
         };
         /**
          * Read an authorized ready variant from the current revision
-         * @description Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
+         * @description Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. Legacy cache reads also require a healthy configured source, readable marker, and matching confined single-linked original up to 64 MiB. An unverifiable source or artifact returns 503 VARIANT_UNAVAILABLE without media validators. Preview access does not grant original download. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
          */
         get: operations["getVariantContent"];
         put?: never;

@@ -41,11 +41,11 @@ owning source's `.gallerygo/tmp/` and `.gallerygo/variants/`. The scanner exclud
 that source-root tree and confined symlinks into it. Legacy ready variants
 still use `cache_root`; it is not a fallback for source-local files.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
-reads; original downloads and static-image input preparation also reject symlinks
-into that tree. Those source reads now fail closed when the opened file reports a
-link count other than one, including for legitimate hard-linked originals. This does
-not identify old aliases in metadata or ready cached variants; those rows, change
-records and previously retained client data can remain visible. Protection of old
+reads. Original downloads, preview reads and static-image preparation reject symlinks
+into that tree and originals with a link count other than one. **Upgrade note:**
+legacy cached previews now require a healthy source and a verifiable original up
+to 64 MiB. Outages block preview bytes, not the index. Old alias metadata, READY
+listings, change records and previously retained client data can remain visible. Protection of old
 indexes and verification on the target NAS remain release blockers. See
 [source scanning](docs/sources.md).
 

@@ -414,11 +414,11 @@ func TestSourceHealthRegistryMarkerPathsAndRevisionSignaturesFailClosed(t *testi
 	}
 	_, err := f.svc.OpenOriginal(t.Context(), f.reader, f.mediaID)
 	requireError(t, err, ErrSourceUnavailable)
-	cached, err := f.svc.OpenVariant(t.Context(), f.reader, f.mediaID, "variant")
-	if err != nil {
-		t.Fatal("source outage must not remove an authorized ready cache variant", err)
+	_, err = f.svc.OpenVariant(t.Context(), f.reader, f.mediaID, "variant")
+	requireError(t, err, ErrVariantUnavailable)
+	if cached, err := os.ReadFile(f.variant); err != nil || !bytes.Equal(cached, f.data) {
+		t.Fatal("marker loss changed the retained cache", err)
 	}
-	cached.Close()
 }
 
 func TestSourceSymlinksSpecialFilesAndChangesDuringReads(t *testing.T) {

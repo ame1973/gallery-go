@@ -67,6 +67,12 @@ func (s *Service) variantContentStateFor(ctx context.Context, current auth.Sessi
 			return variantContentState{}, ErrVariantUnavailable
 		}
 		state.source = snap
+	} else {
+		// A legacy READY row alone cannot rule out an indexed artifact alias.
+		state.source, err = s.currentVariantSourceTx(ctx, tx, mediaID, state.revision, sandbox.StillInputBytes)
+		if err != nil {
+			return variantContentState{}, ErrVariantUnavailable
+		}
 	}
 	if err := tx.Rollback(); err != nil {
 		return variantContentState{}, err

@@ -297,8 +297,12 @@ func TestMediaHTTPMetadataReadyOwnershipAndSourceOutage(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectCode(t, mediaRequest(f.reader, "GET", f.originalURL, nil), 503, "SOURCE_UNAVAILABLE")
-	if w := mediaRequest(f.reader, "GET", f.variantURL, nil); w.Code != 200 {
-		t.Fatal("source outage removed readable private cache", w.Body.String())
+	expectCode(t, mediaRequest(f.reader, "GET", f.variantURL, nil), 503, "VARIANT_UNAVAILABLE")
+	if _, err := f.db.Exec(`UPDATE sources SET state='healthy'`); err != nil {
+		t.Fatal(err)
+	}
+	if w := mediaRequest(f.reader, "GET", f.variantURL, nil); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), f.data) {
+		t.Fatal("source recovery did not restore the cached preview", w.Code)
 	}
 	if err := os.Remove(f.variant); err != nil {
 		t.Fatal(err)

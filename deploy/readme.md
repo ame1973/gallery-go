@@ -147,11 +147,11 @@ It does not use Compose volumes or test the actual NAS or a physical phone.
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal
-reads. Original downloads and static-image inputs reject symlinks into that tree
-using the same Linux source-open restrictions. Original downloads and still inputs
-also refuse files reporting anything other than one link, including legitimate
-hard-linked originals. Old rows, metadata and ready cached variants for aliases can
-remain; change records and data already retained by clients are not retracted. Keep current source mounts read-only
+reads. Original downloads, preview reads and static-image inputs reject symlinks
+into that tree and files reporting anything other than one link, including legitimate
+hard-linked originals. After upgrade even legacy cached previews require a healthy,
+verifiable source and original up to 64 MiB. Outages block delivery without deleting
+files or rows. Old alias metadata, change records and prior client copies can remain. Keep current source mounts read-only
 and use only disposable development media until source-local storage, complete
 old-index protection and scan behavior are verified on the target NAS.
 

@@ -47,6 +47,15 @@ func readStillMarker(ctx context.Context, root *os.Root, name string) (fs.FileIn
 }
 
 func openStillInputFile(ctx context.Context, snapshot stillInputSnapshot, configured SourceRoot, maxBytes int64) (*stillInputFile, error) {
+	if snapshot.fileIdentity == "" {
+		return nil, errStillInput
+	}
+	return openIndexedInputFile(ctx, snapshot, configured, maxBytes)
+}
+
+// Pre-inventory entries may lack a recorded inode. Only the legacy reader
+// accepts that case, still requiring a stable confined file and full digest.
+func openIndexedInputFile(ctx context.Context, snapshot stillInputSnapshot, configured SourceRoot, maxBytes int64) (*stillInputFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -80,7 +89,7 @@ func openStillInputFile(ctx context.Context, snapshot stillInputSnapshot, config
 		return fail(err)
 	}
 	input.file, input.fileInfo, input.stamp = file, info, stillFileStamp(info)
-	if info.Size() != snapshot.size || info.ModTime().UnixNano() != snapshot.mtime || stillFileIdentity(info) != snapshot.fileIdentity || input.stamp == "" {
+	if info.Size() != snapshot.size || info.ModTime().UnixNano() != snapshot.mtime || (snapshot.fileIdentity != "" && stillFileIdentity(info) != snapshot.fileIdentity) || input.stamp == "" {
 		return fail(errStillInput)
 	}
 	if err := verifyStillInputFile(ctx, input, snapshot, configured, maxBytes); err != nil {

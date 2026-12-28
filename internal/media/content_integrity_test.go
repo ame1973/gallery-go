@@ -259,8 +259,8 @@ func TestContentStateRechecksVersionsVisibilityAndOriginalPolicy(t *testing.T) {
 	if err := f.svc.requireOriginalContentState(t.Context(), f.reader, f.mediaID, original); !errors.Is(err, ErrSourceUnavailable) {
 		t.Fatal("source outage retained the original state", err)
 	}
-	if err := f.svc.requireVariantContentState(t.Context(), f.reader, f.mediaID, "variant", variant); err != nil {
-		t.Fatal("source outage hid an otherwise current cached variant", err)
+	if err := f.svc.requireVariantContentState(t.Context(), f.reader, f.mediaID, "variant", variant); !errors.Is(err, ErrVariantUnavailable) {
+		t.Fatal("source outage retained the cached variant read authority", err)
 	}
 	if _, err := f.db.Exec(`UPDATE sources SET state='healthy' WHERE id='source'`); err != nil {
 		t.Fatal(err)

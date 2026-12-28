@@ -26,12 +26,12 @@ not establish behavior on a real NAS.
 
 Directly indexed source-root `.gallerygo/` album and media paths from an older
 build are hidden from normal album/media reads and content requests, and rejected
-as static-image worker inputs. Original downloads and still-image preparation also
-reject old symlink aliases into the reserved tree. Original downloads and still-image
-inputs also fail closed unless the source inode reports exactly one link; this
+as static-image worker inputs. Original downloads, preview content reads and still-image
+preparation reject old symlink aliases into the reserved tree. They also fail
+closed unless the source inode reports exactly one link; this
 conservatively blocks legitimate hard-linked originals as well. See the
 [hard-link decision](source-hardlink-policy.md). Their database rows are not
-deleted; metadata or already-ready cached variants for aliases can remain visible.
+deleted; indexed metadata for aliases, including READY listings, can remain visible.
 Change records and data already retained by clients are not retracted. Do not connect sensitive sources
 or rely on those prior entries as safe originals. Complete protection for old
 indexes and NAS verification remain release blockers.
@@ -314,8 +314,9 @@ changing YAML roots/markers, restart relevant processes with consistent config a
 PATCH the same `root_name` with its current ETag to explicitly adopt a changed pin.
 Old processes cannot publish or serve originals under a mismatched pin. Original
 entries also require the current configuration epoch; a root probe alone cannot
-make an older inventory authoritative. Authorized cached previews can survive an
-outage while the source remains active and its library relationships consistent.
+make an older inventory authoritative. Preview content, including previously cached
+variants, now requires a healthy, verifiable source. Outages retain the index and
+cached files without authorizing their delivery.
 
 ## Check reachability, not inventory
 

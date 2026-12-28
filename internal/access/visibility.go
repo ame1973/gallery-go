@@ -30,8 +30,8 @@ const AlbumVisible = `l.is_active=1 AND ` + store.AlbumSourceOutsideArtifacts + 
  WHERE aa.album_id=a.id AND ug.user_id=viewer.id)))))`
 
 // A source reassignment must not expose old albums or media through the previous
-// library's grants. Availability is separate: ready cached variants can remain
-// readable during a source outage, but inconsistent source relationships deny all.
+// library's grants. Availability is separate: indexed metadata can remain visible
+// during an outage, but inconsistent source relationships deny all.
 const MediaVisible = AlbumVisible + ` AND ` + store.MediaSourceConsistent
 
 func (s *Service) Libraries(ctx context.Context, current auth.Session, after string, limit int) ([]Library, error) {

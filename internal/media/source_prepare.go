@@ -24,7 +24,7 @@ type stillInputSnapshot struct {
 	mediaID, albumID, libraryID, entryID, sourceID, sourceName             string
 	rootPath, rootSignature, relative, fileIdentity, hash, metadata        string
 	mediaVersion, entryVersion, sourceConfig, revisionVersion, size, mtime int64
-	revision                                                               string
+	revision, kind                                                         string
 }
 
 func (snap stillInputSnapshot) String() string {
@@ -125,24 +125,37 @@ func (s *Service) stillInputInTx(ctx context.Context, tx *sql.Tx, q *jobs.Queue,
 	return snap, inspection, nil
 }
 
-// currentStillTx binds indexed source and revision, never access. Callers must
-// separately require either a live job lease or current media visibility.
-func (s *Service) currentStillTx(ctx context.Context, tx *sql.Tx, mediaID, revision, key string, maxBytes int64) (stillInputSnapshot, Inspection, error) {
+// currentVariantSourceTx pins the indexed source of a variant, not permission
+// to download the original. Callers require media visibility or a live job lease.
+func (s *Service) currentVariantSourceTx(ctx context.Context, tx *sql.Tx, mediaID, revision string, maxBytes int64) (stillInputSnapshot, error) {
 	var snap stillInputSnapshot
-	err := tx.QueryRowContext(ctx, `SELECT m.id,m.album_id,a.library_id,e.id,src.id,src.name,src.root_path,src.root_config_sha256,e.relative_path,e.file_identity,COALESCE(e.sha256,''),m.metadata_json,m.version,e.version,src.config_version,r.version,r.source_size,r.source_mtime_ns,r.id
+	err := tx.QueryRowContext(ctx, `SELECT m.id,m.album_id,a.library_id,e.id,src.id,src.name,src.root_path,src.root_config_sha256,e.relative_path,e.file_identity,COALESCE(e.sha256,''),m.metadata_json,m.version,e.version,src.config_version,r.version,r.source_size,r.source_mtime_ns,r.id,m.kind
  FROM media m JOIN albums a ON a.id=m.album_id JOIN libraries l ON l.id=a.library_id
  JOIN source_entries e ON e.id=m.source_entry_id AND e.source_id=a.source_id
  JOIN sources src ON src.id=e.source_id AND src.library_id=l.id
  JOIN media_revisions r ON r.id=m.current_revision_id AND r.media_id=m.id
- WHERE m.id=? AND r.id=? AND m.kind='image' AND m.availability='available' AND e.availability='present'
+ WHERE m.id=? AND r.id=? AND m.availability='available' AND e.availability='present'
  AND src.is_active=1 AND l.is_active=1 AND src.state='healthy' AND e.source_config_version=src.config_version
  AND r.source_sha256=e.sha256 AND r.source_size=e.size_bytes AND r.source_mtime_ns=e.mtime_ns
- AND `+store.AlbumSourceOutsideArtifacts+` AND `+store.MediaSourceConsistent, mediaID, revision).Scan(&snap.mediaID, &snap.albumID, &snap.libraryID, &snap.entryID, &snap.sourceID, &snap.sourceName, &snap.rootPath, &snap.rootSignature, &snap.relative, &snap.fileIdentity, &snap.hash, &snap.metadata, &snap.mediaVersion, &snap.entryVersion, &snap.sourceConfig, &snap.revisionVersion, &snap.size, &snap.mtime, &snap.revision)
+ AND `+store.AlbumSourceOutsideArtifacts+` AND `+store.MediaSourceConsistent, mediaID, revision).Scan(&snap.mediaID, &snap.albumID, &snap.libraryID, &snap.entryID, &snap.sourceID, &snap.sourceName, &snap.rootPath, &snap.rootSignature, &snap.relative, &snap.fileIdentity, &snap.hash, &snap.metadata, &snap.mediaVersion, &snap.entryVersion, &snap.sourceConfig, &snap.revisionVersion, &snap.size, &snap.mtime, &snap.revision, &snap.kind)
+	if err != nil {
+		return stillInputSnapshot{}, err
+	}
+	root, ok := s.sources[snap.sourceName]
+	if !ok || root.Path != snap.rootPath || root.Signature() != snap.rootSignature || !localPath(root.Marker) || !localPath(snap.relative) || len(snap.relative) > 4096 || !validHash(snap.hash) || snap.size < 1 || snap.size > maxBytes || snap.mediaVersion < 1 || snap.entryVersion < 1 || snap.sourceConfig < 1 || snap.revisionVersion < 1 {
+		return stillInputSnapshot{}, errStillInput
+	}
+	return snap, nil
+}
+
+// currentStillTx binds indexed source and revision, never access. Callers must
+// separately require either a live job lease or current media visibility.
+func (s *Service) currentStillTx(ctx context.Context, tx *sql.Tx, mediaID, revision, key string, maxBytes int64) (stillInputSnapshot, Inspection, error) {
+	snap, err := s.currentVariantSourceTx(ctx, tx, mediaID, revision, maxBytes)
 	if err != nil {
 		return stillInputSnapshot{}, Inspection{}, err
 	}
-	root, ok := s.sources[snap.sourceName]
-	if !ok || root.Path != snap.rootPath || root.Signature() != snap.rootSignature || !localPath(root.Marker) || !localPath(snap.relative) || len(snap.relative) > 4096 || snap.fileIdentity == "" || !validHash(snap.hash) || snap.size < 1 || snap.size > maxBytes || snap.mediaVersion < 1 || snap.entryVersion < 1 || snap.sourceConfig < 1 || snap.revisionVersion < 1 {
+	if snap.kind != "image" || snap.fileIdentity == "" {
 		return stillInputSnapshot{}, Inspection{}, errStillInput
 	}
 	var inspection Inspection
