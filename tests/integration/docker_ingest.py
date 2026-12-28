@@ -819,7 +819,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
                "/app/config/integration.yaml", "--username", "owner", "--password-stdin", input=secret + "\n")
         if browser:
             fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
-                       "device": "Desktop Chrome" if embedded else "Pixel 7"}
+                       "fixtureRoot": str(directory.resolve()), "device": "Desktop Chrome" if embedded else "Pixel 7"}
             subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
                            input=json.dumps(fixture), text=True, timeout=100, check=True)
             assert not list((gallery / "tmp").iterdir())
@@ -994,7 +994,7 @@ def main():
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
-            if options == ["--compose-previews"] and not __debug__:
+            if options in (["--compose-previews"], ["--browser"]) and not __debug__:
                 raise SystemExit("require enabled verification assertions")
             run(image, Path(temporary), embedded, bool(options), options == ["--browser"],
                 compose=options == ["--compose-previews"])

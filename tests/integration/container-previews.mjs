@@ -1,9 +1,10 @@
 // Driven only by docker_ingest.py with a fresh loopback proxy and disposable database.
 import { chromium, devices, expect } from '@playwright/test';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
-const { origin, certificate, device, password } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, certificate, device, password, fixtureRoot } = JSON.parse(readFileSync(0, 'utf8'));
 if (
   !/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
   !['Desktop Chrome', 'Pixel 7'].includes(device)
@@ -110,6 +111,68 @@ async function decoded(image, dimensions) {
   expect(actual.size).toEqual(dimensions);
   return new URL(actual.url);
 }
+async function retryMissingDisplay(page, item, path) {
+  const variantsPath = `/media/${item.id}/variants`;
+  const variants = await get(page, variantsPath);
+  const display = variants.items.find((v) => v.preset_key === 'display_1920');
+  expect(display.revision_id).toBe(item.revision);
+  expect(display.content_url).toBe(path.split('?')[0]);
+  expect(display.mime).toBe('image/webp');
+  // Only move a verified artifact inside this run's private temporary tree.
+  expect(basename(fixtureRoot)).toMatch(/^gallerygo-container-ingest-[a-z0-9_]+$/);
+  expect(readFileSync(join(fixtureRoot, 'tls.pem'), 'utf8')).toBe(certificate);
+  expect(item.revision).toMatch(/^[a-f0-9-]{36}$/);
+  expect(String(display.preset_version)).toMatch(/^[1-9][0-9]*$/);
+  expect(display.sha256).toMatch(/^[a-f0-9]{64}$/);
+  const file = join(
+    fixtureRoot,
+    'source/.gallerygo/variants',
+    item.revision,
+    'display_1920',
+    String(display.preset_version),
+    `${display.sha256}.webp`,
+  );
+  expect(realpathSync(file)).toBe(file);
+  const before = lstatSync(file);
+  expect(before.isFile() && before.nlink === 1 && before.size < 1024 * 1024).toBe(true);
+  const digest = () => createHash('sha256').update(readFileSync(file)).digest('hex');
+  expect(digest()).toBe(display.sha256);
+  const held = `${file}.held`;
+  expect(lstatSync(held, { throwIfNoEntry: false })).toBeUndefined();
+  const retry = button(page, 'Retry preview');
+  const image = page.getByRole('img', { name: `Preview of ${item.file_name}` });
+  const originals = [];
+  const track = (request) => {
+    if (new URL(request.url()).pathname.endsWith('/original')) originals.push(request.method());
+  };
+  page.on('request', track);
+  renameSync(file, held);
+  try {
+    const missing = page.waitForResponse((response) => response.url() === origin + path);
+    await page.reload();
+    expect((await missing).status()).toBe(503);
+    await expect(retry).toBeVisible();
+    await expect(page.getByText('Could not load the preview.')).toBeVisible();
+    await expect(image).toHaveCount(0);
+    await denied(page, path, 503);
+    expect(await get(page, variantsPath)).toEqual(variants);
+  } finally {
+    expect(lstatSync(file, { throwIfNoEntry: false })).toBeUndefined();
+    expect(lstatSync(held).ino).toBe(before.ino);
+    renameSync(held, file);
+  }
+  await retry.focus();
+  const restored = page.waitForResponse((response) => response.url() === origin + path);
+  await page.keyboard.press('Enter');
+  expect((await restored).status()).toBe(200);
+  expect((await decoded(image, [display.width, display.height])).href).toBe(origin + path);
+  await expect(retry).toHaveCount(0);
+  page.off('request', track);
+  expect(originals).toEqual([]);
+  expect(lstatSync(file).ino).toBe(before.ino);
+  expect(digest()).toBe(display.sha256);
+}
+
 async function browse(page, album, items) {
   const user = await get(page, '/auth/me');
   await link(page, 'Albums').click();
@@ -221,6 +284,7 @@ try {
   await regular.reload();
   await denied(regular, preview, 404);
   const paths = await browse(regular, album, items);
+  await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
   await denied(regular, `/api/v2/media/${items[0].id}/original`, 404);
   await select('Active library', library.id);
   await button(admin, 'Remove group library access').click();
@@ -236,7 +300,7 @@ try {
   await logout(admin);
   expect(errors).toEqual([]);
   console.log(
-    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, password rotation, logout, grants and revocation`,
+    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, grants and revocation`,
   );
 } finally {
   await browser.close();

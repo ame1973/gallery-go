@@ -238,8 +238,13 @@ creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
 then changes the administrator password and verifies that a second session loses
 preview access. It signs in with the new password, exercises regular-account
 grants, original denial and revocation, and checks the cookie absence response
-after logout.
-It does not use Compose volumes or test the actual NAS or a physical phone.
+after logout. While the regular user has access, the fixture temporarily renames
+one generated display WebP inside its own private variants directory. The test
+checks that the READY listing remains but GET, HEAD, Range and conditional reads
+return 503 without `ETag` or `Content-Range`. It restores the same file, retries
+with the keyboard and verifies decoding without an original download. The UI
+does not regenerate a missing file. This check does not use Compose volumes or
+test the actual NAS or a physical phone.
 
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
