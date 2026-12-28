@@ -99,10 +99,20 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         try:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             headers = {name: value for name, value in self.headers.items() if name.lower() not in excluded}
+            # Simulate broken forwarding only during anonymous checks, before sign-in.
+            fault = getattr(self.server, "check_fault", None)
+            if fault == "marker" and headers.get("Cookie", "").startswith("__Host-gallerygo_logout-"):
+                del headers["Cookie"]
+            if fault == "origin" and "Origin" in headers:
+                headers["Origin"] = f"https://127.0.0.1:{self.server.server_port}"
             connection.request(self.command, self.path, body=body, headers=headers)
             response = connection.getresponse()
             data = response.read()
             self.send_response(response.status)
+            if fault != "hsts":
+                self.send_header("Strict-Transport-Security", "max-age=86400")
+            if fault == "cache":
+                self.send_header("Cache-Control", "public")
             for name, value in response.getheaders():
                 if name.lower() not in excluded | {"content-length"}:
                     self.send_header(name, value)
@@ -434,6 +444,31 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             docker("volume", "rm", volume)
 
 
+def check_proxy_cli(proxy, origin, certificate):
+    script = Path(__file__).resolve().parents[2] / "deploy" / "check_proxy.py"
+
+    def run(*args, failure=None):
+        result = subprocess.run([sys.executable, "-I", str(script), *args],
+                                capture_output=True, text=True, timeout=15)
+        if failure:
+            assert result.returncode == 1 and failure in result.stderr and not result.stdout, failure
+        else:
+            assert result.returncode == 0 and result.stdout.startswith("PASS:"), result.stderr
+
+    run(origin.replace("https:", "http:"), failure="HTTPS origin only")
+    run(origin + "/login", failure="HTTPS origin only")
+    run(origin, failure="certificate verification failed")
+    try:
+        for fault, message in (("hsts", "HSTS"), ("cache", "Cache-Control"),
+                               ("marker", "Logout marker"), ("origin", "Opaque Origin")):
+            proxy.check_fault = fault
+            run(origin, str(certificate), failure=message)
+    finally:
+        proxy.check_fault = None
+    run(origin, str(certificate))
+    print("PASS: HTTPS proxy check and detection of TLS, HSTS, cache, marker and Origin failures")
+
+
 def compose_drill(image, source, config, proxy, origin, certificate, previews, embedded):
     # Always use the checked-in model, never a local override, .env or existing project.
     project = "gallerygo-check-" + uuid.uuid4().hex
@@ -574,6 +609,8 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             start("app")
         else:
             start("app", "worker")
+        if not previews:
+            check_proxy_cli(proxy, origin, certificate)
         api = API(origin, certificate)
         api.request("GET", "/albums", status=401)
         user, _ = api.request("POST", "/auth/login", {"username": "owner", "password": password})

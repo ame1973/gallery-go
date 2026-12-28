@@ -383,6 +383,36 @@ remain Secure/HttpOnly/host-only. The application shell receives a fresh style
 nonce per response so Radix's scroll locking works without unsafe-inline or
 unsafe-eval CSP exceptions; never cache HTML independently of its CSP header.
 
+### Check the HTTPS proxy before signing in
+
+On a trusted client with Python 3, check **your own** deployment using its exact
+browser origin (lowercase ASCII host, no trailing slash or default `:443`).
+Use the system trust store or pass a verified CA certificate bundle for this
+command only. Never supply a private key, password, cookie or URL with user info.
+
+```sh
+timeout 40s python3 -I deploy/check_proxy.py https://localhost:8443
+# Alternatively, for a private CA:
+timeout 40s python3 -I deploy/check_proxy.py https://localhost:8443 /path/to/trusted-ca.pem
+```
+
+The check connects directly, verifies the certificate and hostname, and does
+not follow redirects. It sends three anonymous `GET /api/v2/auth/me` requests
+(no cookie, then an invalid synthetic session and logout marker separately).
+The server should report `absent`, `conflict`, `conflict` on the three 401s.
+Two `POST /api/v2/auth/login` requests with `{}` check that the configured Origin
+reaches validation (422) while `Origin: null` is rejected (403). These are expected
+errors, not sign-in attempts with a password. No browser cookies are read or stored.
+
+The check expects the example's strict response profile: one positive HSTS
+`max-age` (optional `includeSubDomains` and `preload`), `Cache-Control: private,
+no-store`, no `Set-Cookie` and a small problem JSON response. On failure, check
+the indicated proxy header or compare `base_url` with the browser origin. Do not
+skip certificate checks. A pass does **not** verify actual cookie rotation,
+authenticated media, browser trust, every cache path, or that valid credentials
+are always forwarded. The [isolated Compose check](#isolated-compose-check)
+exercises this tool against a temporary test proxy, not Caddy or your deployment.
+
 ## Health and logs
 
 ```sh

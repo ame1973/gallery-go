@@ -128,7 +128,9 @@ Open `http://127.0.0.1:8080/status` for the non-sensitive connection check.
 For login, put a trusted TLS reverse proxy in front of port 8080 and use the exact
 HTTPS `base_url` (default `https://localhost:8443`). A local Caddy example is in
 [deploy/Caddyfile](deploy/Caddyfile); certificate trust instructions are in
-[deploy/readme.md](deploy/readme.md). Do not disable Secure cookies or Origin checks.
+[deploy/readme.md](deploy/readme.md). Before signing in, run the
+[credential-free HTTPS proxy check](deploy/readme.md#check-the-https-proxy-before-signing-in).
+Do not disable Secure cookies or Origin checks.
 
 Administrators can create active regular users under **Accounts**; these users
 start without library grants or original-download permission. Account details also
