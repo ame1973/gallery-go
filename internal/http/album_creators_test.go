@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -80,6 +81,71 @@ func TestAlbumCreatorHTTPModesHistoryScopesAndSourceOutage(t *testing.T) {
 		if strings.Contains(response.Body.String(), secret) {
 			t.Fatal("creator preference exposed private paths/pins", secret)
 		}
+	}
+}
+
+func TestAlbumCreatorHTTPRechecksVisibilityOnReplay(t *testing.T) {
+	f := albumCreatorHTTPFixture(t)
+	const path = "/api/v2/admin/albums/media-album/creator"
+	key := store.NewID()
+	body := map[string]string{"mode": "person", "person_id": "manual-creator"}
+	put := func() *httptest.ResponseRecorder {
+		return f.admin.request("PUT", path, body, `"album:media-album:1"`, key)
+	}
+	before := decodeResponse[access.AlbumCreator](t, put(), 200)
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
+	set := func(query string) {
+		t.Helper()
+		if _, err := f.db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`UPDATE albums SET label_pending=1 WHERE id='media-album'`)
+	expectCode(t, f.admin.request("GET", path, nil, "", ""), 404, "NOT_FOUND")
+	expectCode(t, put(), 404, "NOT_FOUND")
+	set(`UPDATE albums SET label_pending=0 WHERE id='media-album'; UPDATE sources SET is_active=0 WHERE id='media-source'`)
+	expectCode(t, put(), 404, "NOT_FOUND")
+	set(`UPDATE sources SET is_active=1 WHERE id='media-source'`)
+	if got := decodeResponse[access.AlbumCreator](t, put(), 200); !reflect.DeepEqual(got, before) {
+		t.Fatal("restoring visibility changed the original receipt", got)
+	}
+}
+
+func TestAlbumCreatorHTTPMasksUnverifiedIDsWithoutErasingPreferences(t *testing.T) {
+	f := albumCreatorHTTPFixture(t)
+	const path = "/api/v2/admin/albums/media-album/creator"
+	key := store.NewID()
+	body := map[string]string{"mode": "person", "person_id": "manual-creator"}
+	put := func() *httptest.ResponseRecorder {
+		return f.admin.request("PUT", path, body, `"album:media-album:1"`, key)
+	}
+	before := decodeResponse[access.AlbumCreator](t, put(), 200)
+	f.admin.csrf = csrfIdentity(t, f.http, f.admin.cookie)["token"]
+	if _, err := f.db.Exec(`UPDATE people SET label_pending=1 WHERE id='manual-creator';
+	 UPDATE people SET relative_path='.gallerygo/private' WHERE id='mapped-creator'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, response := range []*httptest.ResponseRecorder{f.admin.request("GET", path, nil, "", ""), put()} {
+		got := decodeResponse[access.AlbumCreator](t, response, 200)
+		if got.PersonID != nil || got.OverridePersonID != nil || got.MappedPersonID != nil || got.Mode != "person" || got.Version != before.Version {
+			t.Fatal("unverified creator IDs exposed or preference changed", response.Body.String(), got)
+		}
+	}
+	if _, err := f.db.Exec(`UPDATE people SET label_pending=0 WHERE id='manual-creator';
+	 UPDATE people SET relative_path='Mapped' WHERE id='mapped-creator'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, response := range []*httptest.ResponseRecorder{f.admin.request("GET", path, nil, "", ""), put()} {
+		if got := decodeResponse[access.AlbumCreator](t, response, 200); !reflect.DeepEqual(got, before) {
+			t.Fatal("redaction changed stored creator IDs or the receipt", got)
+		}
+	}
+	if _, err := f.db.Exec(`UPDATE people SET label_pending=1 WHERE id='mapped-creator'`); err != nil {
+		t.Fatal(err)
+	}
+	fresh := f.admin.request("PUT", path, map[string]string{"mode": "none"}, `"album:media-album:2"`, store.NewID())
+	if got := decodeResponse[access.AlbumCreator](t, fresh, 200); got.MappedPersonID != nil || got.Mode != "none" || got.Version != 3 {
+		t.Fatal("new command returned unverified fallback", got)
 	}
 }
 

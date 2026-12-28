@@ -51,6 +51,10 @@ func ProjectAlbumCreatorTx(ctx context.Context, tx *sql.Tx, source sql.NullStrin
 	default:
 		return selected, ErrCreatorMode
 	}
+	return verifiedCreatorID(ctx, tx, source, selected)
+}
+
+func verifiedCreatorID(ctx context.Context, tx *sql.Tx, source, selected sql.NullString) (sql.NullString, error) {
 	if !source.Valid || !selected.Valid {
 		return sql.NullString{}, nil
 	}
@@ -77,6 +81,24 @@ func albumCreatorInTx(ctx context.Context, tx *sql.Tx, viewer, id string) (album
 	return state, nil
 }
 
+// Keep the stored preference and receipt intact. A previously valid creator
+// may no longer be a verified identity in the album's current source.
+func visibleCreatorIDs(ctx context.Context, tx *sql.Tx, source sql.NullString, value AlbumCreator) (AlbumCreator, error) {
+	for _, id := range []**string{&value.PersonID, &value.MappedPersonID, &value.OverridePersonID} {
+		if *id == nil {
+			continue
+		}
+		verified, err := verifiedCreatorID(ctx, tx, source, sql.NullString{String: **id, Valid: true})
+		if err != nil {
+			return AlbumCreator{}, err
+		}
+		if !verified.Valid {
+			*id = nil
+		}
+	}
+	return value, nil
+}
+
 func (s *Service) AdminAlbumCreator(ctx context.Context, current auth.Session, id string) (AlbumCreator, error) {
 	tx, actor, err := s.adminTx(ctx, current)
 	if err != nil {
@@ -84,7 +106,10 @@ func (s *Service) AdminAlbumCreator(ctx context.Context, current auth.Session, i
 	}
 	defer tx.Rollback()
 	state, err := albumCreatorInTx(ctx, tx, actor.ID, id)
-	return state.value, err
+	if err != nil {
+		return AlbumCreator{}, err
+	}
+	return visibleCreatorIDs(ctx, tx, state.source, state.value)
 }
 
 func (s *Service) SetAlbumCreator(ctx context.Context, current auth.Session, id string, version int64, input AlbumCreatorRequest, key string) (AlbumCreator, error) {
@@ -115,13 +140,15 @@ func (s *Service) SetAlbumCreator(ctx context.Context, current auth.Session, id 
 		Input   AlbumCreatorRequest `json:"input"`
 	}{id, version, input})
 	command := store.Command{Actor: actor.ID, Key: key, Operation: "album.creator.set", Metadata: string(data)}
-	var result AlbumCreator
-	if found, err := command.Replay(ctx, tx, now, &result); found || err != nil {
-		return result, err
-	}
 	state, err := albumCreatorInTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return AlbumCreator{}, err
+	}
+	var result AlbumCreator
+	if found, err := command.Replay(ctx, tx, now, &result); err != nil {
+		return AlbumCreator{}, err
+	} else if found {
+		return visibleCreatorIDs(ctx, tx, state.source, result)
 	}
 	if state.value.Version != version {
 		return AlbumCreator{}, auth.ErrConflict
@@ -166,5 +193,9 @@ func (s *Service) SetAlbumCreator(ctx context.Context, current auth.Session, id 
 	if err := command.Save(ctx, tx, result, now); err != nil {
 		return AlbumCreator{}, err
 	}
-	return result, tx.Commit()
+	visible, err := visibleCreatorIDs(ctx, tx, updated.source, result)
+	if err != nil {
+		return AlbumCreator{}, err
+	}
+	return visible, tx.Commit()
 }

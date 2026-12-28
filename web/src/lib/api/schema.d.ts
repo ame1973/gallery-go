@@ -170,12 +170,12 @@ export interface paths {
         };
         /**
          * Read an album's current, mapped and explicit creator preferences
-         * @description Current administrator and shared album/library/source visibility required. Returns only opaque creator IDs, mode and shared album version, never source paths or labels. Mapped provenance is distinct from a manual choice. These IDs do not grant content or creator visibility; public Person aggregates still require current same-source visible albums. Mount loss alone does not prevent indexed metadata access.
+         * @description Current administrator and shared album/library/source visibility required. Returns only opaque creator IDs, mode and shared album version, never source paths or labels. IDs without a verified concrete path in the current source are masked as null without erasing preferences. Mapped provenance is distinct from a manual choice. These IDs do not grant content or creator visibility; public Person aggregates still require current same-source visible albums. Mount loss alone does not prevent indexed metadata access.
          */
         get: operations["getAlbumCreator"];
         /**
          * Select mapped, explicit person or no-creator classification
-         * @description Online administrator-only command with strong album If-Match, explicit Idempotency-Key and same-origin CSRF. Mapped mode restores the latest indexed fallback; person mode requires one concrete same-source creator; none explicitly unclassifies without deleting provenance. Missing/null/ambiguous fields are rejected. Scans preserve modes/preferences and whole-folder identity planning uses mapped provenance, never the manual override. Real changes co-commit preference/current projection/shared album version/complete album event/outbox/audit/receipt. A visible creator-graph change rotates affected library and administrator scopes with old-scope revokes, without changing grants or revoking valid sessions; preference-only/no-op changes do not rotate unchanged scopes. Matching canonical actor/key/target/body/original precondition returns historical IDs/version/ETag after later changes and still reauthorizes the admin. No source/library rehome, source writes, label merge, normalization or content grant.
+         * @description Online administrator-only command with strong album If-Match, explicit Idempotency-Key and same-origin CSRF. Mapped mode restores the latest indexed fallback; person mode requires one concrete same-source creator; none explicitly unclassifies without deleting provenance. Missing/null/ambiguous fields are rejected. Scans preserve modes/preferences and whole-folder identity planning uses mapped provenance, never the manual override. Real changes co-commit preference/current projection/shared album version/complete album event/outbox/audit/receipt. A visible creator-graph change rotates affected library and administrator scopes with old-scope revokes, without changing grants or revoking valid sessions; preference-only/no-op changes do not rotate unchanged scopes. Matching canonical actor/key/target/body/original precondition returns historical version/ETag after later changes only for a currently visible album and authorized admin. IDs no longer verified within the album's current source return null, including on replay. No source/library rehome, source writes, label merge, normalization or content grant.
          */
         put: operations["setAlbumCreator"];
         post?: never;
@@ -1979,7 +1979,7 @@ export interface components {
             person_id: string | null;
             /** @description Latest committed source-mapping fallback. Scans update provenance even while an override or explicit none mode remains active. */
             mapped_person_id: string | null;
-            /** @description Persisted explicit preference for person mode; null in mapped/none modes. It grants no content authority. */
+            /** @description Persisted explicit preference for person mode; null in mapped/none modes or when the ID is no longer verified within the current source. It grants no content authority. */
             override_person_id: string | null;
             /** Format: int64 */
             version: number;
@@ -2385,7 +2385,7 @@ export interface components {
                 "application/json": components["schemas"]["AlbumRating"];
             };
         };
-        /** @description Current or historical actor-receipted creator IDs/mode and shared album version. GET refreshes current state. */
+        /** @description Current or historical actor-receipted mode and shared album version. GET and PUT, including retries, require current album visibility. Creator IDs without a verified concrete path in the album's current source are returned as null without clearing preferences. GET refreshes current state. */
         AlbumCreator: {
             headers: {
                 ETag: components["headers"]["ResourceETag"];

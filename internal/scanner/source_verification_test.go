@@ -39,6 +39,15 @@ func inventorySetupBefore(t *testing.T, version string) inventoryFixture {
 }
 
 func TestSourceLabelUpgradeRequiresSafeMapping(t *testing.T) {
+	testSourceLabelUpgrade(t, false)
+}
+
+func TestSourceLabelUpgradeWithHiddenCreatorPreference(t *testing.T) {
+	testSourceLabelUpgrade(t, true)
+}
+
+func testSourceLabelUpgrade(t *testing.T, override bool) {
+	t.Helper()
 	ctx := t.Context()
 	f := inventorySetupBefore(t, "0038_")
 	mapping := library.Mapping{AlbumDepth: 2, PersonDepth: 1}
@@ -61,6 +70,11 @@ func TestSourceLabelUpgradeRequiresSafeMapping(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if override {
+		if _, err := f.db.Exec(`UPDATE albums SET person_mode='person',person_override_id='Alias',person_id='Alias' WHERE id='Safe'`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.Migrate(ctx, f.db, migrations.Files); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +86,19 @@ func TestSourceLabelUpgradeRequiresSafeMapping(t *testing.T) {
 		walkError(t, err, sql.ErrNoRows)
 	}
 	f.publish(t, "full", ".")
+	if override {
+		creator, err := acl.AdminAlbumCreator(ctx, f.owner, "Safe")
+		if err != nil || creator.Mode != "person" || creator.OverridePersonID != nil || creator.PersonID != nil || creator.MappedPersonID == nil || *creator.MappedPersonID != "Safe" {
+			t.Fatal("expected only the verified creator mapping", creator, err)
+		}
+		var stored string
+		if err := f.db.QueryRow(`SELECT person_override_id FROM albums WHERE id='Safe'`).Scan(&stored); err != nil || stored != "Alias" {
+			t.Fatal("lost the hidden preference", stored, err)
+		}
+		_, err = acl.Person(ctx, f.owner, "Alias")
+		walkError(t, err, sql.ErrNoRows)
+		return
+	}
 	people, err := acl.People(ctx, f.owner, "", 10)
 	if err != nil || len(people) != 1 || people[0].ID != "Safe" || people[0].Name != "Safe override" {
 		t.Fatal("unexpected creator projection", people, err)

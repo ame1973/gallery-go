@@ -35,6 +35,13 @@ Mount loss alone does not prevent committed indexed classification metadata.
 - `version` is the shared album metadata version. Display/cover/tag/policy edits and
   source scans can invalidate a precondition; refresh before a new command.
 
+For GET, a new PUT and a historical retry, each ID is returned only if it still
+identifies a concrete, verified path within the album's current source. A missing,
+unbound, foreign, reserved or pending creator appears as null, even in `person`
+mode. This masks the response only: it does not clear the stored preference or
+rewrite an earlier receipt. A person need not have a currently visible album to
+qualify for this administrator-only ID check.
+
 These opaque IDs are not labels, filesystem access or creator/media permissions.
 Public [Person lists, albums, counts and covers](people.md) still use current
 same-source album visibility. Equal folder labels never merge different identities.
@@ -89,8 +96,10 @@ changes the preference/version, not an unchanged graph's scopes. A complete no-o
 preserves business versions/events/scopes and saves only its receipt.
 
 Retry the same actor/key/canonical target/body/original precondition for the
-historical IDs/version/ETag, even after later choices or scans. A historical result
-is not current state; GET refreshes it. Reusing the key for another mode/target/body/
+historical version/ETag and still-verifiable IDs, even after later choices or scans.
+The album must still be visible: a pending album or inactive source returns 404
+even for an exact retry. A historical result is not current state; GET refreshes
+it. Reusing the key for another mode/target/body/
 precondition conflicts, and replay always requires a current administrator. New
 stale commands return 409; missing strong preconditions return 428 and invalid ones 400. Late scope/change/outbox/audit/receipt failures roll back the entire operation.
 
