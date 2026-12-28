@@ -4,6 +4,16 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 ## Unreleased
 
+### 1.0 local preview
+
+- Generate protected thumbnail and display WebPs for eligible JPEG/PNG sources
+  with opt-in container workers. Add a Compose launcher, an HTTPS proxy check
+  and browser controls to retry or check for a preview without fetching originals.
+- Migrations `0037`–`0040` restrict historical source visibility and record login
+  and logout ordering. Rescan after upgrading older indexes and preserve separate
+  credential and logout marker cookies. See the [preview notes](docs/1.0-preview.md)
+  for setup, compatibility, tested scope and unresolved security and NAS limitations.
+
 ### Added
 
 - Let administrators check a source's root and marker reachability in the browser;
@@ -254,8 +264,8 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 - An explicit original attachment link on the media-detail page for accounts with
   original-download permission. Optional account and revision comparisons reject
-  stale links without granting access or recording download statistics. Normal
-  preview generation, the full viewer and browser-wide session ordering remain open.
+  stale links without granting access or recording download statistics. The
+  full viewer and browser-wide session ordering remain open.
 
 - A bounded current-account random album sample for the future home screen, applying
   shared visibility before selection and returning ordinary authorized cards. Sampling

@@ -1,9 +1,9 @@
 # Container deployment and operations
 
-> This is an authentication/access/content-serving development build, not the
-> complete gallery. Keep it on a trusted development machine; native read-only scan
-> workers and readiness are available; complete codec processing, gallery/player
-> screens and offline downloads remain pending.
+> **Local development only.** For a working JPEG/PNG album with thumbnails and
+> display images, start with the [Compose preview example](#compose-preview-example).
+> The default setup below has no sources and does not generate previews. Use
+> only disposable media. See [1.0 preview scope and limitations](../docs/1.0-preview.md).
 
 ## Build and initialize
 

@@ -1,9 +1,9 @@
 # GalleryGo
 
-A self-hosted, NAS-first private gallery for photographs, animations, and video.
-Source files stay on your storage. The current development build keeps metadata
-and private staged artifacts separately; its target image-variant layout is not
-yet implemented.
+A self-hosted private gallery. The [1.0 local preview](docs/1.0-preview.md)
+lets you scan a small JPEG/PNG collection, browse albums and share them with
+selected accounts. Originals stay read-only. The optional container worker writes
+previews into each source's private `.gallerygo/` tree, not the metadata volume.
 
 **Development status:** the 1.0 product milestone is incomplete; this is not yet
 a production-ready private gallery. The existing API remains at `/api/v2`.
@@ -33,7 +33,7 @@ display variant, while gallery cards prefer thumbnails. Full home/management scr
 playback, and offline downloads are still being built.
 Do not expose this build to the Internet or connect sensitive media yet.
 
-**Local preview only:** on Linux, the [opt-in container setup](deploy/readme.md#source-local-image-storage-limitation)
+**Local preview only:** on Linux, the [opt-in Compose setup](deploy/readme.md#compose-preview-example)
 lets scans queue a thumbnail and display WebP for each eligible JPEG/PNG. Check
 **Jobs** for image preview results separately from scan completion, then reload
 the album. This is off by default. Temporary files and outputs stay in the
