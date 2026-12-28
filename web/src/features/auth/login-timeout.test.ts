@@ -20,11 +20,29 @@ afterEach(() => {
 });
 
 describe('bounded login request', () => {
-  it('returns a successful session and clears its deadline', async () => {
-    const fetch = vi.fn(async () => Response.json(user));
+  it('returns the confirmed session and clears the shared deadline', async () => {
+    const confirmed = { ...user, version: 2 };
+    const fetch = vi.fn(async (request: Request) =>
+      Response.json(request.method === 'POST' ? user : confirmed),
+    );
     vi.stubGlobal('fetch', fetch);
-    expect(await signIn(credentials)).toEqual(user);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await signIn(credentials)).toEqual(confirmed);
+    expect(fetch.mock.calls.map(([request]) => request.method)).toEqual(['POST', 'GET']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('includes a stalled confirmation in the original deadline and never repeats the POST', async () => {
+    const fetch = vi.fn(async (request: Request) => {
+      if (request.method === 'GET') return new Promise<Response>(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 10000));
+      return Response.json(user);
+    });
+    vi.stubGlobal('fetch', fetch);
+    const result = expect(signIn(credentials)).rejects.toMatchObject({ code: 'LOGIN_UNCERTAIN' });
+    await vi.advanceTimersByTimeAsync(15000);
+    await result;
+    expect(fetch.mock.calls.map(([request]) => request.method)).toEqual(['POST', 'GET']);
+    expect(fetch.mock.calls[1]![0].signal.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 

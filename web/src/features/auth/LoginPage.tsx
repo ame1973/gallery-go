@@ -57,29 +57,36 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const [contextChanged, setContextChanged] = useState(false);
   const form = useForm({ resolver: zodResolver(loginSchema) });
+  const rejectStale = async (observation: LoginAttempt['observation']) => {
+    setContextChanged(true);
+    if (observation.hintChanged()) requestSessionRevalidation();
+    else await refreshAfterStaleCompletion(queryClient);
+  };
   const login = useMutation({
     mutationFn: ({ input }: LoginAttempt) => signIn(input),
     retry: false,
-    onError: (error) => {
+    onError: (error, { observation }) => {
       if (error instanceof APIError && error.code === 'LOGIN_UNCERTAIN') {
+        if (!observation.unchanged()) {
+          void rejectStale(observation);
+          return;
+        }
+        // An explicit follow-up must not render a cached signed-in identity
+        // while waiting for the cookie to be checked again.
+        queryClient.removeQueries({ queryKey: ['auth', 'me'], exact: true, type: 'inactive' });
         void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       }
     },
     onSuccess: async (user, { observation }) => {
       const current = () => observation.unchanged();
-      const rejectStale = async () => {
-        setContextChanged(true);
-        if (observation.hintChanged()) requestSessionRevalidation();
-        else await refreshAfterStaleCompletion(queryClient);
-      };
       if (!validSessionActor(user) || !current()) {
-        await rejectStale();
+        await rejectStale(observation);
         return;
       }
       // Private query data never survives an accepted account change.
       await queryClient.cancelQueries();
       if (!current()) {
-        await rejectStale();
+        await rejectStale(observation);
         return;
       }
       queryClient.clear();

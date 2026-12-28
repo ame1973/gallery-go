@@ -148,6 +148,28 @@ describe('login completion identity', () => {
     expect(screen.queryByRole('heading', { name: 'Account security' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['a different account', replacement],
+    ['a different session', sameAccount],
+    ['a changed scope', { ...original, scope_id: 'changed-scope' }],
+    ['a missing session', null],
+  ] as const)(
+    'does not enter a protected page after an unannounced switch to %s',
+    async (_label, next) => {
+      const app = setup(original);
+      await startLogin(app.fetch);
+      app.setServer(next);
+      await app.finish(Response.json(original));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in could not be confirmed');
+      expect(screen.getByRole('link', { name: 'Check current session' })).toBeInTheDocument();
+      expect(app.client.getQueryData(['auth', 'me'])).toBeUndefined();
+      expect(app.fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
+        '/api/v2/auth/login',
+        '/api/v2/auth/me',
+      ]);
+    },
+  );
+
   it('clears private queries if the newer known state is logged out', async () => {
     const app = setup();
     await startLogin(app.fetch);

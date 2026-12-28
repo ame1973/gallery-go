@@ -66,8 +66,15 @@ underscores, or hyphens, starting with a letter or digit.
    `X-CSRF-Token` together with the same-origin browser request.
 6. `POST /api/v2/auth/logout` revokes the current session and expires its cookie.
 
-The browser schedules a 15-second sign-in deadline and does not automatically
-retry the request. Timer throttling or page suspension can delay that deadline.
+The browser schedules one 15-second deadline for the login POST and its
+confirmation. After a successful POST, the sign-in form makes a fresh `/auth/me`
+request before caching a user or opening a protected page. It requires the same
+active account, session ID and scope as the POST and uses the confirmed account
+data. A missing session, mismatched identity or failed check does not sign the
+page in or repeat the POST. This can catch a cookie switch even without a tab
+hint, but cannot prevent a later `Set-Cookie` response or detect a stale cookie
+that already agrees with the POST. Timer throttling or page suspension can delay
+the deadline.
 A timeout, transport failure, unrecognized response, or successful response with
 an invalid session identity may occur after the server committed the login. The
 page reports the result as uncertain and offers **Check current session**; use it
@@ -102,9 +109,10 @@ attempt succeeds or fails, even if the login page unmounts. A mismatch marks the
 session query stale, preserves a newer known identity, clears other cached queries if
 the known session is unauthenticated, and shows a conflict instead of automatically
 retrying. The login may already have succeeded and set a cookie; refresh the session
-before choosing what to do. An inactive query may not immediately refetch. These
-checks do not observe an unknown cookie change or prevent a delayed `Set-Cookie`
-response.
+before choosing what to do. An inactive query may not immediately refetch. If
+confirmation fails with no newer known identity, the login page discards its
+inactive session query so an explicit check waits for a fresh response. The
+confirmation is a point-in-time observation, not a guarantee about later cookies.
 
 The CSRF token is bound to the session and its current authorization scope. It is
 stable only until either changes and is never saved in localStorage. An old token

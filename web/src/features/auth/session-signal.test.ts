@@ -95,6 +95,7 @@ describe('cross-tab session hints', () => {
     const { channel } = subscribe();
     const replies = [
       () => Response.json(user),
+      () => Response.json(user), // Successful cookie confirmation.
       () => Response.json({ code: 'INVALID_CREDENTIALS' }, { status: 401 }),
       () => Response.json({ code: 'INTERNAL_ERROR' }, { status: 503 }),
     ];

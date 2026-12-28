@@ -183,6 +183,52 @@ test('a stalled session check offers a retry without assuming logout', async ({
   }
 });
 
+test('login waits for the effective cookie and refuses an unannounced replacement session', async ({
+  page,
+  account,
+  context,
+}) => {
+  let attempts = 0;
+  let protectedReads = 0;
+  page.on('request', (entry) => {
+    const path = new URL(entry.url()).pathname;
+    if (path === '/api/v2/auth/login') attempts++;
+    if (path === '/api/v2/auth/sessions') protectedReads++;
+  });
+  await page.goto('/login');
+  // Replace the cookie without a Web Lock or tab hint before the confirmation
+  // request reaches the server. The account and scope deliberately stay equal.
+  let replacement = '';
+  await page.route(
+    '**/api/v2/auth/me',
+    async (route) => {
+      const changed = await context.request.post('/api/v2/auth/login', {
+        headers: { Origin: 'https://127.0.0.1:4318' },
+        data: { username: account.user.username, password: account.password },
+      });
+      expect(changed.status()).toBe(200);
+      replacement = (await changed.json()).session_id;
+      const current = await context.request.get('/api/v2/auth/me');
+      await route.fulfill({ response: current });
+    },
+    { times: 1 },
+  );
+  await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
+  expect(replacement).toBeTruthy();
+  expect(attempts).toBe(1);
+  expect(protectedReads).toBe(0);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByRole('link', { name: 'Check current session' }).click();
+  await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+  expect((await (await context.request.get('/api/v2/auth/me')).json()).session_id).toBe(
+    replacement,
+  );
+  expect(attempts).toBe(1);
+});
+
 test('a delayed login response blocks competing tab sign-ins without queuing them', async ({
   page,
   context,

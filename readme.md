@@ -65,8 +65,10 @@ query expectations are completely removed. Cooperating tabs also send best-effor
 hints and revalidate with the server. Where Web Locks are available, those tabs
 reject overlapping sign-in, sign-out and password changes instead of queuing them.
 This cannot order late responses after cancellation or protect other clients.
-If sign-in cannot be confirmed, use **Check current session** before deciding
-whether to retry; the server may already have signed in.
+Before opening the account page, sign-in checks that `/auth/me` matches the
+returned account, session and scope. If sign-in cannot be confirmed, use
+**Check current session** before deciding whether to retry; the server may
+already have signed in.
 If the session check times out, use **Check again**; a timeout does not confirm logout.
 These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and

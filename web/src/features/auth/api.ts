@@ -163,8 +163,25 @@ async function sendLogin(body: components['schemas']['LoginRequest']) {
       mayHaveChanged = false;
       throw failure(error);
     }
-    if (!validSessionActor(data)) throw new APIError('LOGIN_UNCERTAIN');
-    return data;
+    if (!validSessionActor(data) || response.status !== 200) throw new APIError('LOGIN_UNCERTAIN');
+    // A successful POST does not prove the browser is using its cookie. Check
+    // the live identity without seeding the query cache, under the same deadline.
+    const confirmed = await Promise.race([
+      api.GET('/auth/me', { signal: controller.signal }),
+      deadline,
+    ]);
+    const current = confirmed.data;
+    if (
+      confirmed.response.status !== 200 ||
+      !current ||
+      !validSessionActor(current) ||
+      current.id !== data.id ||
+      current.session_id !== data.session_id ||
+      current.scope_id !== data.scope_id
+    ) {
+      throw new APIError('LOGIN_UNCERTAIN');
+    }
+    return current;
   } catch (error) {
     if (error instanceof APIError) throw error;
     throw new APIError('LOGIN_UNCERTAIN');
