@@ -22,8 +22,8 @@ import uuid
 import zlib
 
 
-def docker(*args, input=None):
-    result = subprocess.run(["docker", *args], input=input, text=True,
+def docker(*args, input=None, env=None):
+    result = subprocess.run(["docker", *args], input=input, text=True, env=env,
                             capture_output=True, timeout=60, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"Docker operation {args[0]} failed: {result.stderr}")
@@ -434,7 +434,143 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             docker("volume", "rm", volume)
 
 
-def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None):
+def compose_drill(image, source, config, proxy, origin, certificate):
+    # Always use the checked-in model, never a local override, .env or existing project.
+    project = "gallerygo-check-" + uuid.uuid4().hex
+    base = Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml"
+    override = config.with_name("compose.check.json")
+    settings = "/app/config/config.yaml"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env.update(GALLERYGO_PORT="0", COMPOSE_DISABLE_ENV_FILE="1")
+    image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
+    volumes = {"metadata": project + "_metadata", "variants": project + "_variants"}
+    project_label = "com.docker.compose.project"
+    for kind in ("volume", "network", "container"):
+        if docker(kind, "ls", "--quiet", "--filter", f"name={project}"):
+            raise RuntimeError("Compose fixture name already exists")
+
+    def compose(*args, input=None):
+        return docker("compose", "--env-file", os.devnull, "--project-name", project,
+                      "--parallel", "1", "--profile", "worker", "-f", str(base), "-f", str(override),
+                      *args, input=input, env=env)
+
+    def configure(path):
+        runtime = {"image": image, "pull_policy": "never", "cpus": 1, "mem_limit": "384m",
+                   "volumes": [{"type": "bind", "source": str(src), "target": dst,
+                                "read_only": True, "bind": {"create_host_path": False}}
+                               for src, dst in ((path, settings), (source, "/source"))]}
+        override.write_text(json.dumps({"services": {"app": runtime, "worker": runtime}}))
+        model = json.loads(compose("config", "--format", "json"))
+        assert model["name"] == project and set(model["services"]) == {"app", "worker"}
+        assert model["networks"]["default"]["name"] == project + "_default"
+        assert model["volumes"] == {k: {"name": v} for k, v in volumes.items()}
+        for name, service in model["services"].items():
+            assert service["image"] == image and service["user"] == "65532:65532"
+            assert service["read_only"] and service["cap_drop"] == ["ALL"]
+            assert {v["target"]: v["source"] for v in service["volumes"]} == {
+                "/data": "metadata", "/cache": "variants", settings: str(path), "/source": str(source)}
+            assert all(v.get("read_only") for v in service["volumes"] if v["type"] == "bind")
+            ports = service.get("ports", [])
+            if name == "app":
+                assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1" and ports[0]["published"] == "0"
+            else:
+                assert not ports
+
+    def start(*services):
+        compose("up", "--detach", "--no-build", "--pull", "never", *services)
+        for service in services:
+            cid = compose("ps", "--quiet", service)
+            info = json.loads(docker("inspect", cid))[0]
+            assert info["Image"] == image_id and info["Config"]["Labels"][project_label] == project
+            host = info["HostConfig"]
+            assert host["ReadonlyRootfs"] and host["CapDrop"] == ["ALL"]
+            assert "no-new-privileges:true" in host["SecurityOpt"] and host["PidsLimit"] == 128
+            assert host["Memory"] == 384 * 1024 * 1024 and host["NanoCpus"] == 1_000_000_000
+            mounts = {m["Destination"]: m for m in info["Mounts"]}
+            assert not mounts["/source"]["RW"] and not mounts[settings]["RW"]
+            assert mounts["/data"]["Name"] == volumes["metadata"] and mounts["/cache"]["Name"] == volumes["variants"]
+            if service == "app":
+                (binding,) = info["NetworkSettings"]["Ports"]["8080/tcp"]
+                assert binding["HostIp"] == "127.0.0.1"
+                proxy.backend_port = int(binding["HostPort"])
+            else:
+                assert not host["PortBindings"]
+        deadline = time.monotonic() + 20
+        for service in reversed(services):
+            flags = ["--worker"] if service == "worker" else []
+            while True:
+                try:
+                    state = json.loads(compose("exec", "-T", service, "gallerygo", "healthcheck", *flags,
+                                               "--config", settings))
+                    break
+                except RuntimeError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.25)
+            assert state == {"status": "ok", "database": "ok", "worker": "ok", "sources": "ok"}, state
+        doctor = json.loads(compose("exec", "-T", "app", "gallerygo", "doctor", "--config", settings))
+        assert doctor["schema"] == doctor["database"] == "ok"
+
+    configure(config)
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cli = ["run", "--rm", "-T", "--pull", "never", "--no-deps", "app"]
+        compose(*cli, "migrate", "--config", settings)
+        password = secrets.token_urlsafe(32)
+        compose(*cli, "bootstrap-admin", "--config", settings, "--username", "owner", "--password-stdin",
+                input=password + "\n")
+        start("app")
+        api = API(origin, certificate)
+        api.request("GET", "/albums", status=401)
+        user, _ = api.request("POST", "/auth/login", {"username": "owner", "password": password})
+        library, _ = api.request("POST", "/admin/libraries", {"name": "Compose fixture"}, status=201)
+        registration, _ = api.request("POST", "/admin/sources", {
+            "library_id": library["id"], "root_name": "fixture", "minimum_files": 2,
+        }, status=201)
+        api.scan(registration["id"])
+        albums, _ = api.request("GET", "/albums")
+        (album,) = albums["items"]
+        path = f"/albums/{album['id']}/media"
+        media, _ = api.request("GET", path)
+        assert {item["file_name"] for item in media["items"]} == {"first.png", "oriented.jpg"}
+        compose("down")  # Recreate both processes, preserving only this project's named volumes.
+        standalone = config.with_name("worker.yaml")
+        options = json.loads(config.read_text())
+        options["worker"].update(embedded=False, required=True)
+        standalone.write_text(json.dumps(options))
+        standalone.chmod(0o444)
+        configure(standalone)
+        start("app", "worker")
+        assert api.request("GET", "/auth/me")[0] == user
+        assert api.request("GET", path)[0] == media
+        api.scan(registration["id"])
+        assert api.request("GET", path)[0] == media
+        photo = next(item for item in media["items"] if item["file_name"] == "first.png")
+        original = f"/media/{photo['id']}/original"
+        request_range = {"Range": "bytes=0-3"}
+        part, headers = api.request("GET", original, status=206, headers=request_range, raw=True)
+        assert part == png(12, 7)[:4] and headers["Content-Type"] == "image/png"
+        api.request("POST", "/auth/logout", status=204)
+        api.request("GET", path, status=401)
+        _, denied = api.request("GET", original, status=401, headers=request_range)
+        assert "ETag" not in denied and "Content-Range" not in denied
+    finally:
+        proxy.shutdown()
+        thread.join(timeout=5)
+        compose("down")
+        for key, volume in volumes.items():
+            if not docker("volume", "ls", "--quiet", "--filter", f"name=^{volume}$"):
+                continue
+            info = json.loads(docker("volume", "inspect", volume))[0]
+            labels = info["Labels"] or {}
+            if (info["Name"] != volume or info["Driver"] != "local" or labels.get(project_label) != project
+                    or labels.get("com.docker.compose.volume") != key):
+                raise RuntimeError("Refusing to remove an unowned Compose volume")
+            docker("volume", "rm", volume)
+
+
+def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -458,6 +594,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
         gallery.chmod(0o500)
         mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
+    if compose:
+        inputs = {"first.png": png(12, 7), "oriented.jpg": oriented_jpeg()}
     if upgrade_from:
         inputs = {"first.png": png(12, 7), "linked.png": png(13, 7)}
     for name, data in inputs.items():
@@ -496,14 +634,19 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
     config.chmod(0o444)  # Explicit read-only bind; no credentials are stored here.
     container, thread = None, None
     try:
-        if recovery or upgrade_from:
-            recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from)
+        if recovery or upgrade_from or compose:
+            if compose:
+                compose_drill(image, source, config, proxy, origin, certificate)
+            else:
+                recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from)
             for name, expected in inputs.items():
                 assert (album / name).read_bytes() == expected
                 after = (album / name).stat()
                 for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns", "st_nlink"):
                     assert getattr(before[name], field) == getattr(after, field)
-            if upgrade_from:
+            if compose:
+                print("PASS: Compose bootstrap, embedded and standalone scans, retained session and media, logout")
+            elif upgrade_from:
                 assert private.stat().st_ino == before["linked.png"].st_ino
                 print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan, hard-link denial, "
                       "legacy cookie replacement and logout")
@@ -725,15 +868,15 @@ def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
     options = sys.argv[2:]
     upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
-    if image.startswith("-") or (options not in ([], ["--previews"], ["--browser"], ["--recovery"])
+    if image.startswith("-") or (options not in ([], ["--previews"], ["--browser"], ["--recovery"], ["--compose"])
                                  and (not upgrade or upgrade.startswith("-"))):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --recovery | --upgrade-from old-image]]")
-    if options == ["--recovery"] or upgrade:
-        with tempfile.TemporaryDirectory(prefix="gallerygo-container-recovery-") as temporary:
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --compose | --recovery | --upgrade-from old-image]]")
+    if options in (["--recovery"], ["--compose"]) or upgrade:
+        with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
             if "," in temporary or not __debug__:
                 raise SystemExit("require an unambiguous mount path and enabled verification assertions")
             run(image, Path(temporary), embedded=True, previews=False, browser=False,
-                recovery=options == ["--recovery"], upgrade_from=upgrade)
+                recovery=options == ["--recovery"], upgrade_from=upgrade, compose=options == ["--compose"])
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:

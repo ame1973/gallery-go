@@ -307,6 +307,8 @@ The container runs as UID/GID **65532**, with a read-only root filesystem, dropp
 capabilities, process/memory/CPU limits, and dedicated metadata/cache volumes.
 The host port binds to loopback by default. The image's Go, Node, and Debian bases
 are pinned by digest. No image is pushed or published by the included CI.
+To rehearse initialization, HTTPS login and a switch to the standalone worker
+without touching deployment volumes, run the [isolated Compose check](deploy/readme.md#isolated-compose-check).
 
 ## API
 

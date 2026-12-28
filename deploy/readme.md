@@ -15,7 +15,7 @@ docker compose -f deploy/compose.yaml build
 docker compose -f deploy/compose.yaml run --rm app migrate --config /app/config/config.yaml
 docker compose -f deploy/compose.yaml run --rm app bootstrap-admin --config /app/config/config.yaml --username owner
 docker compose -f deploy/compose.yaml up -d
-docker compose -f deploy/compose.yaml exec app doctor --config /app/config/config.yaml
+docker compose -f deploy/compose.yaml exec app gallerygo doctor --config /app/config/config.yaml
 ```
 
 Browse `http://127.0.0.1:8080/status` for the public connection check only. Login
@@ -24,6 +24,35 @@ must run only once after initial migration. The image uses
 UID/GID 65532. Fresh named volumes inherit the image directories' ownership.
 If using bind mounts instead, provision private directories with matching ownership
 before starting; do not run the application as root to hide a permission problem.
+
+Use `docker compose run --rm app <subcommand>` for one-off commands. With
+`exec`, specify the executable too: `docker compose -f deploy/compose.yaml exec
+app gallerygo doctor --config /app/config/config.yaml`. The image entrypoint
+does not prefix commands executed inside a running container.
+
+### Isolated Compose check
+
+With a trusted local build, Docker Compose, Python 3 and OpenSSL, run:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --compose
+```
+
+This uses `deploy/compose.yaml` under a random project name, not your deployment
+or `.env`. A temporary override selects the local image, read-only configuration
+and disposable JPEG/PNG source, an ephemeral loopback port and limits of one CPU
+and 384 MiB per service. It runs migrations, bootstraps a test administrator,
+checks `doctor` and health, signs in over a temporary HTTPS proxy, and scans
+with the embedded worker. It then recreates the app with a standalone worker
+using the same two private named volumes. It checks session and media continuity,
+rescanning, authorized original ranges and denial after logout. Cleanup targets
+only this test project and checks volume ownership before removal.
+
+The check does not build or pull an image, enable preview generation, run the
+production TLS proxy or verify a NAS. For decoded previews use the separate
+[container browser check](#source-local-image-storage-limitation).
+
+## Image and storage boundaries
 
 The image builds a fixed still-render helper against Debian's FFmpeg libraries
 inside a separate compiler stage; the final image contains the helper and its
@@ -241,7 +270,7 @@ runtime settings and local metadata/cache volumes:
 
 ```sh
 docker compose -f deploy/compose.yaml --profile worker up -d
-docker compose -f deploy/compose.yaml exec worker healthcheck --worker --config /app/config/config.yaml
+docker compose -f deploy/compose.yaml --profile worker exec worker gallerygo healthcheck --worker --config /app/config/config.yaml
 ```
 
 By default this adds capacity alongside the embedded consumer. To dedicate processing
@@ -294,7 +323,7 @@ unsafe-eval CSP exceptions; never cache HTML independently of its CSP header.
 ```sh
 docker compose -f deploy/compose.yaml ps
 docker compose -f deploy/compose.yaml logs --tail=100 app
-docker compose -f deploy/compose.yaml exec app healthcheck --config /app/config/config.yaml
+docker compose -f deploy/compose.yaml exec app gallerygo healthcheck --config /app/config/config.yaml
 ```
 
 - `/api/v2/health/live` only proves the process is alive.
