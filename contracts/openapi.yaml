@@ -337,6 +337,7 @@ paths:
     post:
       operationId: login
       summary: Sign in and rotate the current browser session
+      description: If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. This does not order already committed responses or simultaneous anonymous logins.
       tags: [Authentication]
       parameters: [{ $ref: '#/components/parameters/Origin' }]
       requestBody:
@@ -354,6 +355,7 @@ paths:
               schema: { $ref: '#/components/schemas/AuthenticatedUser' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/logout:

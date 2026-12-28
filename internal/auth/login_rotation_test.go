@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"gallerygo/internal/store"
 )
@@ -110,9 +111,8 @@ func TestLoginReplacementRecordsExpiredAndIgnoresMissingTokens(t *testing.T) {
 	}
 }
 
-func TestConcurrentLoginReplacementJournalsOnce(t *testing.T) {
-	s, _ := testService(t)
-	old := login(t, s)
+func holdReplacement(t *testing.T, s *Service, old Session, username string) func() {
+	t.Helper()
 	var sequence int
 	var name, path string
 	if err := s.db.QueryRowContext(t.Context(), `PRAGMA database_list`).Scan(&sequence, &name, &path); err != nil {
@@ -122,7 +122,7 @@ func TestConcurrentLoginReplacementJournalsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer otherDB.Close()
+	t.Cleanup(func() { otherDB.Close() })
 	other, err := New(otherDB, s.policy)
 	if err != nil {
 		t.Fatal(err)
@@ -131,28 +131,84 @@ func TestConcurrentLoginReplacementJournalsOnce(t *testing.T) {
 		session Session
 		err     error
 	}
-	start := make(chan struct{})
-	results := make(chan outcome, 2)
-	for i, service := range []*Service{s, other} {
-		go func() {
-			<-start
-			ip := []string{"192.0.2.12", "192.0.2.13"}[i]
-			session, err := service.Login(t.Context(), old.User.Username, strongPassword, ip, "rotation test", old.Token)
-			results <- outcome{session, err}
-		}()
-	}
-	close(start)
-	first, second := <-results, <-results
-	if first.err != nil || second.err != nil {
-		t.Fatalf("concurrent logins: first=%v second=%v", first.err, second.err)
-	}
-	if first.session.ID == second.session.ID || first.session.Token == second.session.Token {
-		t.Fatal("concurrent logins reused a session")
-	}
-	for _, session := range []Session{first.session, second.session} {
-		if _, err := s.Authenticate(t.Context(), session.Token); err != nil {
-			t.Fatalf("stale input revoked a later session: %v", err)
+	// Pause the second service after rate reservation, before password work.
+	// An already revoked cookie on a later, independent login is a different case.
+	other.passwordSlots = make(chan struct{}, 1)
+	other.passwordSlots <- struct{}{}
+	results := make(chan outcome, 1)
+	go func() {
+		session, err := other.Login(t.Context(), username, strongPassword, "192.0.2.13", "delayed", old.Token)
+		results <- outcome{session, err}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var reserved bool
+		if err := s.db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM auth_rate_limits WHERE bucket=? AND attempts>0)`, "ip:"+digest("192.0.2.13")).Scan(&reserved); err != nil {
+			t.Fatal(err)
 		}
+		if reserved {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("delayed login did not reach password verification")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return func() {
+		t.Helper()
+		<-other.passwordSlots
+		late := <-results
+		if !errors.Is(late.err, ErrConflict) || late.session.Token != "" {
+			t.Fatalf("lost replacement issued a session or returned the wrong error: %v", late.err)
+		}
+	}
+}
+
+func TestCrossAccountLoginLosesRevokedOrRotatedPredecessor(t *testing.T) {
+	for _, action := range []string{"logout", "password"} {
+		t.Run(action, func(t *testing.T) {
+			s, _ := testService(t)
+			old := login(t, s)
+			reader := managedUser(t, s, old, "reader", "user")
+			finish := holdReplacement(t, s, old, reader.Username)
+			if action == "logout" {
+				if err := s.Revoke(t.Context(), old, old.ID); err != nil {
+					t.Fatal(err)
+				}
+				finish()
+				// An independent login begun after revocation remains possible.
+				if _, err := s.Login(t.Context(), reader.Username, strongPassword, "192.0.2.12", "fresh", old.Token); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			rotated, err := s.ChangePassword(t.Context(), old, strongPassword, strongPassword+"-changed")
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish()
+			if _, err := s.Authenticate(t.Context(), rotated.Token); err != nil {
+				t.Fatal("delayed login invalidated password rotation", err)
+			}
+		})
+	}
+}
+
+func TestConcurrentLoginReplacementJournalsOnce(t *testing.T) {
+	s, _ := testService(t)
+	old := login(t, s)
+	finish := holdReplacement(t, s, old, old.User.Username)
+	winner, err := s.Login(t.Context(), old.User.Username, strongPassword, "192.0.2.12", "winner", old.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	if _, err := s.Authenticate(t.Context(), winner.Token); err != nil {
+		t.Fatal("delayed login invalidated the winning session", err)
+	}
+	var active int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL`).Scan(&active); err != nil || active != 1 {
+		t.Fatal("overlapping login created an extra session", active, err)
 	}
 	var changes, outbox, audits int
 	if err := s.db.QueryRowContext(t.Context(), `SELECT (SELECT COUNT(*) FROM change_log WHERE kind='session' AND operation='delete' AND resource_id=?),(SELECT COUNT(*) FROM outbox_events o JOIN change_log c ON c.seq=o.change_seq WHERE c.kind='session' AND c.operation='delete' AND c.resource_id=?),(SELECT COUNT(*) FROM audit_events WHERE event_type='login_session_replaced' AND resource_id=?)`, old.ID, old.ID, old.ID).Scan(&changes, &outbox, &audits); err != nil || changes != 1 || outbox != 1 || audits != 1 {

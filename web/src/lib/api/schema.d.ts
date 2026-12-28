@@ -300,7 +300,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign in and rotate the current browser session */
+        /**
+         * Sign in and rotate the current browser session
+         * @description If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. This does not order already committed responses or simultaneous anonymous logins.
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -3103,6 +3106,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

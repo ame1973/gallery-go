@@ -11,14 +11,21 @@ import (
 const rateWindow = 15 * time.Minute
 
 func (s *Service) reserveLogin(ctx context.Context, username, ip string) error {
+	_, err := s.reserveLoginAttempt(ctx, username, ip, "")
+	return err
+}
+
+// Pin an unrevoked predecessor in the rate reservation transaction, before
+// waiting for a password slot. This is a replacement condition, not a grant.
+func (s *Service) reserveLoginAttempt(ctx context.Context, username, ip, oldToken string) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	now := s.now().UTC().Truncate(time.Millisecond)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM auth_rate_limits WHERE window_started_at<=?`, now.Add(-rateWindow).UnixMilli()); err != nil {
-		return err
+		return "", err
 	}
 	for _, bucket := range []struct {
 		key   string
@@ -26,19 +33,25 @@ func (s *Service) reserveLogin(ctx context.Context, username, ip string) error {
 	}{{"ip:" + digest(ip), 50}, {"user:" + digest(username), 10}} {
 		var attempts int
 		if err := tx.QueryRowContext(ctx, `INSERT INTO auth_rate_limits(bucket,attempts,window_started_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts`, bucket.key, now.UnixMilli()).Scan(&attempts); err != nil {
-			return err
+			return "", err
 		}
 		if attempts > bucket.limit {
 			if err := store.Audit(ctx, tx, "", "login_rate_limited", "authentication", "", map[string]string{"username": username, "ip_address": ip}, now); err != nil {
-				return err
+				return "", err
 			}
 			if err := tx.Commit(); err != nil {
-				return err
+				return "", err
 			}
-			return ErrRateLimited
+			return "", ErrRateLimited
 		}
 	}
-	return tx.Commit()
+	var predecessor string
+	if validToken(oldToken) {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM sessions WHERE id_hash=? AND revoked_at IS NULL),'')`, digest(oldToken)).Scan(&predecessor); err != nil {
+			return "", err
+		}
+	}
+	return predecessor, tx.Commit()
 }
 
 func (s *Service) successfulLogin(ctx context.Context, tx *sql.Tx, username, ip string, now time.Time) error {

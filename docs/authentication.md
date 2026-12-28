@@ -154,8 +154,16 @@ act on stale context. Other API clients and future mutation screens may not use 
 comparison. These checks do not prevent delayed cookie responses or authenticate an
 account by themselves.
 
-A successful login revokes the unrevoked session matching its supplied previous
-session cookie, even when it belongs to another account or has already expired.
+When reserving a login attempt, the server records whether the supplied cookie
+identifies an unrevoked session, even if it belongs to another account or has
+already expired. Successful replacement must revoke that exact session with the
+same token. If another login, logout or password change consumes or rotates it
+while password verification is pending, replacement fails with `409 VERSION_CONFLICT`
+without issuing a cookie or committing another session. Check `/auth/me` before
+choosing whether to retry. This does not serialize requests that arrive without a
+recognized predecessor, including a request first observed after revocation, or
+order responses that have already committed.
+
 That revocation, the previous account's session-delete change and outbox entry,
 the `login_session_replaced` audit, and the new session commit together. The audit
 attributes the login to the new account and identifies the previous account without

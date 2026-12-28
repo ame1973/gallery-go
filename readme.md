@@ -65,7 +65,10 @@ scope and revision checks; they do not fix delayed cookies or protect requests w
 query expectations are completely removed. Cooperating tabs also send best-effort session-change
 hints and revalidate with the server. Where Web Locks are available, those tabs
 reject overlapping sign-in, sign-out and password changes instead of queuing them.
-This cannot order late responses after cancellation or protect other clients.
+The server also rejects a competing login with `409 VERSION_CONFLICT` if the
+previous session observed at reservation was replaced, revoked or rotated during
+password verification. This does not order already committed responses or
+concurrent logins without a recognized previous session.
 Before opening the account page, sign-in checks that `/auth/me` matches the
 returned account, session and scope. If sign-in cannot be confirmed, use
 **Check current session** before deciding whether to retry; the server may

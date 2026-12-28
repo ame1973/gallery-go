@@ -142,7 +142,8 @@ func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, 
 	if err != nil {
 		return Session{}, ErrCredentials
 	}
-	if err := s.reserveLogin(ctx, username, ip); err != nil {
+	predecessor, err := s.reserveLoginAttempt(ctx, username, ip, oldToken)
+	if err != nil {
 		return Session{}, err
 	}
 	release, err := s.passwordSlot(ctx)
@@ -192,24 +193,25 @@ func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(id_hash,id,user_id,csrf_hash,created_at,last_seen_at,expires_at,user_agent,ip_address) VALUES(?,?,?,?,?,?,?,?,?)`, digest(session.Token), session.ID, user.ID, session.csrfHash, now.UnixMilli(), now.UnixMilli(), session.ExpiresAt.UnixMilli(), userAgent, ip); err != nil {
 		return Session{}, err
 	}
-	if validToken(oldToken) {
-		// Logging into another account rotates the browser's previous session too.
-		var previousID, previousUser string
-		err := tx.QueryRowContext(ctx, `UPDATE sessions SET revoked_at=? WHERE id_hash=? AND revoked_at IS NULL RETURNING id,user_id`, now.UnixMilli(), digest(oldToken)).Scan(&previousID, &previousUser)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if predecessor != "" {
+		// A replacement must consume exactly the session seen before password
+		// work. Do not turn a lost race into an independent successful login.
+		var previousUser, previousScope string
+		err := tx.QueryRowContext(ctx, `UPDATE sessions SET revoked_at=? WHERE id=? AND id_hash=? AND revoked_at IS NULL RETURNING user_id`, now.UnixMilli(), predecessor, digest(oldToken)).Scan(&previousUser)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Session{}, ErrConflict
+		}
+		if err != nil {
 			return Session{}, err
 		}
-		if err == nil {
-			var previousScope string
-			if err := tx.QueryRowContext(ctx, `SELECT scope_id FROM users WHERE id=?`, previousUser).Scan(&previousScope); err != nil {
-				return Session{}, err
-			}
-			if err := store.Change(ctx, tx, previousScope, "session", previousID, "delete", 1, map[string]string{"user_id": previousUser}, now); err != nil {
-				return Session{}, err
-			}
-			if err := store.Audit(ctx, tx, user.ID, "login_session_replaced", "session", previousID, map[string]string{"user_id": previousUser}, now); err != nil {
-				return Session{}, err
-			}
+		if err := tx.QueryRowContext(ctx, `SELECT scope_id FROM users WHERE id=?`, previousUser).Scan(&previousScope); err != nil {
+			return Session{}, err
+		}
+		if err := store.Change(ctx, tx, previousScope, "session", predecessor, "delete", 1, map[string]string{"user_id": previousUser}, now); err != nil {
+			return Session{}, err
+		}
+		if err := store.Audit(ctx, tx, user.ID, "login_session_replaced", "session", predecessor, map[string]string{"user_id": previousUser}, now); err != nil {
+			return Session{}, err
 		}
 	}
 	if err := s.successfulLogin(ctx, tx, username, ip, now); err != nil {
