@@ -17,18 +17,17 @@ fixtures are not production seed
 data. Video inspection requires a trusted system FFprobe and mandatory Linux
 isolation; the container includes FFmpeg shared libraries for a private still
 renderer but does not include the FFprobe or libvips executables. The still
-renderer is not connected to a production worker or publication path. Metadata
+renderer is not connected to a production worker. Metadata
 and original downloads do not establish full image/video decoding or playback.
 
 The optional [image layout observation](sources.md#source-local-image-layout-checks)
 can report pre-existing private source directories without writing them; it does not
 establish readiness or generate previews.
 
-**Source-local image publication is not enabled.** The internal Linux staging
-path writes image temporary files and verified variants in the owning source's
-`.gallerygo/tmp/` and `.gallerygo/variants/`. It does not publish READY rows or
-serve these files. The separate cache protocol below is not a fallback for this
-path. New scanner inventories exclude
+**Scans do not yet generate previews.** The internal Linux publisher uses the
+owning source's `.gallerygo/tmp/` and `.gallerygo/variants/`. Only verified,
+committed READY records qualify for protected reads. The separate cache protocol
+below is not a fallback for this path. New scanner inventories exclude
 source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-cross-
 mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
 from normal album/media reads and rejected as static-image worker inputs, but their
@@ -166,7 +165,7 @@ UI remain separate required work; this endpoint does not claim complete search.
 Internal artifact validation recognizes only version 1 of these static WebP
 recipes. A private Linux renderer can produce bounded bytes from a prepared
 JPEG/PNG input under the existing codec sandbox, but no production worker invokes
-it and atomic source-local publication is not enabled. Rendering or validation
+it. Rendering or validation alone
 does not create a READY row or make bytes downloadable.
 
 | Preset         | Maximum long edge | Encoded output byte limit |
@@ -216,6 +215,29 @@ return. A failed or interrupted operation may leave private unreferenced files.
 No cache cleanup procedure owns these files. This assumes a stable, trusted mount
 namespace and exclusive service control of the private directories. It does not
 prove hidden backing provenance or NAS behavior. No normal job invokes this path yet.
+
+### Source-local publication and reads
+
+The internal publisher retains the directory lock, checks the installed file
+and rechecks the source and live job before committing READY, the change and
+outbox event, audit, progress and attempt completion in one transaction. An
+exact replay skips the duplicate; a different or retired record for the same
+revision and preset version is not overwritten. A rollback may leave a private
+file, but that file alone cannot authorize a read.
+
+New source-local records use `.gallerygo/` followed by the canonical variant
+key in the existing private storage column. Legacy keys beginning `variants/`
+remain cache-only. There is no lookup across roots, automatic conversion or
+schema change. Earlier readers reject the new keys. The public variant URL and
+response fields are unchanged.
+
+Source-local content requires a healthy, configured source. The reader checks
+the indexed original and its digest, mount layout, private file identity and
+variant digest before returning a descriptor, with fresh authorization and
+revision checks. This can read the full original even for a thumbnail or HEAD
+request. It does not return the original or require download permission.
+An unavailable source or file fails with `503 VARIANT_UNAVAILABLE` for these
+variants; a READY metadata listing is not a live filesystem check.
 
 ### Separate cache staging
 
@@ -396,9 +418,8 @@ business rows, progress, audits, variants or source bytes. Unsupported platforms
 fail closed without a weaker fallback. Closing the capsule invalidates reuse;
 private paths, hashes and lease owners have no serialized/public representation.
 These checks do not provide an atomic NAS snapshot or interrupt arbitrary kernel
-filesystem stalls. A real verified isolated decoder/renderer and atomic READY/
-outbox/progress-last publication/orphan recovery are still required; metadata and
-this read-only capsule cannot substitute for those missing capabilities.
+filesystem stalls. Preparation alone does not invoke the publisher. Automatic
+job scheduling and source-local orphan recovery remain separate work.
 
 ### Orientation and capture time
 
@@ -745,18 +766,21 @@ Range request produces 206.
 
 ## Availability, cancellation, and deployment
 
-A source outage returns `503 SOURCE_UNAVAILABLE` for originals while preserving
-indexed metadata and authorized ready cached previews. Missing/inconsistent ready
-cache files return `503 VARIANT_UNAVAILABLE`. Neither condition deletes source
-files or reconciles away the index. Source configuration is a strict allowlist:
+A source outage returns `503 SOURCE_UNAVAILABLE` for originals and
+`503 VARIANT_UNAVAILABLE` for source-local previews. Indexed metadata and
+otherwise authorized legacy cached previews remain available. A missing or
+inconsistent variant file also returns `503 VARIANT_UNAVAILABLE`. These failures
+do not delete source files or reconcile away the index.
+
+Source configuration is a strict allowlist:
 its name and canonical root must match the indexed source, its private path/marker
 configuration pin must match the running process, and its root-relative mount
 marker must be readable at request time. Original entries must also belong to the
 current source configuration epoch; checking root reachability alone cannot bless
 an older inventory after a configuration change. GalleryGo never creates source
 roots or markers for you. Deactivating a source hides its metadata and content
-from every account, including administrators; an outage alone preserves authorized
-cached previews. Archived media are excluded by the shared visibility predicate,
+from every account, including administrators. Archived media are excluded by the
+shared visibility predicate,
 including metadata, covers, counts, originals, and variants. Originals additionally
 require both a present source entry and an available logical media object; a file
 that becomes non-media cannot retain its former original-content eligibility.
@@ -765,8 +789,8 @@ Before returning a strong SHA-256 ETag or evaluating conditional headers, each
 original or variant request hashes the complete opened file using a bounded buffer
 and compares it to the indexed representation hash. This includes HEAD, 304 and
 Range requests. After hashing, the server rechecks the rooted file identity, fresh
-authorization and the relevant source/revision pins; originals also recheck the
-source root and marker. Hashing occurs outside SQLite transactions. Each media
+authorization and the relevant source/revision pins. Originals and source-local
+previews also recheck the source root and marker. Hashing occurs outside SQLite transactions. Each media
 service allows four concurrent verifications; waiting requests honor cancellation.
 
 This correctness-first policy can make every Range seek, HEAD or 304 read the entire

@@ -76,7 +76,7 @@ func TestSourceStageRejectsWritableSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	if err := f.svc.checkImageMounts(t.Context(), prepared, prepared.input.root); !errors.Is(err, ErrImageStorageLayout) {
+	if err := f.svc.checkImageMounts(t.Context(), prepared.snapshot, prepared.input.root, prepared.input.root, true); !errors.Is(err, ErrImageStorageLayout) {
 		t.Fatal("writable root accepted", err)
 	}
 }

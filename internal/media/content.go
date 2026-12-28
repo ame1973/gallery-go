@@ -173,7 +173,9 @@ func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID
 	}
 	// No filesystem I/O runs while holding SQLite's writer transaction.
 	canonical, err := VariantPath(state.revision, state.preset, state.presetVersion, state.hash, state.contentType)
-	if err != nil || state.storage != canonical || state.size < 1 || !filepath.IsAbs(s.cacheRoot) {
+	local := state.source.sourceID != ""
+	if err != nil || state.size < 1 || (local && state.storage != sourceStillPrefix+canonical) ||
+		(!local && (state.storage != canonical || !filepath.IsAbs(s.cacheRoot))) {
 		return nil, ErrVariantUnavailable
 	}
 	if err := s.acquireContentVerification(ctx); err != nil {
@@ -182,6 +184,24 @@ func (s *Service) openVariant(ctx context.Context, current auth.Session, mediaID
 	defer func() { <-s.contentVerifies }()
 	if err := s.requireVariantContentStateFor(ctx, current, mediaID, variantID, state, expected); err != nil {
 		return nil, err
+	}
+	if local {
+		content, err := s.openSourceVariant(ctx, state, canonical)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, ErrVariantUnavailable
+		}
+		if err := s.requireVariantContentStateFor(ctx, current, mediaID, variantID, state, expected); err != nil {
+			content.Close()
+			return nil, err
+		}
+		if err := content.check(); err != nil {
+			content.Close()
+			return nil, ErrVariantUnavailable
+		}
+		return content, nil
 	}
 	root, err := os.OpenRoot(s.cacheRoot)
 	if err != nil {

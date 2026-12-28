@@ -65,7 +65,9 @@ The fifth command runs a locally compiled Go test binary with the image's
 isolated renderer. It stages thumbnail and display WebP files on disposable
 local binds, checks retries and rejected layouts, and verifies original
 preservation. Like the fourth command, it needs cached Go modules, a local
-Docker daemon and a non-root user. It does not publish READY rows.
+Docker daemon and a non-root user. It also exercises READY publication and
+rollback, then reads the new variant through the authenticated media service
+using a disposable database. It does not test automatic scan jobs or the UI.
 
 The fourth command checks the image's `doctor --image-storage` with a matching
 nested image-directory bind and rejects foreign/nested alternatives using disposable
@@ -92,7 +94,8 @@ is read. This is native header/index execution, not full codecs or physical NAS 
 ## Source-local image storage limitation
 
 The private Linux staging helper uses `.gallerygo/tmp/` and `.gallerygo/variants/`
-inside each source. It is not wired into scans, READY publication or serving.
+inside each source. A private publisher and the authenticated reader support
+these files, but normal scans do not yet schedule publication.
 The staging test requires a dedicated read-only source mount and a single writable
 bind of its own `.gallerygo/` (mode `0500`), with pre-existing `tmp` and `variants`
 (mode `0700`), all three owned by the non-root service user. No other submounts

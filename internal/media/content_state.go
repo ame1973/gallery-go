@@ -3,12 +3,20 @@ package media
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
+	"gallerygo/internal/sandbox"
 )
 
+// Source-local storage uses a disjoint canonical key. Older readers reject it
+// rather than looking up a similarly named legacy cache entry.
+const sourceStillPrefix = ".gallerygo/"
+
 type variantContentState struct {
+	source                                             stillInputSnapshot
+	width, height                                      sql.NullInt64
 	storage, hash, contentType, name, revision, preset string
 	size, presetVersion, mediaVersion, revisionVersion int64
 }
@@ -35,15 +43,30 @@ func (s *Service) variantContentStateFor(ctx context.Context, current auth.Sessi
 		return variantContentState{}, sql.ErrNoRows
 	}
 	var state variantContentState
-	err = tx.QueryRowContext(ctx, `SELECT v.storage_path,v.sha256,v.mime,v.size_bytes,m.file_name,v.revision_id,v.preset_key,v.preset_version,m.version,r.version
+	err = tx.QueryRowContext(ctx, `SELECT v.storage_path,v.sha256,v.mime,v.size_bytes,m.file_name,v.revision_id,v.preset_key,v.preset_version,m.version,r.version,v.width,v.height
 	 FROM media_variants v JOIN media_revisions r ON r.id=v.revision_id JOIN media m ON m.current_revision_id=r.id AND m.id=r.media_id
 	 JOIN albums a ON a.id=m.album_id JOIN libraries l ON l.id=a.library_id
-	 WHERE `+access.MediaVisible+` AND m.id=? AND v.id=? AND v.status='ready'`, viewer.ID, mediaID, variantID).Scan(&state.storage, &state.hash, &state.contentType, &state.size, &state.name, &state.revision, &state.preset, &state.presetVersion, &state.mediaVersion, &state.revisionVersion)
+	 WHERE `+access.MediaVisible+` AND m.id=? AND v.id=? AND v.status='ready'`, viewer.ID, mediaID, variantID).Scan(&state.storage, &state.hash, &state.contentType, &state.size, &state.name, &state.revision, &state.preset, &state.presetVersion, &state.mediaVersion, &state.revisionVersion, &state.width, &state.height)
 	if err != nil {
 		return variantContentState{}, err
 	}
 	if expected != nil && state.revision != expected.RevisionID {
 		return variantContentState{}, sql.ErrNoRows
+	}
+	if strings.HasPrefix(state.storage, sourceStillPrefix) {
+		preset, err := staticPreset(state.preset)
+		if err != nil || state.contentType != "image/webp" || state.presetVersion != preset.version || state.size < 1 || state.size > preset.maxBytes {
+			return variantContentState{}, ErrVariantUnavailable
+		}
+		snap, inspection, err := s.currentStillTx(ctx, tx, mediaID, state.revision, state.preset, sandbox.StillInputBytes)
+		if err != nil {
+			return variantContentState{}, ErrVariantUnavailable
+		}
+		width, height, err := preset.dimensions(inspection)
+		if err != nil || !state.width.Valid || !state.height.Valid || width != state.width.Int64 || height != state.height.Int64 {
+			return variantContentState{}, ErrVariantUnavailable
+		}
+		state.source = snap
 	}
 	if err := tx.Rollback(); err != nil {
 		return variantContentState{}, err

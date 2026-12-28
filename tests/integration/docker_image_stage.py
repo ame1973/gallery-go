@@ -65,7 +65,8 @@ def main():
                     '--mount', f'type=bind,src={source},dst=/fixture/source,readonly',
                     '--mount', f'type=bind,src={chosen},dst=/fixture/source/.gallerygo{flags}',
                     '-e', 'GOMAXPROCS=2', '-e', 'GOMEMLIMIT=256MiB', '-e', f'GALLERYGO_STAGE_FIXTURE={mode}',
-                    '--entrypoint', executable, image, '-test.run', '^TestSourceStageContainer$',
+                    '--entrypoint', executable, image, '-test.run',
+                    '^TestSource(Stage|Publication)Container$' if mode == 'install' else '^TestSourceStageContainer$',
                     '-test.v', '-test.timeout=60s',
                 ], cwd=ROOT, check=True, timeout=90)
                 if label == 'symlink':
@@ -86,7 +87,7 @@ def main():
         finally:
             for root in (gallery, foreign):
                 root.chmod(0o700)
-    print('PASS: source-local WebP staging without READY publication')
+    print('PASS: source-local WebP staging, transactional publication and authorized reads')
 
 
 if __name__ == '__main__':

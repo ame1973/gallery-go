@@ -37,8 +37,9 @@ to the Internet or connect sensitive media yet.
 **Source-local image storage is not ready:** the intended image temporary and
 variant directories are `.gallerygo/tmp/` and `.gallerygo/variants/` inside each
 source. The scanner excludes that source-root tree and confined symlinks into
-it. Internal Linux staging can install verified WebP files there, but scans do
-not yet invoke it and existing ready-variant serving still uses `cache_root`.
+it. The internal Linux publisher and protected reader use source-local keys for
+new WebP files. Scans do not invoke the publisher yet. Legacy ready variants
+still use `cache_root`; it is not a fallback for source-local files.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
 reads; original downloads and static-image input preparation also reject symlinks
 into that tree. Those source reads now fail closed when the opened file reports a

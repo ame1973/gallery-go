@@ -111,8 +111,25 @@ func (s *Service) stillInputInTx(ctx context.Context, tx *sql.Tx, q *jobs.Queue,
 	if job.Kind != "variant_still" || job.ResourceKey != identity || job.Dedupe != identity || string(job.Payload) != `{"version":1}` {
 		return stillInputSnapshot{}, Inspection{}, errStillInput
 	}
+	snap, inspection, err := s.currentStillTx(ctx, tx, mediaID, revision, key, maxBytes)
+	if err != nil {
+		return stillInputSnapshot{}, Inspection{}, err
+	}
+	var bound bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM job_resources WHERE job_id=? AND resource_key=?) AND EXISTS(SELECT 1 FROM job_resources WHERE job_id=? AND resource_key=?)`, job.ID, "media:"+snap.mediaID, job.ID, "source:"+snap.sourceID).Scan(&bound); err != nil {
+		return stillInputSnapshot{}, Inspection{}, err
+	}
+	if !bound {
+		return stillInputSnapshot{}, Inspection{}, errStillInput
+	}
+	return snap, inspection, nil
+}
+
+// currentStillTx binds indexed source and revision, never access. Callers must
+// separately require either a live job lease or current media visibility.
+func (s *Service) currentStillTx(ctx context.Context, tx *sql.Tx, mediaID, revision, key string, maxBytes int64) (stillInputSnapshot, Inspection, error) {
 	var snap stillInputSnapshot
-	err = tx.QueryRowContext(ctx, `SELECT m.id,m.album_id,a.library_id,e.id,src.id,src.name,src.root_path,src.root_config_sha256,e.relative_path,e.file_identity,COALESCE(e.sha256,''),m.metadata_json,m.version,e.version,src.config_version,r.version,r.source_size,r.source_mtime_ns,r.id
+	err := tx.QueryRowContext(ctx, `SELECT m.id,m.album_id,a.library_id,e.id,src.id,src.name,src.root_path,src.root_config_sha256,e.relative_path,e.file_identity,COALESCE(e.sha256,''),m.metadata_json,m.version,e.version,src.config_version,r.version,r.source_size,r.source_mtime_ns,r.id
  FROM media m JOIN albums a ON a.id=m.album_id JOIN libraries l ON l.id=a.library_id
  JOIN source_entries e ON e.id=m.source_entry_id AND e.source_id=a.source_id
  JOIN sources src ON src.id=e.source_id AND src.library_id=l.id
@@ -126,13 +143,6 @@ func (s *Service) stillInputInTx(ctx context.Context, tx *sql.Tx, q *jobs.Queue,
 	}
 	root, ok := s.sources[snap.sourceName]
 	if !ok || root.Path != snap.rootPath || root.Signature() != snap.rootSignature || !localPath(root.Marker) || !localPath(snap.relative) || len(snap.relative) > 4096 || snap.fileIdentity == "" || !validHash(snap.hash) || snap.size < 1 || snap.size > maxBytes || snap.mediaVersion < 1 || snap.entryVersion < 1 || snap.sourceConfig < 1 || snap.revisionVersion < 1 {
-		return stillInputSnapshot{}, Inspection{}, errStillInput
-	}
-	var bound bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM job_resources WHERE job_id=? AND resource_key=?) AND EXISTS(SELECT 1 FROM job_resources WHERE job_id=? AND resource_key=?)`, job.ID, "media:"+snap.mediaID, job.ID, "source:"+snap.sourceID).Scan(&bound); err != nil {
-		return stillInputSnapshot{}, Inspection{}, err
-	}
-	if !bound {
 		return stillInputSnapshot{}, Inspection{}, errStillInput
 	}
 	var inspection Inspection

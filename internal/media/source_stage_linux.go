@@ -32,12 +32,11 @@ func (stage *stagedSourceStill) Close() error {
 
 // Only support local filesystems with a dedicated read-only source and an
 // exactly matching nested bind. A successful doctor observation is not enough.
-func (s *Service) checkImageMounts(ctx context.Context, input *preparedStillInput, gallery *os.Root) error {
-	root := input.input.root
-	sourcePath := input.snapshot.rootPath
+func (s *Service) checkImageMounts(ctx context.Context, snap stillInputSnapshot, root, gallery *os.Root, writing bool) error {
+	sourcePath := snap.rootPath
 	for _, item := range []struct {
-		dir      *os.Root
-		readOnly bool
+		dir    *os.Root
+		source bool
 	}{{root, true}, {gallery, false}} {
 		fd, err := item.dir.Open(".")
 		if err != nil {
@@ -46,7 +45,11 @@ func (s *Service) checkImageMounts(ctx context.Context, input *preparedStillInpu
 		var stat unix.Statfs_t
 		err = unix.Fstatfs(int(fd.Fd()), &stat)
 		fd.Close()
-		if err != nil || !localArtifactFilesystem(stat.Type) || (stat.Flags&unix.ST_RDONLY != 0) != item.readOnly {
+		if err != nil || !localArtifactFilesystem(stat.Type) {
+			return ErrImageStorageLayout
+		}
+		readOnly := stat.Flags&unix.ST_RDONLY != 0
+		if (item.source && !readOnly) || (!item.source && writing && readOnly) {
 			return ErrImageStorageLayout
 		}
 	}
@@ -86,7 +89,7 @@ func (s *Service) checkImageMounts(ctx context.Context, input *preparedStillInpu
 		return err == nil && !overlap
 	}
 	for name, other := range s.sources {
-		if name != input.snapshot.sourceName && !separate(other.Path) {
+		if name != snap.sourceName && !separate(other.Path) {
 			return ErrImageStorageLayout
 		}
 	}
@@ -156,7 +159,7 @@ func (s *Service) stagePreparedStill(ctx context.Context, q *jobs.Queue, lease j
 	if info.Mode().Perm() != 0o500 || os.Geteuid() == 0 {
 		return nil, ErrImageStorageLayout
 	}
-	if err := s.checkImageMounts(ctx, input, gallery); err != nil {
+	if err := s.checkImageMounts(ctx, input.snapshot, input.input.root, gallery, true); err != nil {
 		return nil, err
 	}
 	lock, err := gallery.Open(".")
@@ -195,7 +198,7 @@ func (s *Service) stagePreparedStill(ctx context.Context, q *jobs.Queue, lease j
 		if err != nil || !os.SameFile(info, current) || current.Mode() != info.Mode() {
 			return ErrImageStorageLayout
 		}
-		if err := s.checkImageMounts(ctx, input, gallery); err != nil {
+		if err := s.checkImageMounts(ctx, input.snapshot, input.input.root, gallery, true); err != nil {
 			return err
 		}
 		for name, expected := range map[string]fs.FileInfo{"tmp": tmpInfo, "variants": variantsInfo} {
