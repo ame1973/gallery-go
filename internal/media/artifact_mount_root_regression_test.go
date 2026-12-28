@@ -53,6 +53,18 @@ func TestArtifactMountInfoNormalizesInteriorExt4RootSlashesWithoutMissingAliases
 	}
 }
 
+func TestArtifactMountInfoTmpfsRootPreservesNestedAliases(t *testing.T) {
+	mounts, err := readArtifactMounts(strings.NewReader(`10 1 0:9 / /base rw - tmpfs tmpfs rw
+11 10 0:9 /media//photos///private /alias ro - tmpfs tmpfs rw
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overlap, err := artifactMountPathsOverlap(mounts, 10, "/base/media/photos", 11, "/alias"); err != nil || !overlap {
+		t.Fatal("tmpfs alias missed", err)
+	}
+}
+
 func TestArtifactMountRootSeparatorsRetainOwnedBindAlias(t *testing.T) {
 	host := os.Getenv("GALLERYGO_HOST_MOUNT_NAMESPACE")
 	if host == "" {
@@ -154,6 +166,10 @@ func TestArtifactMountInfoStillRejectsAmbiguousRootAndMountPointPaths(t *testing
 		`10 1 8:1 /source//./escape /mount rw - ext4 source rw`,
 		`10 1 8:1 /source//nested /mount//nested rw - ext4 source rw`,
 		`10 1 0:9 /source//nested /mount rw - 9p source rw`,
+		`10 1 0:9 /source//../escape /mount rw - tmpfs tmpfs rw`,
+		`10 1 0:9 /source//nested /mount//nested rw - tmpfs tmpfs rw`,
+		`10 1 0:9 //source /mount rw - tmpfs tmpfs rw`,
+		`10 1 0:9 /source// /mount rw - tmpfs tmpfs rw`,
 		`10 1 8:1 /source//\777 /mount rw - ext4 source rw`,
 	} {
 		if _, err := readArtifactMounts(strings.NewReader(line)); err == nil {

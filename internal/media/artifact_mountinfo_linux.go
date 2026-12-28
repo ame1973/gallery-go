@@ -71,8 +71,8 @@ func readArtifactMounts(input io.Reader) (map[uint64]artifactMount, error) {
 			return nil, errors.New("duplicate mount identity")
 		}
 		rootValue := fields[3]
-		if fields[separator+1] == "ext4" {
-			rootValue = collapseExt4RootSeparators(rootValue)
+		if fields[separator+1] == "ext4" || fields[separator+1] == "tmpfs" {
+			rootValue = collapseLocalRootSeparators(rootValue)
 		}
 		root, rootErr := decodeArtifactMountPath(rootValue)
 		point, pointErr := decodeArtifactMountPath(fields[4])
@@ -84,11 +84,11 @@ func readArtifactMounts(input io.Reader) (map[uint64]artifactMount, error) {
 	return mounts, nil
 }
 
-// An ext4 mount root can contain redundant interior separators. Compare its
+// An ext4 or tmpfs mount root can contain redundant interior separators. Compare its
 // canonical equivalent so represented aliases are not missed; keep leading and
 // trailing ambiguity, dot components, escapes and mount points under the existing
 // strict decoder. No other filesystem's root syntax is changed.
-func collapseExt4RootSeparators(value string) string {
+func collapseLocalRootSeparators(value string) string {
 	if len(value) < 3 || value[0] != '/' || value[1] == '/' || value[len(value)-1] == '/' || !strings.Contains(value, "//") {
 		return value
 	}
