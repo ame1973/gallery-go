@@ -124,10 +124,11 @@ class API:
         self.origin, self.csrf = origin, ""
         self.identity = None
         context = ssl.create_default_context(cafile=str(certificate))
+        self.cookies = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=context),
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            urllib.request.HTTPCookieProcessor(self.cookies),
         )
 
     def refresh_csrf(self):
@@ -227,6 +228,31 @@ def check_previews(api, anonymous, identities):
     previews = [j for j in jobs["items"] if j["kind"] == "variant_still"]
     assert len(previews) == len(urls) == 6 and all(j["status"] == "succeeded" for j in previews), previews
     return sorted(urls)
+
+
+def check_cookie_upgrade(api, credentials, previous, rating, saved):
+    # Keep the original jar through the upgrade. Check attributes and identity,
+    # never write cookie values to the fixture or test output.
+    legacy = "__Host-gallerygo_session"
+    assert [cookie.name for cookie in api.cookies] == [legacy]
+    current, _ = api.request("POST", "/auth/login", credentials)
+    assert current["id"] == previous["id"] and current["session_id"] != previous["session_id"]
+    assert len(api.cookies) == 1
+    cookie = next(iter(api.cookies))
+    assert cookie.name.startswith(legacy + "-") and len(cookie.name) == len(legacy) + 33
+    assert cookie.secure and cookie.path == "/" and not cookie.domain_specified
+    assert cookie.has_nonstandard_attr("HttpOnly") and cookie.get_nonstandard_attr("SameSite") == "Lax"
+    assert api.request("GET", "/auth/me")[0] == current
+    sessions, _ = api.request("GET", "/auth/sessions")
+    assert not sessions["has_more"]
+    assert [(item["id"], item["current"]) for item in sessions["items"]] == [(current["session_id"], True)]
+    assert api.request("GET", rating)[0] == saved
+    api.identity = (current["id"], current["session_id"])
+    api.request("POST", "/auth/logout", status=204)
+    assert len(api.cookies) == 0
+    _, headers = api.request("GET", "/auth/me", status=401)
+    assert headers["X-GalleryGo-Session-Cookie"] == "absent"
+    api.request("GET", rating, status=401)
 
 
 def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None):
@@ -370,6 +396,7 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             api.request("GET", hidden + "/variants", status=404)
             _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
             assert "ETag" not in denied and "Content-Range" not in denied
+            check_cookie_upgrade(api, credentials, user, rating, saved)
             stop()
             assert snapshot(live) == snapshot(backup) == digest
             return
@@ -475,7 +502,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
                     assert getattr(before[name], field) == getattr(after, field)
             if upgrade_from:
                 assert private.stat().st_ino == before["linked.png"].st_ino
-                print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan and hard-link denial")
+                print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan, hard-link denial, "
+                      "legacy cookie replacement and logout")
             else:
                 print("PASS: named-volume restart, isolated offline restore, old-session denial and retained rating")
             return

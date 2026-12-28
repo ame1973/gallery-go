@@ -36,8 +36,30 @@ async function login(page, username, secret) {
 }
 async function logout(page) {
   await page.goto('/settings/security');
+  const checked = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === '/api/v2/auth/me' && res.status() === 401,
+  );
   await button(page, 'Sign out').click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect((await checked).headers()['x-gallerygo-session-cookie']).toBe('absent');
+  expect((await page.context().cookies()).length).toBe(0);
+}
+
+async function changePassword(page, previous) {
+  const before = await get(page, '/auth/me');
+  const next = randomBytes(24).toString('base64url');
+  await page.getByLabel('Current password', { exact: true }).fill(previous);
+  await page.getByLabel('New password', { exact: true }).fill(next);
+  await page.getByLabel('Confirm new password', { exact: true }).fill(next);
+  await button(page, 'Change password').click();
+  await expect(
+    page.getByText('Password changed. Other sessions have been signed out.'),
+  ).toBeVisible();
+  const after = await get(page, '/auth/me');
+  expect(after.id).toBe(before.id);
+  expect(after.session_id).toBe(before.session_id);
+  expect(after.scope_id).not.toBe(before.scope_id);
+  return next;
 }
 async function submit(page, label, path, status = 201, method = 'POST') {
   const result = page.waitForResponse(
@@ -160,6 +182,14 @@ try {
   await denied(admin, preview, 401);
 
   await login(admin, 'owner', password);
+  const other = await newPage();
+  await login(other, 'owner', password);
+  expect(await other.evaluate(async (url) => (await fetch(url)).status, unbound)).toBe(200);
+  const updated = await changePassword(admin, password);
+  await denied(other, unbound, 401);
+  await other.context().close();
+  await logout(admin);
+  await login(admin, 'owner', updated);
   await link(admin, 'Accounts').click();
   await link(admin, 'Create account').click();
   const secret = randomBytes(24).toString('base64url');
@@ -203,7 +233,7 @@ try {
   await logout(admin);
   expect(errors).toEqual([]);
   console.log(
-    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, logout, grants and revocation`,
+    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, password rotation, logout, grants and revocation`,
   );
 } finally {
   await browser.close();

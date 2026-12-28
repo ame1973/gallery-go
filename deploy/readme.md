@@ -141,7 +141,10 @@ This starts separate disposable databases and HTTPS loopback proxies for desktop
 Chromium (embedded worker) and mobile emulation (standalone worker), one at a
 time. Each browser trusts the temporary test certificate key for that run. It
 creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
-then exercises regular-account grants, original denial, revocation and logout.
+then changes the administrator password and verifies that a second session loses
+preview access. It signs in with the new password, exercises regular-account
+grants, original denial and revocation, and checks the cookie absence response
+after logout.
 It does not use Compose volumes or test the actual NAS or a physical phone.
 
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
@@ -164,8 +167,9 @@ and use only disposable development media until source-local storage, complete
 old-index protection and scan behavior are verified on the target NAS.
 
 To rehearse the verification upgrade with two **trusted local builds**, use a
-schema 0036 image that supports the preview configuration and a schema 0038
-image. Supply the new image first:
+schema 0036 image with the legacy fixed-name session cookie and preview configuration
+support, and the current schema 0038 image with credential-specific cookie names.
+Supply the new image first:
 
 ```sh
 python3 -I tests/integration/docker_ingest.py gallerygo:local --upgrade-from gallerygo:previous
@@ -176,8 +180,11 @@ server scans two PNGs, one with a hard link in the private tree, and saves a
 rating over loopback HTTPS. After a restart and two stopped-volume copies, only
 the working copy is migrated. The test requires the old index to be hidden
 before a rescan. The rescan **must** report `UNSAFE_ENTRY` and a failed job,
-while restoring the safe media ID, revision and album rating. It checks the
-originals and the live and backup database hashes. The test does not accept a
+while restoring the safe media ID, revision and album rating. The same HTTPS
+cookie jar authenticates across the upgrade. Signing in again must replace the
+legacy cookie, leave only the new session active and preserve the rating. Logout
+must remove that cookie and deny further access. The test checks the originals
+and the live and backup database hashes. The test does not accept a
 production volume or source, generate previews, or replace the separate browser
 and offline restore checks.
 
@@ -253,8 +260,11 @@ The application listens on internal HTTP and expects TLS to terminate at a trust
 reverse proxy. Bind the backend to loopback or a private container network. The
 proxy must set HSTS on HTTPS responses and must not publicly cache `/api` or any
 authenticated media route. Preserve request methods, Origin, cookies, ETag,
-Range, If-Range, and streaming response bodies. Do not add a public static alias
-for source or variant storage.
+Range, If-Range, and streaming response bodies. Forward each `Set-Cookie` field
+separately: rotation issues a new cookie and expires the previous one. Do not
+filter cookies by a fixed session name. Forward `X-GalleryGo-Session-Cookie` on
+401 responses unchanged so the browser can distinguish absence from conflict.
+Do not add a public static alias for source or variant storage.
 
 For local development, install Caddy through your operating system's trusted
 package source, then run the provided proxy in a separate terminal:
