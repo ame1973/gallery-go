@@ -62,7 +62,9 @@ clients and future mutation screens can remain affected, and delayed cookie
 responses are not fixed. Browser preview URLs separately carry optional account,
 scope and revision checks; they do not fix delayed cookies or protect requests whose
 query expectations are completely removed. Cooperating tabs also send best-effort session-change
-hints and revalidate with the server; those hints do not guarantee cookie ordering.
+hints and revalidate with the server. Where Web Locks are available, those tabs
+reject overlapping sign-in, sign-out and password changes instead of queuing them.
+This cannot order late responses after cancellation or protect other clients.
 If sign-in cannot be confirmed, use **Check current session** before deciding
 whether to retry; the server may already have signed in.
 If the session check times out, use **Check again**; a timeout does not confirm logout.

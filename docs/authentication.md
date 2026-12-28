@@ -18,6 +18,19 @@ different session, and a delayed logout response can sign out the browser while 
 newer server-side session remains valid. Account and scope identifiers alone do not
 distinguish two sessions of the same account.
 
+On browsers with Web Locks, cooperating tabs in the same origin and storage
+partition take one exclusive lock for sign-in, sign-out and password changes.
+A concurrent attempt is rejected before dispatch, not queued or retried. If a
+lock request fails, the app does not repeat the operation without a lock.
+Browsers without this API retain the previous behavior. For sign-out and password
+changes, the app requests cancellation after 30 seconds including CSRF lookup;
+if the mutation was sent, reload to check the account before another attempt.
+Timers may be delayed and the server may already have committed the operation.
+
+This limits overlapping UI requests only. A closed tab, an aborted request, a
+client not using this lock or another origin sharing the same cookie host can
+still leave a delayed cookie response. The lock is not an authorization check.
+
 These behaviors were reproduced with isolated accounts over HTTPS; delayed login and
 logout were also tested with native browser `fetch`. They do not by themselves
 demonstrate remote intrusion. Do not use this build with sensitive accounts or media,

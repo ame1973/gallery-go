@@ -183,6 +183,62 @@ test('a stalled session check offers a retry without assuming logout', async ({
   }
 });
 
+test('a delayed login response blocks competing tab sign-ins without queuing them', async ({
+  page,
+  context,
+  account,
+  request,
+}) => {
+  const other = await context.newPage();
+  const loginPath = '/api/v2/auth/login';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let ready = false;
+  let competing = 0;
+  other.on('request', (entry) => {
+    if (new URL(entry.url()).pathname === loginPath) competing++;
+  });
+  // Use a separate cookie jar for the upstream request. The response and its
+  // real Set-Cookie headers must not reach either browser tab until released.
+  await page.route('**/api/v2/auth/login', async (route) => {
+    const upstream = await request.fetch(route.request());
+    expect(upstream.status()).toBe(200);
+    ready = true;
+    await held;
+    await route.fulfill({ response: upstream });
+  });
+  try {
+    for (const tab of [page, other]) {
+      await tab.goto('/login');
+      await tab.getByLabel('Username', { exact: true }).fill(account.user.username);
+      await tab.getByLabel('Password', { exact: true }).fill(account.password);
+    }
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect.poll(() => ready).toBe(true);
+    expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
+    await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(other.getByRole('alert')).toContainText('Another session change is in progress');
+    expect(competing).toBe(0);
+    release();
+    await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    const first = await (await context.request.get('/api/v2/auth/me')).json();
+    expect(first.id).toBe(account.user.id);
+    expect(competing).toBe(0);
+    // An explicit new action after completion is permitted.
+    await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(other.getByRole('heading', { name: 'Account security' })).toBeVisible();
+    expect(competing).toBe(1);
+    const next = await (await context.request.get('/api/v2/auth/me')).json();
+    expect(next.id).toBe(first.id);
+    expect(next.session_id).not.toBe(first.session_id);
+  } finally {
+    release();
+    await other.close();
+  }
+});
+
 test('cooperating tabs revalidate after login, password change, and logout', async ({
   page,
   context,

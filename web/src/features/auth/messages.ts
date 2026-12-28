@@ -49,6 +49,10 @@ const en = {
   'auth.loginUncertain':
     'Sign-in could not be confirmed and may have succeeded. Check the current session before trying again.',
   'auth.checkSession': 'Check current session',
+  'auth.sessionBusy':
+    'Another session change is in progress. Wait for it to finish, then check your account.',
+  'auth.changeUncertain':
+    'The request timed out. Reload to check your account before trying again.',
   'auth.rateLimited': 'Too many attempts. Wait 15 minutes before trying again.',
   'auth.originRejected': 'Open the HTTPS address configured for this server before signing in.',
   'auth.csrfRejected': 'The security token changed. Try the action again.',
@@ -115,6 +119,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.loginUncertain':
       '無法確認是否已登入，伺服器可能已完成登入。請先檢查目前的工作階段，再決定是否重試。',
     'auth.checkSession': '檢查目前的工作階段',
+    'auth.sessionBusy': '另一項登入、登出或密碼變更正在進行。請等候完成後再確認帳號。',
+    'auth.changeUncertain': '請求逾時。請先重新整理以確認帳號狀態，再決定是否重試。',
     'auth.rateLimited': '嘗試次數過多，請等待 15 分鐘後再試。',
     'auth.originRejected': '請先開啟伺服器設定的 HTTPS 網址，再進行登入。',
     'auth.csrfRejected': '安全權杖已變更，請再試一次。',
@@ -174,6 +180,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.loginUncertain':
       '无法确认是否已登录，服务器可能已完成登录。请先检查当前会话，再决定是否重试。',
     'auth.checkSession': '检查当前会话',
+    'auth.sessionBusy': '另一项登录、退出登录或密码更改正在进行。请等待完成后再确认账号。',
+    'auth.changeUncertain': '请求超时。请先刷新以确认账号状态，再决定是否重试。',
     'auth.rateLimited': '尝试次数过多，请等待 15 分钟后重试。',
     'auth.originRejected': '请先打开服务器配置的 HTTPS 地址，再进行登录。',
     'auth.csrfRejected': '安全令牌已更改，请重试。',

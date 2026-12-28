@@ -1,6 +1,6 @@
 import { api } from '../../lib/api/client';
 import type { components } from '../../lib/api/schema';
-import { publishSessionHint } from './session-signal';
+import { publishSessionHint, sessionHintRevision } from './session-signal';
 
 export type User = components['schemas']['User'];
 export type AuthenticatedUser = components['schemas']['AuthenticatedUser'];
@@ -108,7 +108,35 @@ const knownLoginRejections: Readonly<Record<number, string>> = {
   429: 'RATE_LIMITED',
 };
 
-export async function signIn(body: components['schemas']['LoginRequest']) {
+// A pending cookie response can race another tab even when both pages check
+// session identity. Never queue a second action to run in a later session.
+async function sessionChange<T>(send: () => Promise<T>): Promise<T> {
+  if (!('locks' in navigator)) return send();
+  const hint = sessionHintRevision();
+  let started = false;
+  try {
+    return await navigator.locks.request(
+      'gallerygo:session-change:v1',
+      { mode: 'exclusive', ifAvailable: true },
+      async (lock) => {
+        if (!lock) throw new APIError('SESSION_CHANGE_BUSY');
+        if (sessionHintRevision() !== hint) throw new APIError('WRITE_CONTEXT_MISMATCH');
+        started = true;
+        return send();
+      },
+    );
+  } catch (error) {
+    if (started || error instanceof APIError) throw error;
+    // A rejected lock request must not fall through to a second, unlocked send.
+    throw new APIError('SESSION_LOCK_UNAVAILABLE');
+  }
+}
+
+export function signIn(body: components['schemas']['LoginRequest']) {
+  return sessionChange(() => sendLogin(body));
+}
+
+async function sendLogin(body: components['schemas']['LoginRequest']) {
   const controller = new AbortController();
   let timer = 0;
   let mayHaveChanged = true;
@@ -146,31 +174,53 @@ export async function signIn(body: components['schemas']['LoginRequest']) {
   }
 }
 
-export async function signOut(actor: SessionActor) {
-  const header = await sessionSecurityHeaders(actor);
-  try {
-    const result = await api.POST('/auth/logout', { params: { header } });
-    if (!result.response.ok) throw failure(result.error);
-  } finally {
-    publishSessionHint();
-  }
+function protectedSessionChange<T>(
+  actor: SessionActor,
+  send: (
+    header: Awaited<ReturnType<typeof sessionSecurityHeaders>>,
+    signal: AbortSignal,
+  ) => Promise<T>,
+) {
+  return sessionChange(async () => {
+    // A stalled CSRF read or mutation must not hold every tab's sign-out lock indefinitely.
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    let dispatched = false;
+    try {
+      const header = await sessionSecurityHeaders(actor, controller.signal);
+      if (controller.signal.aborted) throw new APIError('SESSION_TIMEOUT');
+      dispatched = true;
+      return await send(header, controller.signal);
+    } catch (error) {
+      if (dispatched && controller.signal.aborted) throw new APIError('SESSION_CHANGE_UNCERTAIN');
+      throw error;
+    } finally {
+      window.clearTimeout(timer);
+      if (dispatched) publishSessionHint();
+    }
+  });
 }
 
-export async function changePassword(
+export function signOut(actor: SessionActor) {
+  return protectedSessionChange(actor, async (header, signal) => {
+    const result = await api.POST('/auth/logout', { params: { header }, signal });
+    if (!result.response.ok) throw failure(result.error);
+  });
+}
+
+export function changePassword(
   actor: SessionActor,
   input: components['schemas']['PasswordRequest'],
 ) {
-  const header = await sessionSecurityHeaders(actor);
-  try {
+  return protectedSessionChange(actor, async (header, signal) => {
     const { data, error } = await api.POST('/auth/password', {
       body: { old_password: input.old_password, new_password: input.new_password },
       params: { header },
+      signal,
     });
     if (!data) throw failure(error);
     return data;
-  } finally {
-    publishSessionHint();
-  }
+  });
 }
 
 export async function revokeSession(actor: SessionActor, id: string) {
@@ -192,6 +242,10 @@ export function errorMessage(error: unknown) {
       return 'auth.invalidCredentials';
     case 'LOGIN_UNCERTAIN':
       return 'auth.loginUncertain';
+    case 'SESSION_CHANGE_BUSY':
+      return 'auth.sessionBusy';
+    case 'SESSION_CHANGE_UNCERTAIN':
+      return 'auth.changeUncertain';
     case 'RATE_LIMITED':
       return 'auth.rateLimited';
     case 'ORIGIN_REJECTED':
