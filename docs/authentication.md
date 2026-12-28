@@ -8,15 +8,14 @@ through a private pipe, never a command argument.
 
 ## Known limitations
 
-This development build has unresolved authentication-ordering defects. When
-accounts are switched in the same browser, a delayed login or password-change
-response can replace the newer account's session cookie; a delayed logout response
-can clear it. A stale page can also perform an action against a different current
-account. The problem is not limited to account switches: after signing in again to
-the same account, a delayed login response can replace the newer session with a
-different session, and a delayed logout response can sign out the browser while the
-newer server-side session remains valid. Account and scope identifiers alone do not
-distinguish two sessions of the same account.
+A delayed logout now expires only the credential it revoked, not a later
+login's cookie, even for the same account. This does **not** order all responses.
+A delayed login or password change can still install a credential after another
+operation. With two cookies the server refuses access; if only one remains (for
+example after expiry or eviction), the server cannot infer the browser's intent.
+A stale page can still display the wrong sign-in state or act on another account
+if the client fails to check the displayed identity. A sign-in form alone is not
+proof that a shared browser has no active session.
 
 On browsers with Web Locks, cooperating tabs in the same origin and storage
 partition take one exclusive lock for sign-in, sign-out and password changes.
@@ -31,10 +30,7 @@ This limits overlapping UI requests only. A closed tab, an aborted request, a
 client not using this lock or another origin sharing the same cookie host can
 still leave a delayed cookie response. The lock is not an authorization check.
 
-These behaviors were reproduced with isolated accounts over HTTPS; delayed login and
-logout were also tested with native browser `fetch`. They do not by themselves
-demonstrate remote intrusion. Do not use this build with sensitive accounts or media,
-or expose it to the Internet.
+Do not use this build with sensitive accounts or media, or expose it to the Internet.
 
 Session deadlines still depend on the server clock. A successfully persisted
 expiry observation now revokes that token across a later clock rollback or database
@@ -44,6 +40,29 @@ can still let a concurrent request pass session checks and commit. Failed
 persistence cannot promise durable expiry. See [observed expiry](#observed-expiry)
 for the bounded guarantee and confirmation gap. This does not fix the authentication-
 ordering defects above; cookie flags and CSRF do not fix them either.
+
+## Decision: credential-specific cookie names
+
+A fixed-name expiry cannot compare the browser's current value with the one in
+an earlier request. Not expiring the cookie would leave a revoked credential in
+the browser. Instead, every login and password rotation issues a new name. Its
+suffix is 32 lowercase hex digits derived from the new token with a separate
+hash prefix, not the database verifier or session ID. The suffix grants nothing.
+Logout, current-session revocation and administrative self-revocation expire
+only the cookie presented by that request, after successful server-side action.
+
+**Upgrade:** the old `__Host-gallerygo_session` cookie still works on its own.
+No migration or forced logout is required. Update clients that extract a fixed
+name and proxies that filter or combine `Set-Cookie` fields **before** rollout.
+Use an HTTPS cookie jar; do not rename cookies or log their names or values.
+Drain old servers first: older versions do not understand newly issued cookies.
+
+The server will not pick the first, newest or only live token among multiple
+session cookies. Protected requests fail with 401. A login with conflicting
+cookies returns `409 SESSION_COOKIE_CONFLICT` without creating a session or
+changing cookies. Close all tabs for this site, clear **all** of its session
+cookies together, then sign in explicitly. Clearing cookies is not revocation:
+review active sessions for each affected account and revoke any unwanted ones.
 
 ## Passwords and usernames
 
@@ -58,8 +77,10 @@ underscores, or hyphens, starting with a letter or digit.
 1. Use the exact HTTPS origin in `base_url` through a trusted TLS reverse proxy.
 2. `POST /api/v2/auth/login` with JSON `{username,password}`. The request must have
    that same `Origin`; login does not require an existing session or CSRF token.
-3. The response sets `__Host-gallerygo_session` with Secure, HttpOnly, SameSite=Lax,
-   Path=/, no Domain, and a random 256-bit value. The database stores only a hash.
+3. The response sets `__Host-gallerygo_session-<suffix>` with Secure, HttpOnly,
+   SameSite=Lax, Path=/, no Domain, and a random 256-bit value. The database stores
+   only a hash. Preserve each `Set-Cookie` separately, including the expiry for a
+   previous cookie. See the [cookie compatibility decision](#decision-credential-specific-cookie-names).
 4. Read `GET /api/v2/auth/me` to validate the current server-side account.
 5. Before an authenticated unsafe request, read `GET /api/v2/auth/csrf`, check its
    account, session and scope against the displayed context, and send its `token` as

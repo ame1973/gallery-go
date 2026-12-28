@@ -50,8 +50,13 @@ verified. Legacy previews require a healthy source and a verifiable original up 
 indexes and verification on the target NAS remain release blockers. See
 [source scanning](docs/sources.md).
 
-**Known authentication issues:** Delayed authentication responses can replace or
-clear a newer session, including when both sessions belong to the same account.
+**Authentication upgrade:** Login and password changes issue a new cookie name
+per credential. Old fixed-name cookies are still accepted alone. Use a cookie jar
+and preserve separate `Set-Cookie` headers. A delayed logout cannot expire a newer
+login's cookie. See [compatibility and conflict recovery](docs/authentication.md#decision-credential-specific-cookie-names).
+
+**Known authentication issues:** Delayed login or password responses can still
+leave conflicting cookies or an unintended session, even for the same account.
 Stale pages can also act against a different current account in the same browser.
 Security-page and rating actions compare their displayed account, scope, and session
 with the CSRF response. The token is bound to that session and scope, and protected

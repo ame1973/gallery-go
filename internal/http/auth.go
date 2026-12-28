@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"net/http"
 	"strings"
@@ -47,7 +49,12 @@ type sessionPage = listPage[auth.Session]
 
 func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		session, err := a.service.Authenticate(r.Context(), cookieToken(r))
+		cookie, ok := readSessionCookie(r)
+		if !ok {
+			requestError(w, auth.ErrUnauthenticated)
+			return
+		}
+		session, err := a.service.Authenticate(r.Context(), cookie.Value)
 		if err != nil {
 			requestError(w, err)
 			return
@@ -74,12 +81,38 @@ func currentSession(r *http.Request) auth.Session {
 	return r.Context().Value(sessionContextKey{}).(auth.Session)
 }
 
-func cookieToken(r *http.Request) string {
-	cookies := r.CookiesNamed(sessionCookie)
-	if len(cookies) != 1 {
-		return ""
+// Give each issued secret its own expiry target. The suffix is neither a
+// credential nor the database verifier; never use it for authorization.
+func sessionCookieName(token string) string {
+	sum := sha256.Sum256([]byte("gallerygo:v2:cookie-name\x00" + token))
+	return sessionCookie + "-" + hex.EncodeToString(sum[:16])
+}
+
+// An absent cookie permits an anonymous login. Never choose between multiple
+// credentials, even if only one of them is currently valid.
+func readSessionCookie(r *http.Request) (http.Cookie, bool) {
+	var found http.Cookie
+	for _, line := range r.Header.Values("Cookie") {
+		if !strings.Contains(line, sessionCookie) {
+			continue
+		}
+		// Request.Cookies silently skips malformed entries. Do not let that
+		// turn an ambiguous header into a single usable credential.
+		cookies, err := http.ParseCookie(line)
+		if err != nil {
+			return http.Cookie{}, false
+		}
+		for _, cookie := range cookies {
+			if cookie.Name != sessionCookie && !strings.HasPrefix(cookie.Name, sessionCookie+"-") {
+				continue
+			}
+			if found.Name != "" || (cookie.Name != sessionCookie && cookie.Name != sessionCookieName(cookie.Value)) {
+				return http.Cookie{}, false
+			}
+			found = *cookie
+		}
 	}
-	return cookies[0].Value
+	return found, true
 }
 
 func (a authentication) sameOrigin(w http.ResponseWriter, r *http.Request) bool {
@@ -90,12 +123,17 @@ func (a authentication) sameOrigin(w http.ResponseWriter, r *http.Request) bool 
 	return true
 }
 
-func setSessionCookie(w http.ResponseWriter, session auth.Session) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: session.ExpiresAt, MaxAge: max(1, int(time.Until(session.ExpiresAt).Seconds()))})
+func setSessionCookie(w http.ResponseWriter, r *http.Request, session auth.Session) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName(session.Token), Value: session.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: session.ExpiresAt, MaxAge: max(1, int(time.Until(session.ExpiresAt).Seconds()))})
+	expireSessionCookie(w, r)
 }
 
-func expireSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Unix(1, 0).UTC(), MaxAge: -1})
+func expireSessionCookie(w http.ResponseWriter, r *http.Request) {
+	cookie, ok := readSessionCookie(r)
+	if !ok || cookie.Name == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie.Name, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Unix(1, 0).UTC(), MaxAge: -1})
 }
 
 func peerIP(r *http.Request) string {
@@ -127,12 +165,17 @@ func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 		userAgent = userAgent[:512]
 	}
 	userAgent = strings.ToValidUTF8(userAgent, "")
-	session, err := a.service.Login(r.Context(), input.Username, input.Password, peerIP(r), userAgent, cookieToken(r))
+	cookie, ok := readSessionCookie(r)
+	if !ok {
+		problem(w, 409, "SESSION_COOKIE_CONFLICT", "Clear this site's conflicting session cookies before signing in.")
+		return
+	}
+	session, err := a.service.Login(r.Context(), input.Username, input.Password, peerIP(r), userAgent, cookie.Value)
 	if err != nil {
 		requestError(w, err)
 		return
 	}
-	setSessionCookie(w, session)
+	setSessionCookie(w, r, session)
 	writeJSON(w, 200, userFromSession(session))
 }
 
@@ -152,7 +195,7 @@ func (a authentication) logout(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	expireSessionCookie(w)
+	expireSessionCookie(w, r)
 	w.WriteHeader(204)
 }
 
@@ -170,7 +213,7 @@ func (a authentication) password(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	setSessionCookie(w, session)
+	setSessionCookie(w, r, session)
 	writeJSON(w, 200, userFromSession(session))
 }
 
@@ -195,7 +238,7 @@ func (a authentication) revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == session.ID {
-		expireSessionCookie(w)
+		expireSessionCookie(w, r)
 	}
 	w.WriteHeader(204)
 }

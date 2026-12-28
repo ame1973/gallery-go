@@ -16,7 +16,10 @@ export type Administrator = {
   headers: { Origin: string; 'X-CSRF-Token': string };
 };
 
-export const test = base.extend<{ account: Account }, { administrator: Administrator }>({
+export const test = base.extend<
+  { account: Account; secondAccount: Account },
+  { administrator: Administrator }
+>({
   administrator: [
     async ({ playwright }, use) => {
       const password = process.env.GALLERYGO_TEST_PASSWORD;
@@ -50,30 +53,33 @@ export const test = base.extend<{ account: Account }, { administrator: Administr
     },
     { scope: 'worker' },
   ],
-  account: async ({ administrator }, use) => {
-    const password = randomBytes(24).toString('base64url');
-    const response = await administrator.api.post('/api/v2/admin/users', {
-      headers: { ...administrator.headers, 'Idempotency-Key': randomUUID() },
-      data: { username: `reader-${randomUUID()}`, password },
-    });
-    expect(response.status()).toBe(201);
-    const user = (await response.json()) as Account['user'];
-    const path = `/api/v2/admin/users/${user.id}`;
-    try {
-      await use({ user, password });
-    } finally {
-      // Cleanup uses the same real, versioned API as a user, never a test backdoor.
-      const current = await administrator.api.get(path);
-      if (current.status() !== 404) {
-        expect(current.status()).toBe(200);
-        const removed = await administrator.api.delete(path, {
-          headers: { ...administrator.headers, 'If-Match': current.headers().etag! },
-        });
-        expect(removed.status()).toBe(204);
-      }
-    }
-  },
+  account: async ({ administrator }, use) => withAccount(administrator, use),
+  secondAccount: async ({ administrator }, use) => withAccount(administrator, use),
 });
+
+async function withAccount(administrator: Administrator, use: (account: Account) => Promise<void>) {
+  const password = randomBytes(24).toString('base64url');
+  const response = await administrator.api.post('/api/v2/admin/users', {
+    headers: { ...administrator.headers, 'Idempotency-Key': randomUUID() },
+    data: { username: `reader-${randomUUID()}`, password },
+  });
+  expect(response.status()).toBe(201);
+  const user = (await response.json()) as Account['user'];
+  const path = `/api/v2/admin/users/${user.id}`;
+  try {
+    await use({ user, password });
+  } finally {
+    // Cleanup uses the same real, versioned API as a user, never a test backdoor.
+    const current = await administrator.api.get(path);
+    if (current.status() !== 404) {
+      expect(current.status()).toBe(200);
+      const removed = await administrator.api.delete(path, {
+        headers: { ...administrator.headers, 'If-Match': current.headers().etag! },
+      });
+      expect(removed.status()).toBe(204);
+    }
+  }
+}
 
 export async function signIn(page: Page, account: Account, password = account.password) {
   await page.goto('/login');
@@ -81,6 +87,10 @@ export async function signIn(page: Page, account: Account, password = account.pa
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
+}
+
+export function isSessionCookie({ name }: { name: string }) {
+  return /^__Host-gallerygo_session(?:-[0-9a-f]{32})?$/.test(name);
 }
 
 export { expect };

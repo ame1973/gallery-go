@@ -105,7 +105,7 @@ func (a authentication) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.ID == current.User.ID && user.ScopeID != current.User.ScopeID {
-		expireSessionCookie(w)
+		expireSessionCookie(w, r)
 	}
 	w.Header().Set("ETag", userETag(user))
 	writeJSON(w, 200, user)
@@ -123,7 +123,7 @@ func (a authentication) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == current.User.ID {
-		expireSessionCookie(w)
+		expireSessionCookie(w, r)
 	}
 	w.WriteHeader(204)
 }
@@ -150,7 +150,7 @@ func (a authentication) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if user.ID == current.User.ID && user.Version > current.User.Version {
-		expireSessionCookie(w)
+		expireSessionCookie(w, r)
 	}
 	w.Header().Set("ETag", userETag(user))
 	writeJSON(w, 200, user)
@@ -185,7 +185,7 @@ func (a authentication) revokeUserSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if id == current.ID {
-		expireSessionCookie(w)
+		expireSessionCookie(w, r)
 	}
 	w.WriteHeader(204)
 }

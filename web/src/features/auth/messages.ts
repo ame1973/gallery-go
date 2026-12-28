@@ -46,6 +46,8 @@ const en = {
   'auth.usernameRule': 'Use a username of 3–64 letters, digits, dots, underscores, or hyphens.',
   'auth.passwordMismatch': 'The new passwords do not match.',
   'auth.invalidCredentials': 'The username or password is incorrect.',
+  'auth.cookieConflict':
+    'Conflicting sign-in cookies. Close all tabs for this site, clear its cookies and sign in again. Clearing cookies does not revoke sessions.',
   'auth.loginUncertain':
     'Sign-in could not be confirmed and may have succeeded. Check the current session before trying again.',
   'auth.checkSession': 'Check current session',
@@ -116,6 +118,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.usernameRule': '使用者名稱須為 3–64 個英文字母、數字、句點、底線或連字號。',
     'auth.passwordMismatch': '兩次輸入的新密碼不一致。',
     'auth.invalidCredentials': '使用者名稱或密碼不正確。',
+    'auth.cookieConflict':
+      '登入 Cookie 衝突。請關閉本站所有分頁，清除本站的 Cookie 後再登入。清除 Cookie 不會撤銷工作階段。',
     'auth.loginUncertain':
       '無法確認是否已登入，伺服器可能已完成登入。請先檢查目前的工作階段，再決定是否重試。',
     'auth.checkSession': '檢查目前的工作階段',
@@ -177,6 +181,8 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.usernameRule': '用户名须为 3–64 个英文字母、数字、句点、下划线或连字符。',
     'auth.passwordMismatch': '两次输入的新密码不一致。',
     'auth.invalidCredentials': '用户名或密码不正确。',
+    'auth.cookieConflict':
+      '登录 Cookie 冲突。请关闭本站所有标签页，清除本站的 Cookie 后再登录。清除 Cookie 不会撤销会话。',
     'auth.loginUncertain':
       '无法确认是否已登录，服务器可能已完成登录。请先检查当前会话，再决定是否重试。',
     'auth.checkSession': '检查当前会话',

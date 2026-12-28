@@ -43,6 +43,7 @@ describe('credential validation', () => {
   it('provides uncertain-login recovery messages in every supported locale', () => {
     for (const locale of ['en', 'zh-TW', 'zh-CN'] as const) {
       expect(authMessages[locale]['auth.loginUncertain']).toBeTruthy();
+      expect(authMessages[locale]['auth.cookieConflict']).toBeTruthy();
       expect(authMessages[locale]['auth.checkSession']).toBeTruthy();
     }
   });
@@ -50,6 +51,7 @@ describe('credential validation', () => {
   it('uses stable localized error keys instead of untrusted server details', () => {
     expect(errorMessage(new Error('a private path'))).toBe('auth.networkError');
     expect(errorMessage(new APIError('INVALID_CREDENTIALS'))).toBe('auth.invalidCredentials');
+    expect(errorMessage(new APIError('SESSION_COOKIE_CONFLICT'))).toBe('auth.cookieConflict');
     expect(errorMessage(new APIError('LOGIN_UNCERTAIN'))).toBe('auth.loginUncertain');
     expect(errorMessage(new APIError('RATE_LIMITED'))).toBe('auth.rateLimited');
     expect(errorMessage(new APIError('UNAUTHENTICATED'))).toBe('auth.sessionExpired');

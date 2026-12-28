@@ -1,0 +1,130 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func assertSessionExpiry(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) {
+	t.Helper()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one expiry, got %d cookies", len(cookies))
+	}
+	checkExpiredCookie(t, cookies[0], old)
+}
+
+func checkExpiredCookie(t *testing.T, expired, old *http.Cookie) {
+	t.Helper()
+	if expired.Name != old.Name || expired.Value != "" || expired.MaxAge != -1 || expired.Expires.IsZero() || !expired.Expires.Before(time.Now()) || !expired.Secure || !expired.HttpOnly || expired.SameSite != http.SameSiteLaxMode || expired.Domain != "" || expired.Path != "/" {
+		t.Fatal("missing or unsafe expiry for the previous credential")
+	}
+}
+
+func assertCookieReplacement(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) *http.Cookie {
+	t.Helper()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatalf("expected issuance and expiry, got %d cookies", len(cookies))
+	}
+	fresh := cookies[0]
+	if fresh.Name == old.Name || fresh.Value == old.Value || fresh.Name != sessionCookieName(fresh.Value) || fresh.MaxAge <= 0 || !fresh.Secure || !fresh.HttpOnly || fresh.SameSite != http.SameSiteLaxMode || fresh.Domain != "" || fresh.Path != "/" {
+		t.Fatal("replacement did not issue a distinct secure cookie")
+	}
+	checkExpiredCookie(t, cookies[1], old)
+	return fresh
+}
+
+func TestSessionCookieUpgradeAndReplacement(t *testing.T) {
+	_, h := authFixture(t)
+	body, _ := json.Marshal(loginRequest{Username: "owner", Password: testPassword})
+	cookie, _, _ := loginHTTP(t, h)
+	cookie.Name = sessionCookie // A pre-upgrade client still has only the fixed name.
+	for range 2 {
+		if got := requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie); got.Code != 200 {
+			t.Fatal("existing credential refused", got.Code)
+		}
+		w := requestAuth(h, "POST", "/api/v2/auth/login", string(body), testOrigin, "", cookie)
+		if w.Code != 200 {
+			t.Fatal("login failed", w.Code)
+		}
+		fresh := assertCookieReplacement(t, w, cookie)
+		if got := requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie); got.Code != 401 {
+			t.Fatal("replaced credential was not revoked")
+		}
+		cookie = fresh
+	}
+	legacy, csrf, _ := loginHTTP(t, h)
+	legacy.Name = sessionCookie
+	w := requestAuth(h, "POST", "/api/v2/auth/logout", "", testOrigin, csrf, legacy)
+	if w.Code != 204 {
+		t.Fatal("legacy logout failed", w.Code)
+	}
+	assertSessionExpiry(t, w, legacy)
+	if got := requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie); got.Code != 200 {
+		t.Fatal("unrelated session lost")
+	}
+}
+
+func TestSessionCookieConflictNeverSelectsOrIssuesCredentials(t *testing.T) {
+	db, h := authFixture(t)
+	first, csrf, _ := loginHTTP(t, h)
+	second, _, _ := loginHTTP(t, h)
+	legacy := &http.Cookie{Name: sessionCookie, Value: first.Value}
+	wrong := &http.Cookie{Name: first.Name, Value: second.Value}
+	body, _ := json.Marshal(loginRequest{Username: "owner", Password: testPassword})
+	for _, cookies := range [][]*http.Cookie{
+		{first, second}, {second, first}, {first, first}, {legacy, second}, {second, legacy},
+		{wrong}, {first, {Name: sessionCookie + "-invalid", Value: "bad"}},
+	} {
+		for _, op := range []string{"me", "logout", "login"} {
+			method := "POST"
+			if op == "me" {
+				method = "GET"
+			}
+			r := httptest.NewRequest(method, "/api/v2/auth/"+op, strings.NewReader(string(body)))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", testOrigin)
+			r.Header.Set("X-CSRF-Token", csrf)
+			for _, cookie := range cookies {
+				r.AddCookie(cookie)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if op == "login" {
+				expectCode(t, w, 409, "SESSION_COOKIE_CONFLICT")
+			} else {
+				expectCode(t, w, 401, "UNAUTHENTICATED")
+			}
+			if len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatal("conflict mutated the jar")
+			}
+		}
+	}
+	var sessions, active int
+	if err := db.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE revoked_at IS NULL) FROM sessions`).Scan(&sessions, &active); err != nil || sessions != 2 || active != 2 {
+		t.Fatal("unexpected session mutation", err, sessions, active)
+	}
+}
+
+func TestSessionCookieHeaderBoundaries(t *testing.T) {
+	token := strings.Repeat("x", 43)
+	header := sessionCookieName(token) + "=" + token
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Add("Cookie", "locale=en; "+header)
+	if got, ok := readSessionCookie(r); !ok || got.Value != token {
+		t.Fatal("unrelated cookie prevented authentication")
+	}
+	r.Header.Add("Cookie", sessionCookie+"=legacy")
+	if _, ok := readSessionCookie(r); ok {
+		t.Fatal("credential on second header ignored")
+	}
+	r.Header.Set("Cookie", header+"; "+sessionCookie+"=bad\"value")
+	if _, ok := readSessionCookie(r); ok {
+		t.Fatal("malformed duplicate ignored")
+	}
+}

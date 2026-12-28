@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, signIn, test } from './fixtures';
+import { expect, isSessionCookie, signIn, test } from './fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
 test('library grants, additive album restrictions, and deleted groups stay fail-closed over HTTPS', async ({
@@ -28,9 +28,7 @@ test('library grants, additive album restrictions, and deleted groups stay fail-
     }
     const [baseGroup, restrictedGroup] = groups as [string, string];
     await signIn(page, account);
-    const initialCookie = (await context.cookies()).find(
-      (cookie) => cookie.name === '__Host-gallerygo_session',
-    )!;
+    const initialCookie = (await context.cookies()).find(isSessionCookie)!;
     expect((await request.get(`/api/v2/albums/${privateID}`)).status()).toBe(401);
     expect((await context.request.get(`/api/v2/albums/${privateID}`)).status()).toBe(404);
     expect((await context.request.get('/api/v2/admin/groups')).status()).toBe(403);
@@ -98,9 +96,7 @@ test('library grants, additive album restrictions, and deleted groups stay fail-
       await context.request.get('/api/v2/auth/me')
     ).json()) as components['schemas']['User'];
     expect(me.scope_id).not.toBe(account.user.scope_id);
-    expect(
-      (await context.cookies()).find((cookie) => cookie.name === '__Host-gallerygo_session')!.value,
-    ).toBe(initialCookie.value);
+    expect((await context.cookies()).find(isSessionCookie)!.value).toBe(initialCookie.value);
     current = await api.get(albumPolicy);
     expect(
       (

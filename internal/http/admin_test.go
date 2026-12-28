@@ -301,9 +301,7 @@ func TestAdminHTTPSelfResetReplayKeepsNewSession(t *testing.T) {
 	input := map[string]string{"new_password": "a new owner account security passphrase"}
 	w := admin.request("POST", path, input, userETag(owner), key)
 	responseUser(t, w, 200)
-	if len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != -1 {
-		t.Fatal("self-reset did not expire the revoked cookie")
-	}
+	assertSessionExpiry(t, w, admin.cookie)
 	fresh := accountClient(t, h, owner.Username, input["new_password"])
 	w = fresh.request("POST", path, input, userETag(owner), key)
 	responseUser(t, w, 200)

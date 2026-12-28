@@ -1,4 +1,4 @@
-import { expect, signIn, test } from './fixtures';
+import { expect, isSessionCookie, signIn, test } from './fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
 test('HTTPS random home samples apply fresh permissions before the bounded draw', async ({
@@ -15,9 +15,7 @@ test('HTTPS random home samples apply fresh permissions before the bounded draw'
 
   expect((await request.get(path)).status()).toBe(401);
   await signIn(page, account);
-  const cookie = (await context.cookies()).find(
-    (value) => value.name === '__Host-gallerygo_session',
-  );
+  const cookie = (await context.cookies()).find(isSessionCookie);
   expect(await (await context.request.get(path)).json()).toEqual({ items: [] });
 
   let policy = await api.get(membership);
@@ -75,7 +73,5 @@ test('HTTPS random home samples apply fresh permissions before the bounded draw'
     ).status(),
   ).toBe(200);
   expect(await (await context.request.get(path)).json()).toEqual({ items: [] });
-  expect(
-    (await context.cookies()).find((value) => value.name === '__Host-gallerygo_session')!.value,
-  ).toBe(cookie!.value);
+  expect((await context.cookies()).find(isSessionCookie)!.value).toBe(cookie!.value);
 });

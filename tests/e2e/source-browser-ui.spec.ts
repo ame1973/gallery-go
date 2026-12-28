@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, signIn } from './fixtures';
+import { expect, isSessionCookie, signIn } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
 import type { Account, Administrator } from './fixtures';
 import type { components } from '../../web/src/lib/api/schema';
@@ -213,9 +213,7 @@ isolatedTest(
       const beforeResponse = await page.request.get('/api/v2/auth/me');
       expect(beforeResponse.status()).toBe(200);
       const before = (await beforeResponse.json()) as Account['user'];
-      const cookieBefore = (await page.context().cookies()).find(
-        (cookie) => cookie.name === '__Host-gallerygo_session',
-      )?.value;
+      const cookieBefore = (await page.context().cookies()).find(isSessionCookie)?.value;
       expect(cookieBefore).toBeTruthy();
       const membershipPath = `/api/v2/admin/users/${account.user.id}/groups`;
       const membership = await administrator.api.get(membershipPath);
@@ -230,9 +228,7 @@ isolatedTest(
       const after = (await afterResponse.json()) as Account['user'];
       expect(after.id).toBe(before.id);
       expect(after.scope_id).not.toBe(before.scope_id);
-      const cookieAfter = (await page.context().cookies()).find(
-        (cookie) => cookie.name === '__Host-gallerygo_session',
-      )?.value;
+      const cookieAfter = (await page.context().cookies()).find(isSessionCookie)?.value;
       expect(cookieAfter === cookieBefore).toBe(true);
       const expired = await page.request.get(
         `/api/v2/admin/sources?cursor=${encodeURIComponent(cursor)}`,

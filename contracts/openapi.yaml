@@ -337,7 +337,7 @@ paths:
     post:
       operationId: login
       summary: Sign in and rotate the current browser session
-      description: If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. This does not order already committed responses or simultaneous anonymous logins.
+      description: If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, an invalid suffix or a malformed session cookie header return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Clear conflicting site cookies before signing in again. This does not order already committed responses or simultaneous anonymous logins.
       tags: [Authentication]
       parameters: [{ $ref: '#/components/parameters/Origin' }]
       requestBody:
@@ -349,7 +349,9 @@ paths:
         '200':
           description: Signed in with a Secure HttpOnly SameSite=Lax host-only cookie.
           headers:
-            Set-Cookie: { schema: { type: string }, description: A new opaque session cookie. }
+            Set-Cookie:
+              schema: { type: string }
+              description: A new __Host-gallerygo_session-<suffix> cookie. A separate Set-Cookie expires the previous name if supplied. Preserve all fields in a cookie jar.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthenticatedUser' }
@@ -367,7 +369,8 @@ paths:
       parameters:
         [{ $ref: '#/components/parameters/Origin' }, { $ref: '#/components/parameters/Csrf' }]
       responses:
-        '204': { description: The current session is revoked. }
+        '204':
+          { description: The current session is revoked. Only its request cookie name expires. }
         default: { $ref: '#/components/responses/Problem' }
   /auth/me:
     get:
@@ -418,7 +421,7 @@ paths:
             schema: { $ref: '#/components/schemas/PasswordRequest' }
       responses:
         '200':
-          description: Password changed; the session cookie and account scope have rotated.
+          description: Password changed; the session cookie name, value and account scope have rotated. Use a cookie jar to apply both Set-Cookie fields.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthenticatedUser' }
@@ -1891,7 +1894,17 @@ paths:
         default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
-    sessionCookie: { type: apiKey, in: cookie, name: __Host-gallerygo_session }
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-gallerygo_session
+      description: >-
+        The fixed name is accepted for legacy sessions. New credentials use
+        __Host-gallerygo_session- followed by 32 lowercase hex digits. OpenAPI
+        cannot express dynamic cookie names; use an HTTPS cookie jar, not a
+        fixed-name extractor. Send exactly one session cookie. Ambiguous or
+        mismatched names fail authentication even if one token would be valid.
+      x-cookie-name-pattern: '^__Host-gallerygo_session(?:-[0-9a-f]{32})?$'
   headers:
     MediaETag:
       description: Strong SHA-256 representation validator. It is not an authorization capability.

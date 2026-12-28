@@ -97,15 +97,15 @@ export async function sessionSecurityHeaders(actor: SessionActor, signal?: Abort
 const loginDeadline = 15_000;
 // The server emits these rejections before creating a session. Other responses
 // may originate from an intermediary and do not establish the login outcome.
-const knownLoginRejections: Readonly<Record<number, string>> = {
-  400: 'INVALID_JSON',
-  401: 'INVALID_CREDENTIALS',
-  403: 'ORIGIN_REJECTED',
-  409: 'VERSION_CONFLICT',
-  413: 'BODY_TOO_LARGE',
-  415: 'UNSUPPORTED_MEDIA_TYPE',
-  422: 'VALIDATION_FAILED',
-  429: 'RATE_LIMITED',
+const knownLoginRejections: Readonly<Record<number, readonly string[]>> = {
+  400: ['INVALID_JSON'],
+  401: ['INVALID_CREDENTIALS'],
+  403: ['ORIGIN_REJECTED'],
+  409: ['VERSION_CONFLICT', 'SESSION_COOKIE_CONFLICT'],
+  413: ['BODY_TOO_LARGE'],
+  415: ['UNSUPPORTED_MEDIA_TYPE'],
+  422: ['VALIDATION_FAILED'],
+  429: ['RATE_LIMITED'],
 };
 
 // A pending cookie response can race another tab even when both pages check
@@ -157,7 +157,7 @@ async function sendLogin(body: components['schemas']['LoginRequest']) {
     ]);
     if (!data) {
       const knownRejection = knownLoginRejections[response.status];
-      if (!knownRejection || error?.code !== knownRejection) {
+      if (!error?.code || !knownRejection?.includes(error.code)) {
         throw new APIError('LOGIN_UNCERTAIN', error?.request_id);
       }
       mayHaveChanged = false;
@@ -257,6 +257,8 @@ export function errorMessage(error: unknown) {
   switch (error.code) {
     case 'INVALID_CREDENTIALS':
       return 'auth.invalidCredentials';
+    case 'SESSION_COOKIE_CONFLICT':
+      return 'auth.cookieConflict';
     case 'LOGIN_UNCERTAIN':
       return 'auth.loginUncertain';
     case 'SESSION_CHANGE_BUSY':

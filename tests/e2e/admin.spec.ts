@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, signIn, test } from './fixtures';
+import { expect, isSessionCookie, signIn, test } from './fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
 test('administrative account changes take effect in the real browser without restoring old sessions', async ({
@@ -11,9 +11,7 @@ test('administrative account changes take effect in the real browser without res
   const { api, headers } = administrator;
   const path = `/api/v2/admin/users/${account.user.id}`;
   await signIn(page, account);
-  const originalCookie = (await context.cookies()).find(
-    (cookie) => cookie.name === '__Host-gallerygo_session',
-  )!;
+  const originalCookie = (await context.cookies()).find(isSessionCookie)!;
   expect((await context.request.get('/api/v2/admin/users')).status()).toBe(403);
   const csrf = (await (await context.request.get('/api/v2/auth/csrf')).json()) as { token: string };
   const escalation = await context.request.patch(path, {
@@ -48,9 +46,7 @@ test('administrative account changes take effect in the real browser without res
   expect(enabled.status()).toBe(200);
   expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
   await signIn(page, account);
-  const freshCookie = (await context.cookies()).find(
-    (cookie) => cookie.name === '__Host-gallerygo_session',
-  )!;
+  const freshCookie = (await context.cookies()).find(isSessionCookie)!;
   expect(freshCookie.value).not.toBe(originalCookie.value);
 
   const resetOptions = {

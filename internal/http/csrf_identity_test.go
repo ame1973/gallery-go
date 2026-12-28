@@ -128,7 +128,7 @@ func TestCSRFResponseBindsIdentityAndSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := requestAuth(handler, "POST", "/api/v2/auth/password", string(input), testOrigin, first["token"], ownerClient.cookie)
-	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+	if w.Code != http.StatusOK {
 		t.Fatalf("password rotation: %d %s", w.Code, w.Body.String())
 	}
 	assertAuthenticatedUserFields(t, w)
@@ -136,11 +136,12 @@ func TestCSRFResponseBindsIdentityAndSession(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	rotated := csrfIdentity(t, handler, w.Result().Cookies()[0])
+	fresh := assertCookieReplacement(t, w, ownerClient.cookie)
+	rotated := csrfIdentity(t, handler, fresh)
 	if updated.ID != owner.ID || updated.ScopeID == owner.ScopeID || updated.SessionID != first["session_id"] || rotated["session_id"] != updated.SessionID || rotated["user_id"] != updated.ID || rotated["scope_id"] != updated.ScopeID || rotated["token"] == first["token"] {
 		t.Fatal("password rotation did not update token-bound account and session identity")
 	}
-	if strings.Contains(w.Body.String(), w.Result().Cookies()[0].Value) || strings.Contains(w.Body.String(), rotated["token"]) {
+	if strings.Contains(w.Body.String(), fresh.Value) || strings.Contains(w.Body.String(), rotated["token"]) {
 		t.Fatal("password response exposed a session credential")
 	}
 	for _, oldCookie := range []*http.Cookie{ownerClient.cookie, sameCookie} {
@@ -148,7 +149,7 @@ func TestCSRFResponseBindsIdentityAndSession(t *testing.T) {
 			t.Fatalf("password rotation retained an old session: %d", old.Code)
 		}
 	}
-	current := decodeResponse[identityTestUser](t, requestAuth(handler, "GET", "/api/v2/auth/me", "", "", "", w.Result().Cookies()[0]), 200)
+	current := decodeResponse[identityTestUser](t, requestAuth(handler, "GET", "/api/v2/auth/me", "", "", "", fresh), 200)
 	if current.SessionID != updated.SessionID || current.ScopeID != updated.ScopeID {
 		t.Fatal("rotated cookie did not authenticate the expected current session")
 	}

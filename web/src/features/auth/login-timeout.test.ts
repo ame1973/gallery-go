@@ -73,6 +73,7 @@ describe('bounded login request', () => {
     [400, 'INVALID_JSON'],
     [403, 'ORIGIN_REJECTED'],
     [409, 'VERSION_CONFLICT'],
+    [409, 'SESSION_COOKIE_CONFLICT'],
     [413, 'BODY_TOO_LARGE'],
     [415, 'UNSUPPORTED_MEDIA_TYPE'],
     [422, 'VALIDATION_FAILED'],
@@ -86,6 +87,7 @@ describe('bounded login request', () => {
 
   it.each([
     [408, 'REQUEST_TIMEOUT'],
+    [401, 'SESSION_COOKIE_CONFLICT'],
     [400, 'UNKNOWN_ERROR'],
     [401, 'UNKNOWN_ERROR'],
   ])('treats an unrecognized %i response as uncertain', async (status, code) => {

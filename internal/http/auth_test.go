@@ -63,11 +63,11 @@ func loginHTTP(t *testing.T, h http.Handler) (*http.Cookie, string, auth.User) {
 	}
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 {
-		t.Fatalf("cookies: %+v", cookies)
+		t.Fatalf("login cookies: %d", len(cookies))
 	}
 	cookie := cookies[0]
-	if cookie.Name != sessionCookie || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge <= 0 {
-		t.Fatalf("unsafe cookie: %s", cookie)
+	if cookie.Name != sessionCookieName(cookie.Value) || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge <= 0 {
+		t.Fatal("unsafe cookie")
 	}
 	var user auth.User
 	if err := json.Unmarshal(w.Body.Bytes(), &user); err != nil {
@@ -92,9 +92,10 @@ func TestAuthHTTPLoginMeCSRFLogout(t *testing.T) {
 		t.Fatalf("me: %d %s", w.Code, w.Body.String())
 	}
 	w = requestAuth(h, "POST", "/api/v2/auth/logout", "", testOrigin, csrf, cookie)
-	if w.Code != 204 || w.Body.Len() != 0 || w.Result().Cookies()[0].MaxAge != -1 {
+	if w.Code != 204 || w.Body.Len() != 0 {
 		t.Fatalf("logout: %d %s", w.Code, w.Body.String())
 	}
+	assertSessionExpiry(t, w, cookie)
 	w = requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", cookie)
 	if w.Code != 401 {
 		t.Fatalf("revoked cookie accepted: %d", w.Code)
@@ -232,10 +233,10 @@ func TestAuthHTTPPasswordRotationAndSessions(t *testing.T) {
 	}
 	input, _ := json.Marshal(passwordRequest{OldPassword: testPassword, NewPassword: "the new secure gallery password"})
 	w = requestAuth(h, "POST", "/api/v2/auth/password", string(input), testOrigin, csrf, cookie)
-	if w.Code != 200 || len(w.Result().Cookies()) != 1 {
+	if w.Code != 200 {
 		t.Fatalf("password: %d %s", w.Code, w.Body.String())
 	}
-	newCookie := w.Result().Cookies()[0]
+	newCookie := assertCookieReplacement(t, w, cookie)
 	for _, old := range []*http.Cookie{cookie, other} {
 		w = requestAuth(h, "GET", "/api/v2/auth/me", "", "", "", old)
 		if w.Code != 401 {
@@ -312,7 +313,8 @@ func TestAuthHTTPRevokeEndpoint(t *testing.T) {
 		t.Fatal("unknown session not hidden")
 	}
 	w = requestAuth(h, "DELETE", "/api/v2/auth/sessions/"+page.Items[0].ID, "", testOrigin, csrf, cookie)
-	if w.Code != 204 || w.Result().Cookies()[0].MaxAge != -1 {
-		t.Fatal("current session revoke did not expire cookie")
+	if w.Code != 204 {
+		t.Fatal("current session revoke failed")
 	}
+	assertSessionExpiry(t, w, cookie)
 }
