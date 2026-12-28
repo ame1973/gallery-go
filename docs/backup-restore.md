@@ -144,6 +144,33 @@ The repository's bounded `TestCompiledOfflineBackupRestore` exercises stopped
 copies, committed WAL frames left by a stopped fixture writer, the real compiled
 CLI, historical sessions, a library grant, a private rating and an ungranted
 account with a small local fixture. It demonstrates that a post-backup account
-disable is **not** recovered automatically. This evidence does not verify a
-shipping container, a real NAS, power loss, every data type, an actual production
-backup, or an upgrade between releases. Online backup is not implemented.
+disable is **not** recovered automatically.
+
+## Container recovery drill
+
+Run `python3 -I tests/integration/docker_ingest.py gallerygo:local --recovery`
+from the repository root with the built image and a local Docker daemon. This
+is a verification fixture, **not** a backup command for an existing installation.
+It accepts no volume names or production paths. The fixture uses a generated
+admin password, a loopback HTTPS proxy and disposable, read-only originals.
+
+1. Migrate a new local named volume with the image's CLI, bootstrap, scan and
+   save a personal rating. Stop the server and start a fresh container on the
+   same volume. The existing session and rating should still work.
+2. Stop the server again. With no worker or server running, use network-disabled
+   helpers from the same image to copy the complete metadata directory twice:
+   live to backup, then backup to a separate empty working volume. Each input
+   mount is read-only. Compare hashes of the database and any sidecars. Preserve
+   the test configuration and disable workers and scheduling on the working copy.
+3. Run `doctor`, `secure-restored-db --confirm-offline`, then `doctor` against
+   the working volume only. Start an isolated HTTP service without a worker.
+   Verify old-session denial, fresh login with a rotated scope, and retained
+   rating and source generation **without rescanning**. Check the live and backup
+   database hashes again after stopping the restored service.
+
+A clean stop may leave no WAL file. The native test above separately forces
+committed WAL frames. The container drill uses the image's non-root UID and
+local named metadata volumes, not a production Compose installation, remote
+volume driver, or persistent media cache. It does not test power loss, actual
+NAS behavior, every data type, cross-release upgrades or restoration of lost
+originals and previews. Online backup is not implemented.

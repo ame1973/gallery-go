@@ -290,10 +290,20 @@ Do not copy only `gallerygo.db` while it is open in WAL mode. The
 all database clients, copying the complete metadata directory, protecting a separate
 backup, and securing an isolated restored copy before reconciling access. A restore
 can roll back passwords, disabled accounts and grants; session invalidation alone
-does not repair these changes. Online backup and the actual container/named-volume
-recovery workflow have not been verified. Before using the native filesystem copy
-example with a container, you must arrange safe access to the correct stopped volume
-and matching configuration without exposing or overwriting the original volume.
+does not repair these changes. To exercise a stopped-volume restore with the
+local deployment image and **only disposable data**, run:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --recovery
+```
+
+The drill creates its own three local named volumes (live, retained backup,
+working restore) and removes only those labeled for that run. It does not use or
+stop Compose services, open your existing volumes or back up your installation.
+See [what this drill verifies](../docs/backup-restore.md#container-recovery-drill).
+For an actual recovery, identify the correct stopped volume and configuration
+before copying. Keep the backup read-only and separate from the working copy.
+Online backup is not implemented.
 
 `docker compose down` stops the deployment without removing named volumes.
 Do not add `--volumes` unless you explicitly intend to destroy your local metadata

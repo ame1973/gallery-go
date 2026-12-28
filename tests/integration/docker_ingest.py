@@ -229,7 +229,144 @@ def check_previews(api, anonymous, identities):
     return sorted(urls)
 
 
-def run(image, directory, embedded, previews, browser):
+def recovery_drill(image, source, config, proxy, origin, certificate):
+    # Never take an existing volume name, database path or credentials as input.
+    image = docker("image", "inspect", "--format", "{{.Id}}", image)
+    token = uuid.uuid4().hex
+    label = "org.gallerygo.recovery-fixture"
+    volumes = []
+    container = None
+    common = ["--rm", "--pull=never", "--read-only", "--user", "65532:65532", "--cap-drop", "ALL",
+              "--security-opt", "no-new-privileges:true", "--pids-limit", "128", "--memory", "512m",
+              "--cpus", "2", "--tmpfs", "/tmp:noexec,nosuid,size=32m", "--tmpfs", "/cache:uid=65532,gid=65532,mode=0700"]
+    command = ["--config", "/app/config/integration.yaml"]
+
+    def verify(name):
+        info = json.loads(docker("volume", "inspect", name))[0]
+        if info["Name"] != name or info["Driver"] != "local" or (info["Labels"] or {}).get(label) != token:
+            raise RuntimeError("Not an owned recovery volume")
+        if docker("ps", "--quiet", "--filter", f"volume={name}"):
+            raise RuntimeError("Recovery volume is still in use")
+
+    def create(role):
+        name = f"gallerygo-recovery-{token}-{role}"
+        docker("volume", "create", "--driver", "local", "--label", f"{label}={token}", name)
+        verify(name)
+        volumes.append(name)
+        return name
+
+    def data(name):
+        verify(name)
+        return ["--mount", f"type=volume,src={name},dst=/data"]
+
+    def settings(path):
+        return ["--mount", f"type=bind,src={path},dst=/app/config/integration.yaml,readonly"]
+
+    def offline(name, path, *args, password=None):
+        return docker("run", "-i", *common, "--network=none", *data(name), *settings(path),
+                      image, args[0], *command, *args[1:], input=password)
+
+    def snapshot(name, destination=None):
+        verify(name)
+        target = data(destination) if destination else []
+        # Both copies use an empty destination and a read-only input. Include all WAL sidecars.
+        script = "cd /snapshot; test -s gallerygo.db; sha256sum gallerygo.db*"
+        if destination:
+            script += '; test -z "$(ls -A /data)"; cp -a -- . /data/; cd /data; test -s gallerygo.db'
+        return docker("run", *common, "--network=none", "--mount",
+                      f"type=volume,src={name},dst=/snapshot,readonly,volume-nocopy", *target,
+                      "--entrypoint", "/bin/sh", image, "-ec", script)
+
+    def start(name, path, worker):
+        nonlocal container
+        container = docker("run", "--detach", *common, *data(name), *settings(path),
+                           "--mount", f"type=bind,src={source},dst=/source,readonly",
+                           "--publish", "127.0.0.1::8080", image, "serve", *command)
+        info = json.loads(docker("inspect", container))[0]
+        proxy.backend_port = int(info["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostPort"])
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                status = json.loads(docker("exec", container, "gallerygo", "healthcheck", *command))
+                break
+            except RuntimeError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.2)
+        assert status == {"status": "ok", "database": "ok", "worker": worker, "sources": "ok"}, status
+
+    def stop():
+        nonlocal container
+        if container:
+            docker("stop", "--time", "15", container)
+            container = None
+
+    thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    thread.start()
+    try:
+        live, backup, restored = create("live"), create("backup"), create("working")
+        offline(live, config, "migrate")
+        secret = secrets.token_urlsafe(32)
+        offline(live, config, "bootstrap-admin", "--username", "owner", "--password-stdin", password=secret + "\n")
+        start(live, config, "ok")
+        credentials = {"username": "owner", "password": secret}
+        api = API(origin, certificate)
+        api.request("POST", "/auth/login", credentials)
+        user, _ = api.request("GET", "/auth/me")
+        library, _ = api.request("POST", "/admin/libraries", {"name": "Recovery fixture"}, status=201)
+        registration, _ = api.request("POST", "/admin/sources", {
+            "library_id": library["id"], "root_name": "fixture", "minimum_files": 1,
+        }, status=201)
+        api.scan(registration["id"])
+        albums, _ = api.request("GET", "/albums")
+        album = albums["items"][0]["id"]
+        rating = f"/albums/{album}/rating"
+        _, headers = api.request("GET", rating)
+        saved, _ = api.request("PUT", rating, {"rating": 4}, headers={"If-Match": headers["ETag"]})
+        assert saved["rating"] == 4
+        stop()
+        start(live, config, "ok")
+        assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
+        assert api.request("GET", rating)[0] == saved
+        stop()
+
+        retained = config.with_name("backup.yaml")
+        retained.write_bytes(config.read_bytes())
+        digest = snapshot(live, backup)
+        backup_digest = snapshot(backup, restored)
+        assert snapshot(restored) == backup_digest == digest
+        isolated = json.loads(retained.read_text())
+        isolated["worker"].update(embedded=False, required=False)
+        isolated["scheduler"]["enabled"] = False
+        working = config.with_name("isolated.yaml")
+        working.write_text(json.dumps(isolated))
+        working.chmod(0o444)
+        assert json.loads(offline(restored, working, "doctor"))["schema"] == "ok"
+        result = json.loads(offline(restored, working, "secure-restored-db", "--confirm-offline"))
+        assert result == {"accounts": 1, "unrevoked_sessions": 1}, result
+        assert json.loads(offline(restored, working, "doctor"))["database"] == "ok"
+        start(restored, working, "optional")
+        api.request("GET", "/auth/me", status=401)
+        api.request("GET", rating, status=401)
+        fresh = API(origin, certificate)
+        fresh.request("POST", "/auth/login", credentials)
+        current, _ = fresh.request("GET", "/auth/me")
+        assert current["id"] == user["id"] and current["scope_id"] != user["scope_id"]
+        assert fresh.request("GET", rating)[0] == saved
+        assert fresh.request("GET", "/admin/sources/" + registration["id"])[0]["scan_generation"] == 1
+        stop()
+        assert snapshot(live) == snapshot(backup) == digest
+        assert retained.read_bytes() == config.read_bytes()
+    finally:
+        proxy.shutdown()
+        thread.join(timeout=5)
+        stop()
+        for volume in reversed(volumes):
+            verify(volume)
+            docker("volume", "rm", volume)
+
+
+def run(image, directory, embedded, previews, browser, recovery=False):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -284,6 +421,15 @@ def run(image, directory, embedded, previews, browser):
     config.chmod(0o444)  # Explicit read-only bind; no credentials are stored here.
     container, thread = None, None
     try:
+        if recovery:
+            recovery_drill(image, source, config, proxy, origin, certificate)
+            for name, expected in inputs.items():
+                assert (album / name).read_bytes() == expected
+                after = (album / name).stat()
+                for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
+                    assert getattr(before[name], field) == getattr(after, field)
+            print("PASS: named-volume restart, isolated offline restore, old-session denial and retained rating")
+            return
         container = docker(
             "run", "--detach", "--rm", "--pull=never", "--read-only", "--user", f"{uid}:{gid}",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -497,8 +643,14 @@ def run(image, directory, embedded, previews, browser):
 
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
-    if image.startswith("-") or sys.argv[2:] not in ([], ["--previews"], ["--browser"]):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser]]")
+    if image.startswith("-") or sys.argv[2:] not in ([], ["--previews"], ["--browser"], ["--recovery"]):
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --recovery]]")
+    if sys.argv[2:] == ["--recovery"]:
+        with tempfile.TemporaryDirectory(prefix="gallerygo-container-recovery-") as temporary:
+            if "," in temporary or not __debug__:
+                raise SystemExit("require an unambiguous mount path and enabled verification assertions")
+            run(image, Path(temporary), embedded=True, previews=False, browser=False, recovery=True)
+        return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
             run(image, Path(temporary), embedded, len(sys.argv) == 3, sys.argv[2:] == ["--browser"])
