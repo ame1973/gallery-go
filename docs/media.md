@@ -24,10 +24,11 @@ The optional [image layout observation](sources.md#source-local-image-layout-che
 can report pre-existing private source directories without writing them; it does not
 establish readiness or generate previews.
 
-**Source-local image variants remain unimplemented.** The intended layout places
-image temporary files and verified variants in each source's `.gallerygo/tmp/` and
-`.gallerygo/variants/`; the private staging protocol described below instead uses the
-separate cache and is not an enabled publisher. New scanner inventories exclude
+**Source-local image publication is not enabled.** The internal Linux staging
+path writes image temporary files and verified variants in the owning source's
+`.gallerygo/tmp/` and `.gallerygo/variants/`. It does not publish READY rows or
+serve these files. The separate cache protocol below is not a fallback for this
+path. New scanner inventories exclude
 source-root `.gallerygo/` and confined symlinks into it, with no-follow and no-cross-
 mount opens. Directly indexed source-root `.gallerygo/` albums and media are hidden
 from normal album/media reads and rejected as static-image worker inputs, but their
@@ -198,6 +199,25 @@ A producer must still complete isolated decoding, rehash the source, check its
 current root/configuration/revision and live lease, fsync/rename private output,
 and commit READY with change/outbox/progress. Static output never claims to retain
 source animation, and no original is copied or symlinked into a preview mount.
+
+### Private source-local staging
+
+A separate internal operation renders a prepared still and holds a shared lock
+on the matching `.gallerygo/` directory. It requires a dedicated read-only source
+mount and a writable nested bind of its own private subtree on a supported local
+filesystem. It rejects other submounts and represented overlaps with the cache or
+other sources. See [the test layout](../deploy/readme.md#source-local-image-storage-limitation).
+
+The operation writes a new private file in `tmp`, syncs and verifies it, rechecks
+the source, mount identities and job lease, then uses an atomic no-replace rename
+into `variants` and syncs both directories. Exact retries verify existing bytes;
+conflicts fail without overwriting. The installed file is checked again before
+return. A failed or interrupted operation may leave private unreferenced files.
+No cache cleanup procedure owns these files. This assumes a stable, trusted mount
+namespace and exclusive service control of the private directories. It does not
+prove hidden backing provenance or NAS behavior. No normal job invokes this path yet.
+
+### Separate cache staging
 
 The Linux amd64/arm64 worker-side private artifact store can write validated bytes
 under `tmp/{job_id}`, fsync and rehash the temporary file, and atomically rename to

@@ -52,6 +52,16 @@ func newStillInputFixture(t *testing.T) stillInputFixture {
 	if err := os.WriteFile(file, encoded.Bytes(), 0o400); err != nil {
 		t.Fatal(err)
 	}
+	return indexedStillFixture(t, base, root, "thumb_320")
+}
+
+func indexedStillFixture(t *testing.T, base, root, preset string) stillInputFixture {
+	t.Helper()
+	file := filepath.Join(root, "owned.png")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	input, err := os.Open(file)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +75,7 @@ func newStillInputFixture(t *testing.T) stillInputFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256(encoded.Bytes())
+	digest := sha256.Sum256(raw)
 	hash := hex.EncodeToString(digest[:])
 	db, err := store.Open(t.Context(), filepath.Join(base, "db.sqlite"))
 	if err != nil {
@@ -97,7 +107,7 @@ func newStillInputFixture(t *testing.T) stillInputFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := stillInputWorkKey("input-media", "input-revision", "thumb_320")
+	key, err := stillInputWorkKey("input-media", "input-revision", preset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +132,7 @@ func newStillInputFixture(t *testing.T) stillInputFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return stillInputFixture{New(db, nil, "", map[string]SourceRoot{"owned": configured}), q, lease, db, root, file, encoded.Bytes()}
+	return stillInputFixture{New(db, nil, "", map[string]SourceRoot{"owned": configured}), q, lease, db, root, file, raw}
 }
 
 func (f stillInputFixture) prepare(t *testing.T) (*preparedStillInput, error) {

@@ -87,13 +87,32 @@ func writeStillArtifact(ctx context.Context, root *os.Root, cacheInfo fs.FileInf
 		return err
 	}
 	defer destination.Close()
+	return installStillFile(ctx, temporary, destination, cacheInfo, artifact, data, ctx.Err)
+}
+
+// Share the basename-only atomic install, never the choice of storage root.
+// The caller retains both confined directories until all verification completes.
+func installStillFile(ctx context.Context, temporary, destination *os.Root, device fs.FileInfo, artifact stillArtifact, data []byte, beforeRename func() error) error {
 	name := store.NewID() + ".tmp"
 	file, err := openArtifactAt(temporary, name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	defer func() { _ = temporary.Remove(name) }()
+	created, err := file.Stat()
+	if err != nil || !artifactTempPrivate(created, device, false) {
+		return ErrVariantUnavailable
+	}
+	owned := func() bool {
+		current, err := temporary.Lstat(name)
+		return err == nil && os.SameFile(created, current) && artifactTempPrivate(current, device, false)
+	}
+	pending := true
+	defer func() {
+		if pending && owned() {
+			_ = temporary.Remove(name)
+		}
+	}()
 	count, err := io.Copy(file, inspectReader{ctx, bytes.NewReader(data)})
 	if err != nil {
 		return err
@@ -104,10 +123,11 @@ func writeStillArtifact(ctx context.Context, root *os.Root, cacheInfo fs.FileInf
 	if err := file.Sync(); err != nil {
 		return err
 	}
-	if err := file.Close(); err != nil {
+	// Keep the created inode pinned until cleanup, even if its name is replaced.
+	if err := beforeRename(); err != nil {
 		return err
 	}
-	if err := verifyArtifactFile(ctx, temporary, cacheInfo, name, artifact); err != nil {
+	if err := verifyArtifactFile(ctx, temporary, device, name, artifact); err != nil {
 		return err
 	}
 	from, err := temporary.Open(".")
@@ -123,18 +143,28 @@ func writeStillArtifact(ctx context.Context, root *os.Root, cacheInfo fs.FileInf
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if !owned() {
+		return ErrVariantUnavailable
+	}
 	// Root.Rename replaces existing files. Pin BOTH directories with os.Root, then
 	// pass only generated basenames to the kernel's atomic no-replace operation.
 	// Never use multi-component raw renameat paths that could follow a symlink out.
 	err = unix.Renameat2(int(from.Fd()), name, int(to.Fd()), path.Base(artifact.storage), unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EEXIST) {
-		if err := verifyArtifactFile(ctx, destination, cacheInfo, path.Base(artifact.storage), artifact); err != nil {
+		if err := verifyArtifactFile(ctx, destination, device, path.Base(artifact.storage), artifact); err != nil {
 			return err
+		}
+		if !owned() {
+			return ErrVariantUnavailable
 		}
 		if err := temporary.Remove(name); err != nil {
 			return err
 		}
 	} else if err != nil {
+		return err
+	}
+	pending = false
+	if err := file.Close(); err != nil {
 		return err
 	}
 	if err := to.Sync(); err != nil {

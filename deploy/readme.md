@@ -58,7 +58,14 @@ python3 -I tests/integration/docker_smoke.py gallerygo:local
 python3 -I tests/integration/docker_ingest.py gallerygo:local
 python3 -I tests/integration/docker_still.py gallerygo:local
 python3 -I tests/integration/docker_image_layout.py gallerygo:local
+python3 -I tests/integration/docker_image_stage.py gallerygo:local
 ```
+
+The fifth command runs a locally compiled Go test binary with the image's
+isolated renderer. It stages thumbnail and display WebP files on disposable
+local binds, checks retries and rejected layouts, and verifies original
+preservation. Like the fourth command, it needs cached Go modules, a local
+Docker daemon and a non-root user. It does not publish READY rows.
 
 The fourth command checks the image's `doctor --image-storage` with a matching
 nested image-directory bind and rejects foreign/nested alternatives using disposable
@@ -84,8 +91,13 @@ is read. This is native header/index execution, not full codecs or physical NAS 
 
 ## Source-local image storage limitation
 
-The intended image-variant layout uses `.gallerygo/tmp/` and `.gallerygo/variants/`
-inside each source, but this build does not yet implement that storage layout.
+The private Linux staging helper uses `.gallerygo/tmp/` and `.gallerygo/variants/`
+inside each source. It is not wired into scans, READY publication or serving.
+The staging test requires a dedicated read-only source mount and a single writable
+bind of its own `.gallerygo/` (mode `0500`), with pre-existing `tmp` and `variants`
+(mode `0700`), all three owned by the non-root service user. No other submounts
+are accepted. This is a disposable local filesystem test layout, not NAS deployment
+advice. Do not make the whole source writable.
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal

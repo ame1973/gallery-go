@@ -20,10 +20,10 @@ open an issue asking for a private reporting channel without disclosing the flaw
   `.gallerygo/tmp/`, and validated image variants in its `.gallerygo/variants/`.
   Non-image media artifacts use the separate private cache. Never expose any source
   or artifact directory as a public static mount.
-- The intended source-local image producer and its narrowly writable deployment
-  are not implemented or verified yet. The current development build uses the
-  separate cache for private staging and existing ready-variant serving; this is
-  not a source-local publisher. Keep using disposable development media only; see
+- Source-local staging is internal and not connected to scan jobs, READY publication
+  or serving. Existing ready-variant reads still use the separate cache, never as a
+  fallback for source-local staging. Keep source mounts read-only and use only
+  disposable development media; see
   [protected media](docs/media.md) and [container deployment](deploy/readme.md).
 - Authentication, authorization, CSRF protection, and safe paths are server duties.
 - Service workers and browser storage are not an authorization boundary against a

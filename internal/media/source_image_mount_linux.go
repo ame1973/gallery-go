@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -104,9 +105,20 @@ func observedImageRootIdentity(root *os.Root) (artifactDirectoryIdentity, error)
 	return artifactDirectoryIdentityForFD(int(file.Fd()))
 }
 
+// A nested bind can keep its top level non-writable. Only the two leaf
+// directories need owner write permission. Keep observing legacy 0700 layouts.
+func privateMountedGallery(info, source fs.FileInfo) bool {
+	if artifactTempPrivate(info, source, true) {
+		return true
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	root, rootOK := source.Sys().(*syscall.Stat_t)
+	return ok && rootOK && stat.Dev == root.Dev && stat.Uid == uint32(os.Geteuid()) && info.Mode() == os.ModeDir|0o500
+}
+
 func openObservedMountedGallery(root *os.Root, sourceInfo fs.FileInfo) (*os.Root, fs.FileInfo, artifactDirectoryIdentity, error) {
 	listed, err := root.Lstat(".gallerygo")
-	if err != nil || !artifactTempPrivate(listed, sourceInfo, true) {
+	if err != nil || !privateMountedGallery(listed, sourceInfo) {
 		return nil, nil, artifactDirectoryIdentity{}, ErrImageStorageLayout
 	}
 	parent, err := root.Open(".")
@@ -125,7 +137,7 @@ func openObservedMountedGallery(root *os.Root, sourceInfo fs.FileInfo) (*os.Root
 	file := os.NewFile(uintptr(fd), "observed image directory")
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !os.SameFile(listed, opened) || !artifactTempPrivate(opened, sourceInfo, true) {
+	if err != nil || !os.SameFile(listed, opened) || !privateMountedGallery(opened, sourceInfo) {
 		return nil, nil, artifactDirectoryIdentity{}, ErrImageStorageLayout
 	}
 	identity, err := artifactDirectoryIdentityForFD(fd)
@@ -137,7 +149,7 @@ func openObservedMountedGallery(root *os.Root, sourceInfo fs.FileInfo) (*os.Root
 		return nil, nil, artifactDirectoryIdentity{}, ErrImageStorageLayout
 	}
 	current, err := child.Stat(".")
-	if err != nil || !os.SameFile(opened, current) || !artifactTempPrivate(current, sourceInfo, true) {
+	if err != nil || !os.SameFile(opened, current) || !privateMountedGallery(current, sourceInfo) {
 		child.Close()
 		return nil, nil, artifactDirectoryIdentity{}, ErrImageStorageLayout
 	}

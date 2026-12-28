@@ -169,7 +169,9 @@ configured source label and its pre-existing image storage layout, in addition t
 ordinary database and schema checks. On Linux amd64/arm64 it requires a readable
 confined source marker and existing `.gallerygo/`, `.gallerygo/tmp/`, and
 `.gallerygo/variants/` directories. These three directories must each be owned by
-the effective service user with mode `0700`. Symlinks are rejected on these
+the effective service user with mode `0700`, except that a matching nested
+`.gallerygo/` bind can also have mode `0500` (required by the private staging
+path to restrict writes to its two subdirectories). Symlinks are rejected on these
 three directory paths. The marker may use a confined symlink but cannot cross a
 mount or resolve into the reserved tree; `tmp` and `variants` cannot cross mounts.
 A nested bind at `.gallerygo/` can be observed only when its mount ID, device,
