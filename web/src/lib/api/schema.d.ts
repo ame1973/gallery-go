@@ -3125,7 +3125,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker only denies access to sessions established before this logout committed; it is not an authentication credential and cannot revoke other browser sessions. */
+            /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker denies access unless the login reservation already observed this logout, even if password verification finished later. Sessions from before migration 0040 lack reservation evidence and require a fresh sign-in when a marker is present. A marker cannot authenticate a request or revoke other browser sessions. */
             204: {
                 headers: {
                     [name: string]: unknown;

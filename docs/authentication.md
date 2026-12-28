@@ -52,9 +52,11 @@ Logout, current-session revocation and administrative self-revocation expire
 only the cookie presented by that request, after successful server-side action.
 
 **Upgrade:** the old `__Host-gallerygo_session` cookie still works on its own.
-Run migration `0039` before starting the new server; it does not force a logout.
-Update clients that extract a fixed
-name and proxies that filter or combine `Set-Cookie` fields **before** rollout.
+Run migrations through `0040` before starting the new server. Existing sessions
+without a logout marker retain their normal expiry. If a browser has a marker,
+its pre-upgrade session lacks reservation evidence and requires a fresh sign-in.
+Update clients that extract a fixed name and proxies that filter or combine
+`Set-Cookie` fields **before** rollout.
 Use an HTTPS cookie jar; do not rename cookies or log their names or values.
 Drain old servers first: older versions do not understand newly issued cookies.
 
@@ -76,19 +78,27 @@ revocation. The browser receives a separate `__Host-gallerygo_logout-<suffix>`
 marker with Secure, HttpOnly, SameSite=Lax, Path=/, no Domain and a 30-day
 lifetime. It cannot authenticate a user. Preserve these cookies across logins.
 
-With a marker, the original login must have committed after that logout before a
-protected request can refresh idle time or use the session. This uses journal
-order, not wall time. Overlapping logout responses use different names; the next
+Migration `0040` records the latest committed journal position in the login rate
+reservation, before password verification. With a marker, this position must
+already include the logout, and the session creation event must follow the
+reservation. A login that started password work first cannot restore access in
+that browser by finishing late. Without a shared credential, the server cannot
+identify the requesting browser at issuance: the login can still create a
+session, but a protected request carrying the marker cannot use it or refresh
+its idle time. The comparison uses journal order, not wall time.
+
+Overlapping logout responses use different names; the next
 logout expires markers already seen. At most eight are checked. Unknown markers
 (for example after restoring an older database) block protected requests and
 new sign-ins. Follow the cookie conflict recovery instructions above, clearing
 both the credential and marker cookies together. Never remove only the marker.
 
 This protects a cooperating cookie jar, not other browsers or a copied token.
-It cannot order a login that commits after logout, cover a lost logout response,
-or survive stripping, expiry or eviction of the marker. Account changes other
-than explicit session revocation do not issue a marker. Retain login journal
-entries for live sessions; missing evidence with a marker denies access.
+It cannot order a request that first reaches rate reservation after logout,
+cover a lost logout response, or survive stripping, expiry or eviction of the
+marker. Account changes other than explicit session revocation do not issue a
+marker. Retain login journal entries for live sessions; missing evidence with a
+marker denies access.
 
 ## Passwords and usernames
 

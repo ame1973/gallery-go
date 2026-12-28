@@ -15,17 +15,22 @@ func (s *Service) reserveLogin(ctx context.Context, username, ip string) error {
 	return err
 }
 
-// Pin an unrevoked predecessor in the rate reservation transaction, before
-// waiting for a password slot. This is a replacement condition, not a grant.
-func (s *Service) reserveLoginAttempt(ctx context.Context, username, ip, oldToken string) (string, error) {
+type loginReservation struct {
+	predecessor string
+	journalHead int64
+}
+
+// Pin both the predecessor and the committed journal head in the rate-limit
+// writer, before waiting for a password slot. Neither is an authorization grant.
+func (s *Service) reserveLoginAttempt(ctx context.Context, username, ip, oldToken string) (loginReservation, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", err
+		return loginReservation{}, err
 	}
 	defer tx.Rollback()
 	now := s.now().UTC().Truncate(time.Millisecond)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM auth_rate_limits WHERE window_started_at<=?`, now.Add(-rateWindow).UnixMilli()); err != nil {
-		return "", err
+		return loginReservation{}, err
 	}
 	for _, bucket := range []struct {
 		key   string
@@ -33,25 +38,28 @@ func (s *Service) reserveLoginAttempt(ctx context.Context, username, ip, oldToke
 	}{{"ip:" + digest(ip), 50}, {"user:" + digest(username), 10}} {
 		var attempts int
 		if err := tx.QueryRowContext(ctx, `INSERT INTO auth_rate_limits(bucket,attempts,window_started_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts`, bucket.key, now.UnixMilli()).Scan(&attempts); err != nil {
-			return "", err
+			return loginReservation{}, err
 		}
 		if attempts > bucket.limit {
 			if err := store.Audit(ctx, tx, "", "login_rate_limited", "authentication", "", map[string]string{"username": username, "ip_address": ip}, now); err != nil {
-				return "", err
+				return loginReservation{}, err
 			}
 			if err := tx.Commit(); err != nil {
-				return "", err
+				return loginReservation{}, err
 			}
-			return "", ErrRateLimited
+			return loginReservation{}, ErrRateLimited
 		}
 	}
-	var predecessor string
+	var reservation loginReservation
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM change_log`).Scan(&reservation.journalHead); err != nil {
+		return loginReservation{}, err
+	}
 	if validToken(oldToken) {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM sessions WHERE id_hash=? AND revoked_at IS NULL),'')`, digest(oldToken)).Scan(&predecessor); err != nil {
-			return "", err
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM sessions WHERE id_hash=? AND revoked_at IS NULL),'')`, digest(oldToken)).Scan(&reservation.predecessor); err != nil {
+			return loginReservation{}, err
 		}
 	}
-	return predecessor, tx.Commit()
+	return reservation, tx.Commit()
 }
 
 func (s *Service) successfulLogin(ctx context.Context, tx *sql.Tx, username, ip string, now time.Time) error {

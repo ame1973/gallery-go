@@ -168,8 +168,8 @@ old-index protection and scan behavior are verified on the target NAS.
 
 To rehearse the verification upgrade with two **trusted local builds**, use a
 schema 0036 image with the legacy fixed-name session cookie and preview configuration
-support, and the current schema 0039 image with credential-specific cookies and
-logout markers.
+support, and the current schema 0040 image with credential-specific cookies and
+login reservation checks.
 Supply the new image first:
 
 ```sh
@@ -317,7 +317,9 @@ infer them or physical NAS/device acceptance from a successful health response.
 
 1. Preserve a consistent database backup and the private configuration first.
 2. Stop the application before replacing a foundation build.
-3. Build the new image, run explicit `migrate`, and start it again.
+3. Build the new image, run explicit `migrate`, and start it again. Migration
+   `0040` adds private login reservation evidence. Browsers with a logout marker
+   must sign in again to replace a pre-upgrade session. Do not strip markers.
 4. Check `doctor`, readiness, logs, and the browser connection page.
 
 Never edit an applied migration to make its checksum pass. A future or altered

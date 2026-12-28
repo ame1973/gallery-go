@@ -2,14 +2,20 @@ package scanner
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gallerygo/internal/access"
 	"gallerygo/internal/auth"
@@ -51,12 +57,32 @@ func inventorySetupWithSchema(t *testing.T, schema fs.FS) inventoryFixture {
 		t.Fatal(err)
 	}
 	const password = "a private inventory integration test phrase"
-	if _, err := a.Bootstrap(t.Context(), "owner", password); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := a.Login(t.Context(), "owner", password, "192.0.2.1", "inventory tests", "")
+	user, err := a.Bootstrap(t.Context(), "owner", password)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var owner auth.Session
+	if _, statErr := fs.Stat(schema, "0040_login_reservation.sql"); errors.Is(statErr, fs.ErrNotExist) {
+		// Historical scan fixtures predate the current login INSERT. Seed a
+		// server-side session in the original schema, not a forged actor DTO.
+		var secret [32]byte
+		rand.Read(secret[:])
+		token := base64.RawURLEncoding.EncodeToString(secret[:])
+		hash := sha256.Sum256([]byte(token))
+		now := time.Now()
+		if _, err := db.Exec(`INSERT INTO sessions(id,id_hash,user_id,csrf_hash,created_at,last_seen_at,expires_at)
+			VALUES(?,?,?,'unused',?,?,?)`, store.NewID(), hex.EncodeToString(hash[:]), user.ID, now.UnixMilli(), now.UnixMilli(), now.Add(time.Hour).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		owner, err = a.Authenticate(t.Context(), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		owner, err = a.Login(t.Context(), "owner", password, "192.0.2.1", "inventory tests", "")
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	policies := access.New(db, a)
 	collection, err := policies.CreateLibrary(t.Context(), owner, "Inventory", true, store.NewID())

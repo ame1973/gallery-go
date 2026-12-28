@@ -142,7 +142,7 @@ func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, 
 	if err != nil {
 		return Session{}, ErrCredentials
 	}
-	predecessor, err := s.reserveLoginAttempt(ctx, username, ip, oldToken)
+	reservation, err := s.reserveLoginAttempt(ctx, username, ip, oldToken)
 	if err != nil {
 		return Session{}, err
 	}
@@ -190,10 +190,11 @@ func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, 
 	now := s.now().UTC().Truncate(time.Millisecond)
 	session := Session{ID: store.NewID(), Token: token(), CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(s.policy.Absolute), UserAgent: userAgent, IPAddress: ip, User: user, Current: true}
 	session.csrfHash = digest(csrfRootToken(session.Token))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(id_hash,id,user_id,csrf_hash,created_at,last_seen_at,expires_at,user_agent,ip_address) VALUES(?,?,?,?,?,?,?,?,?)`, digest(session.Token), session.ID, user.ID, session.csrfHash, now.UnixMilli(), now.UnixMilli(), session.ExpiresAt.UnixMilli(), userAgent, ip); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(id_hash,id,user_id,csrf_hash,created_at,last_seen_at,expires_at,user_agent,ip_address,login_reserved_seq)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, digest(session.Token), session.ID, user.ID, session.csrfHash, now.UnixMilli(), now.UnixMilli(), session.ExpiresAt.UnixMilli(), userAgent, ip, reservation.journalHead); err != nil {
 		return Session{}, err
 	}
-	if predecessor != "" {
+	if predecessor := reservation.predecessor; predecessor != "" {
 		// A replacement must consume exactly the session seen before password
 		// work. Do not turn a lost race into an independent successful login.
 		var previousUser, previousScope string

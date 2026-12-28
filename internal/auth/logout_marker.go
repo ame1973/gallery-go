@@ -29,7 +29,7 @@ func recordLogout(ctx context.Context, tx *sql.Tx, current Session, now time.Tim
 }
 
 // A delayed logout may arrive after another logout, so every observed marker
-// must precede the session's original login. Missing history fails closed.
+// must precede login reservation. Missing history fails closed.
 func (s *Service) checkLogoutOrder(ctx context.Context, sessionID string, markers []string) error {
 	if len(markers) == 0 {
 		return nil
@@ -38,12 +38,20 @@ func (s *Service) checkLogoutOrder(ctx context.Context, sessionID string, marker
 	if err != nil {
 		return err
 	}
-	var first sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, `SELECT MIN(seq) FROM change_log
-		WHERE kind='session' AND operation='upsert' AND resource_id=?`, sessionID).Scan(&first); err != nil {
+	// The reservation must already have seen the logout. Equality means the
+	// logout was the last event when the next login reserved its password work.
+	var allowed bool
+	err = s.db.QueryRowContext(ctx, `SELECT login_reserved_seq >= ? AND COALESCE((
+		SELECT MIN(seq) FROM change_log WHERE kind='session' AND operation='upsert'
+		AND resource_id=sessions.id
+	),0) > login_reserved_seq FROM sessions WHERE id=?`, boundary, sessionID).Scan(&allowed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUnauthenticated
+	}
+	if err != nil {
 		return err
 	}
-	if !first.Valid || first.Int64 <= boundary {
+	if !allowed {
 		return ErrUnauthenticated
 	}
 	return nil

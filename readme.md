@@ -53,9 +53,10 @@ indexes and verification on the target NAS remain release blockers. See
 **Authentication upgrade:** Login and password changes issue a new cookie name
 per credential. Old fixed-name cookies are still accepted alone. Use a cookie jar
 and preserve separate `Set-Cookie` headers. A delayed logout cannot expire a newer
-login's cookie. Run migration `0039` before upgrading. Preserve the separate
-logout marker: while present it blocks an older committed login arriving after
-logout. See [compatibility and conflict recovery](docs/authentication.md#decision-credential-specific-cookie-names).
+login's cookie. Run migrations through `0040` before starting the new server.
+Preserve the separate logout marker: it blocks logins reserved before logout,
+even if password verification finished later. A browser with a marker needs a
+fresh login after upgrading from `0039` or earlier. See [compatibility and conflict recovery](docs/authentication.md#decision-credential-specific-cookie-names).
 
 **Known authentication issues:** Delayed login or password responses can still
 leave conflicting cookies or an unintended session, even for the same account.

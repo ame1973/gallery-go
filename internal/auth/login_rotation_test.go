@@ -113,6 +113,18 @@ func TestLoginReplacementRecordsExpiredAndIgnoresMissingTokens(t *testing.T) {
 
 func holdReplacement(t *testing.T, s *Service, old Session, username string) func() {
 	t.Helper()
+	finish := holdLogin(t, s, old.Token, username)
+	return func() {
+		t.Helper()
+		late, err := finish()
+		if !errors.Is(err, ErrConflict) || late.Token != "" {
+			t.Fatalf("lost replacement issued a session or returned the wrong error: %v", err)
+		}
+	}
+}
+
+func holdLogin(t *testing.T, s *Service, oldToken, username string) func() (Session, error) {
+	t.Helper()
 	var sequence int
 	var name, path string
 	if err := s.db.QueryRowContext(t.Context(), `PRAGMA database_list`).Scan(&sequence, &name, &path); err != nil {
@@ -137,7 +149,7 @@ func holdReplacement(t *testing.T, s *Service, old Session, username string) fun
 	other.passwordSlots <- struct{}{}
 	results := make(chan outcome, 1)
 	go func() {
-		session, err := other.Login(t.Context(), username, strongPassword, "192.0.2.13", "delayed", old.Token)
+		session, err := other.Login(t.Context(), username, strongPassword, "192.0.2.13", "delayed", oldToken)
 		results <- outcome{session, err}
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -154,13 +166,41 @@ func holdReplacement(t *testing.T, s *Service, old Session, username string) fun
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	return func() {
+	return func() (Session, error) {
 		t.Helper()
 		<-other.passwordSlots
 		late := <-results
-		if !errors.Is(late.err, ErrConflict) || late.session.Token != "" {
-			t.Fatalf("lost replacement issued a session or returned the wrong error: %v", late.err)
-		}
+		return late.session, late.err
+	}
+}
+
+func TestLogoutMarkerRejectsLoginReservedBeforePasswordWork(t *testing.T) {
+	s, _ := testService(t)
+	owner := login(t, s)
+	reader := managedUser(t, s, owner, "reader", "user")
+	// No predecessor: the requests are indistinguishable from independent
+	// browsers until a protected request presents the logout marker.
+	finish := holdLogin(t, s, "", reader.Username)
+	if err := s.Revoke(t.Context(), owner, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	markers := []string{owner.LogoutMarker()}
+	late, err := finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AuthenticateAfterLogout(t.Context(), late.Token, markers); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("login reserved before logout passed the marker: %v", err)
+	}
+	if _, err := s.Authenticate(t.Context(), late.Token); err != nil {
+		t.Fatal("unrelated browser denied", err)
+	}
+	fresh, err := s.Login(t.Context(), reader.Username, strongPassword, "192.0.2.12", "fresh", late.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AuthenticateAfterLogout(t.Context(), fresh.Token, markers); err != nil {
+		t.Fatal("new login denied", err)
 	}
 }
 
