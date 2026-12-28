@@ -50,7 +50,16 @@ type sessionPage = listPage[auth.Session]
 func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, ok := readSessionCookie(r)
-		if !ok {
+		// A 401 alone cannot distinguish a clean logout from conflicting or
+		// revoked credentials. Report only what this session read observed.
+		if !ok || cookie.Name == "" {
+			if r.URL.Path == "/api/v2/auth/me" {
+				observation := "absent"
+				if !ok {
+					observation = "conflict"
+				}
+				w.Header().Set("X-GalleryGo-Session-Cookie", observation)
+			}
 			requestError(w, auth.ErrUnauthenticated)
 			return
 		}

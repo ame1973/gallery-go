@@ -3153,6 +3153,17 @@ export interface operations {
                     "application/json": components["schemas"]["AuthenticatedUser"];
                 };
             };
+            /** @description No authenticated session. A 401 alone does not confirm that the session cookie was removed. */
+            401: {
+                headers: {
+                    /** @description On this request only, absent means no session cookie reached the server; conflict means ambiguous or malformed session cookies. Omitted for a single rejected credential. Never use this observation to authorize access. */
+                    "X-GalleryGo-Session-Cookie"?: "absent" | "conflict";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

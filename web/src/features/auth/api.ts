@@ -24,6 +24,24 @@ function failure(problem?: Problem) {
 const sessionReadDeadline = 15_000;
 
 export async function currentUser(signal?: AbortSignal) {
+  const result = await readSession(signal);
+  if (result.response.status === 401) return null;
+  if (!result.data) throw failure(result.error);
+  return result.data;
+}
+
+// Do not seed the account cache or open another identity on a logout check.
+export async function checkLogout(signal: AbortSignal) {
+  const { response, data, error } = await readSession(signal);
+  if (response.status === 200 && data && validSessionActor(data)) return 'active';
+  if (response.status === 401 && error?.code === 'UNAUTHENTICATED') {
+    const observed = response.headers.get('X-GalleryGo-Session-Cookie');
+    if (observed === 'absent' || observed === 'conflict') return observed;
+  }
+  return 'unknown';
+}
+
+async function readSession(signal?: AbortSignal) {
   const abortError = () => new DOMException('The request was aborted', 'AbortError');
   if (signal?.aborted) throw abortError();
   const controller = new AbortController();
@@ -42,13 +60,7 @@ export async function currentUser(signal?: AbortSignal) {
     }, sessionReadDeadline);
   });
   try {
-    const result = await Promise.race([
-      api.GET('/auth/me', { signal: controller.signal }),
-      interrupted,
-    ]);
-    if (result.response.status === 401) return null;
-    if (!result.data) throw failure(result.error);
-    return result.data;
+    return await Promise.race([api.GET('/auth/me', { signal: controller.signal }), interrupted]);
   } finally {
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);

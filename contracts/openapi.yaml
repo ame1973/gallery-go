@@ -384,6 +384,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthenticatedUser' }
+        '401':
+          description: No authenticated session. A 401 alone does not confirm that the session cookie was removed.
+          headers:
+            X-GalleryGo-Session-Cookie:
+              description: >-
+                On this request only, absent means no session cookie reached the server;
+                conflict means ambiguous or malformed session cookies. Omitted for a
+                single rejected credential. Never use this observation to authorize access.
+              schema: { type: string, enum: [absent, conflict] }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/csrf:
     get:

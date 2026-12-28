@@ -9,6 +9,37 @@ import (
 	"time"
 )
 
+func TestSessionCookieLogoutObservation(t *testing.T) {
+	_, h := authFixture(t)
+	cookie, csrf, _ := loginHTTP(t, h)
+	const header = "X-GalleryGo-Session-Cookie"
+	const me = "/api/v2/auth/me"
+	for _, tc := range []struct {
+		path        string
+		cookie      *http.Cookie
+		status      int
+		observation string
+	}{
+		{me, nil, 401, "absent"},
+		{me, cookie, 200, ""},
+		{me, &http.Cookie{Name: sessionCookie, Value: "bad"}, 401, ""},
+		{me, &http.Cookie{Name: cookie.Name, Value: "mismatch"}, 401, "conflict"},
+		{"/api/v2/auth/sessions", nil, 401, ""},
+	} {
+		w := requestAuth(h, "GET", tc.path, "", "", "", tc.cookie)
+		if w.Code != tc.status || w.Header().Get(header) != tc.observation || len(w.Result().Cookies()) != 0 {
+			t.Errorf("%s: status %d observation %q, expected %d %q", tc.path, w.Code, w.Header().Get(header), tc.status, tc.observation)
+		}
+	}
+	if w := requestAuth(h, "POST", "/api/v2/auth/logout", "", testOrigin, csrf, cookie); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	w := requestAuth(h, "GET", me, "", "", "", cookie)
+	if w.Code != 401 || w.Header().Get(header) != "" {
+		t.Fatal("revoked credential was reported absent")
+	}
+}
+
 func assertSessionExpiry(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) {
 	t.Helper()
 	cookies := w.Result().Cookies()

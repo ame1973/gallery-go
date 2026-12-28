@@ -208,6 +208,34 @@ describe('cross-tab session revalidation', () => {
     expect(await screen.findByText('Signed in as second')).toBeInTheDocument();
   });
 
+  it('ignores a late anonymous logout check after another tab changes the session', async () => {
+    const app = setup();
+    await screen.findByText('Signed in as first');
+    await userEvent.click(screen.getByRole('button', { name: /^Sign out$/ }));
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.some(([r]) => r.url.endsWith('/auth/logout'))).toBe(true),
+    );
+    app.hold();
+    await app.finishWrite(new Response(null, { status: 204 }));
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    app.hint();
+    await waitFor(() => expect(app.pendingReads).toHaveLength(2));
+    await app.finishRead(1, Response.json(second));
+    await app.finishRead(
+      0,
+      Response.json(
+        { code: 'UNAUTHENTICATED' },
+        {
+          status: 401,
+          headers: { 'X-GalleryGo-Session-Cookie': 'absent' },
+        },
+      ),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('This browser is still signed in');
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
   it('waits for the newest hint and ignores an earlier late read', async () => {
     const app = setup();
     expect(await screen.findByText('Signed in as first')).toBeInTheDocument();

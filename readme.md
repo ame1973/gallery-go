@@ -78,7 +78,10 @@ Before opening the account page, sign-in checks that `/auth/me` matches the
 returned account, session and scope. If sign-in cannot be confirmed, use
 **Check current session** before deciding whether to retry; the server may
 already have signed in.
-If the session check times out, use **Check again**; a timeout does not confirm logout.
+After signing out, the browser checks `/auth/me` again. If a session is still
+active, **Check current session** opens it explicitly. If the check fails, use
+**Check again** before leaving the device. This never resends the logout request.
+Forward cookies and the `X-GalleryGo-Session-Cookie` response header unchanged.
 These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
 expiry now persists revocation, but deadlines still depend on the server clock and
 cannot cover unobserved rollback or failed persistence. See [authentication

@@ -44,7 +44,12 @@ function setup() {
   const fetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith('/auth/me')) {
-      return current ? Response.json(current) : new Response(null, { status: 401 });
+      return current
+        ? Response.json(current)
+        : Response.json(
+            { code: 'UNAUTHENTICATED' },
+            { status: 401, headers: { 'X-GalleryGo-Session-Cookie': 'absent' } },
+          );
     }
     if (path.endsWith('/auth/csrf')) {
       if (!current) return new Response(null, { status: 401 });
@@ -137,6 +142,25 @@ function holdCancellation(client: QueryClient) {
 }
 
 describe('authentication completion identity', () => {
+  it.each([otherAccount, otherSession])(
+    'warns without opening an unannounced $session_id after logout',
+    async (next) => {
+      const app = setup();
+      await startLogout(app.fetch);
+      app.client.setQueryData(marker, 'old private data');
+      app.setServer(next);
+      await app.finish(new Response(null, { status: 204 }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('This browser is still signed in');
+      expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+      expect(app.client.getQueryData(marker)).toBeUndefined();
+      expect(app.client.getQueryData(['auth', 'me'])).not.toEqual(next);
+      await userEvent.click(screen.getByRole('link', { name: 'Check current session' }));
+      expect(await screen.findByText(`Signed in as ${next.username}`)).toBeInTheDocument();
+      expect(app.fetch.mock.calls.filter(([r]) => r.url.endsWith('/auth/logout'))).toHaveLength(1);
+    },
+  );
+
   it.each([
     ['another account', otherAccount],
     ['another session of the same account', otherSession],
@@ -149,6 +173,29 @@ describe('authentication completion identity', () => {
     expect(app.client.getQueryData(['auth', 'me'])).toEqual(next);
     expect(app.client.getQueryData(marker)).toBe('newer private data');
     expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['missing observation', {}, 'We could not confirm'],
+    ['conflict', { 'X-GalleryGo-Session-Cookie': 'conflict' }, 'Conflicting sign-in cookies'],
+    [
+      'duplicate observation',
+      { 'X-GalleryGo-Session-Cookie': 'absent, absent' },
+      'We could not confirm',
+    ],
+  ] as const)('does not assume logout after a 401 with %s', async (_, headers, message) => {
+    const app = setup();
+    await startLogout(app.fetch);
+    app.setServer(null);
+    app.fetch.mockResolvedValueOnce(
+      Response.json({ code: 'UNAUTHENTICATED' }, { status: 401, headers }),
+    );
+    await app.finish(new Response(null, { status: 204 }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([r]) => r.url.endsWith('/auth/logout'))).toHaveLength(1);
   });
 
   it('revalidates a changed session and clears private data if its cookie is gone', async () => {

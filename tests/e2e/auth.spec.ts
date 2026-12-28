@@ -137,6 +137,25 @@ test('an uncertain login offers a fresh session check without automatically retr
   expect(attempts).toBe(1);
 });
 
+test('an interrupted logout check retries the read without repeating sign-out', async ({
+  page,
+  account,
+}) => {
+  await login(page, account);
+  let writes = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/auth/logout')) writes++;
+  });
+  await page.route('**/api/v2/auth/me', (route) => route.abort('failed'), { times: 1 });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('We could not confirm');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Signed in as/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+});
+
 test('a stalled session check offers a retry without assuming logout', async ({
   page,
   context,
@@ -461,6 +480,12 @@ for (const sameAccount of [true, false]) {
       const after = await context.request.get(me);
       expect(after.status()).toBe(200);
       expect(await after.json()).toEqual(current);
+      await expect(page.getByRole('alert')).toContainText('This browser is still signed in');
+      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+      await expect(page.getByText(/Signed in as/)).toHaveCount(0);
+      await page.getByRole('link', { name: 'Check current session' }).click();
+      await expect(page.getByText(`Signed in as ${target.user.username}`)).toBeVisible();
+      expect(await (await context.request.get(me)).json()).toEqual(current);
     } finally {
       release();
     }

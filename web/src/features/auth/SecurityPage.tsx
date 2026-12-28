@@ -61,7 +61,7 @@ export function SecurityPage() {
       }
       queryClient.clear();
       queryClient.setQueryData(['auth', 'me'], null);
-      await navigate('/login', { replace: true });
+      await navigate('/logout/check', { replace: true });
     },
   });
   useRevalidateReadIdentity(logout.error);

@@ -51,6 +51,11 @@ const en = {
   'auth.loginUncertain':
     'Sign-in could not be confirmed and may have succeeded. Check the current session before trying again.',
   'auth.checkSession': 'Check current session',
+  'auth.logoutCheck': 'Sign-out check',
+  'auth.logoutActive':
+    'This browser is still signed in. Check the current session before leaving this device.',
+  'auth.logoutUnknown':
+    'We could not confirm that this browser is signed out. Check again before leaving this device.',
   'auth.sessionBusy':
     'Another session change is in progress. Wait for it to finish, then check your account.',
   'auth.changeUncertain':
@@ -123,6 +128,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.loginUncertain':
       '無法確認是否已登入，伺服器可能已完成登入。請先檢查目前的工作階段，再決定是否重試。',
     'auth.checkSession': '檢查目前的工作階段',
+    'auth.logoutCheck': '確認登出狀態',
+    'auth.logoutActive': '此瀏覽器仍有帳號登入。離開裝置前，請檢查目前的工作階段。',
+    'auth.logoutUnknown': '無法確認此瀏覽器是否已登出。離開裝置前，請再檢查一次。',
     'auth.sessionBusy': '另一項登入、登出或密碼變更正在進行。請等候完成後再確認帳號。',
     'auth.changeUncertain': '請求逾時。請先重新整理以確認帳號狀態，再決定是否重試。',
     'auth.rateLimited': '嘗試次數過多，請等待 15 分鐘後再試。',
@@ -186,6 +194,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.loginUncertain':
       '无法确认是否已登录，服务器可能已完成登录。请先检查当前会话，再决定是否重试。',
     'auth.checkSession': '检查当前会话',
+    'auth.logoutCheck': '确认退出登录状态',
+    'auth.logoutActive': '此浏览器仍有账号登录。离开设备前，请检查当前会话。',
+    'auth.logoutUnknown': '无法确认此浏览器是否已退出登录。离开设备前，请再检查一次。',
     'auth.sessionBusy': '另一项登录、退出登录或密码更改正在进行。请等待完成后再确认账号。',
     'auth.changeUncertain': '请求超时。请先刷新以确认账号状态，再决定是否重试。',
     'auth.rateLimited': '尝试次数过多，请等待 15 分钟后重试。',

@@ -301,7 +301,19 @@ it before sending another request.
 
 Before applying a successful logout completion, the security page checks that the
 known account and session still match the action; it checks again after cancelling
-queries. Password completions also require the response's account and session to
+queries. If both checks match, the page clears the old private cache and opens a
+sign-out check without showing account data. It reads `/auth/me` with the usual
+15-second deadline. Only `401 UNAUTHENTICATED` with `X-GalleryGo-Session-Cookie:
+absent` returns to the sign-in form automatically. This means no session cookie
+reached the server on that request, not that later responses cannot add one.
+Proxies must forward cookies and this response header unchanged. A `conflict`
+observation shows cookie recovery instructions. A rejected single credential,
+a missing observation or a failed check leaves sign-out unconfirmed. **Check
+again** repeats the read, never the logout. If an active session remains, the
+page warns without displaying the account. **Check current session** opens the
+security page with a fresh read. Cross-tab hints restart the pending check.
+
+Password completions also require the response's account and session to
 match, the known scope to be the original or expected new scope, and the known
 account version not to be newer. On a mismatch, the page revalidates the current
 session read instead of overwriting its cache. If the cached session is already
