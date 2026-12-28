@@ -229,9 +229,14 @@ def check_previews(api, anonymous, identities):
     return sorted(urls)
 
 
-def recovery_drill(image, source, config, proxy, origin, certificate):
+def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None):
     # Never take an existing volume name, database path or credentials as input.
-    image = docker("image", "inspect", "--format", "{{.Id}}", image)
+    target = docker("image", "inspect", "--format", "{{.Id}}", image)
+    image = target
+    if upgrade_from:
+        image = docker("image", "inspect", "--format", "{{.Id}}", upgrade_from)
+        if image == target:
+            raise ValueError("Upgrade requires two distinct local images")
     token = uuid.uuid4().hex
     label = "org.gallerygo.recovery-fixture"
     volumes = []
@@ -324,6 +329,11 @@ def recovery_drill(image, source, config, proxy, origin, certificate):
         _, headers = api.request("GET", rating)
         saved, _ = api.request("PUT", rating, {"rating": 4}, headers={"If-Match": headers["ETag"]})
         assert saved["rating"] == 4
+        if upgrade_from:
+            media_path = f"/albums/{album}/media"
+            old_media, _ = api.request("GET", media_path)
+            identities = {item["file_name"]: (item["id"], item["revision"]) for item in old_media["items"]}
+            assert set(identities) == {"first.png", "linked.png"}, "Expected a pre-verification scan"
         stop()
         start(live, config, "ok")
         assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
@@ -335,6 +345,34 @@ def recovery_drill(image, source, config, proxy, origin, certificate):
         digest = snapshot(live, backup)
         backup_digest = snapshot(backup, restored)
         assert snapshot(restored) == backup_digest == digest
+        if upgrade_from:
+            # Switch only after the old service has stopped and both copies are complete.
+            image = target
+            offline(restored, retained, "migrate")
+            offline(restored, retained, "migrate")
+            assert json.loads(offline(restored, retained, "doctor"))["schema"] == "ok"
+            start(restored, retained, "ok")
+            assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
+            assert api.request("GET", "/albums")[0]["items"] == []
+            api.request("GET", f"/albums/{album}", status=404)
+            for media_id, _ in identities.values():
+                api.request("GET", f"/media/{media_id}", status=404)
+                api.request("GET", f"/media/{media_id}/variants", status=404)
+            # One unsafe entry fails the job, but the other image must recover.
+            job = api.scan(registration["id"], expected="failed")
+            issues, _ = api.request("GET", f"/admin/jobs/{job['id']}/issues")
+            assert [item["error_code"] for item in issues["items"]] == ["UNSAFE_ENTRY"]
+            assert api.request("GET", rating)[0] == saved
+            recovered, _ = api.request("GET", media_path)
+            assert [(item["id"], item["revision"]) for item in recovered["items"]] == [identities["first.png"]]
+            hidden = "/media/" + identities["linked.png"][0]
+            api.request("GET", hidden, status=404)
+            api.request("GET", hidden + "/variants", status=404)
+            _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
+            assert "ETag" not in denied and "Content-Range" not in denied
+            stop()
+            assert snapshot(live) == snapshot(backup) == digest
+            return
         isolated = json.loads(retained.read_text())
         isolated["worker"].update(embedded=False, required=False)
         isolated["scheduler"]["enabled"] = False
@@ -366,7 +404,7 @@ def recovery_drill(image, source, config, proxy, origin, certificate):
             docker("volume", "rm", volume)
 
 
-def run(image, directory, embedded, previews, browser, recovery=False):
+def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -390,9 +428,16 @@ def run(image, directory, embedded, previews, browser, recovery=False):
             (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
         gallery.chmod(0o500)
         mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
+    if upgrade_from:
+        inputs = {"first.png": png(12, 7), "linked.png": png(13, 7)}
     for name, data in inputs.items():
         (album / name).write_bytes(data)
         (album / name).chmod(0o444)
+    if upgrade_from:
+        # Both names are disposable. The source remains read-only in both images.
+        private = gallery / "variants" / "fixture.png"
+        private.parent.mkdir(parents=True)
+        os.link(album / "linked.png", private)
     before = {name: (album / name).stat() for name in inputs}
     marker.chmod(0o444)
     album.chmod(0o555)
@@ -421,14 +466,18 @@ def run(image, directory, embedded, previews, browser, recovery=False):
     config.chmod(0o444)  # Explicit read-only bind; no credentials are stored here.
     container, thread = None, None
     try:
-        if recovery:
-            recovery_drill(image, source, config, proxy, origin, certificate)
+        if recovery or upgrade_from:
+            recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from)
             for name, expected in inputs.items():
                 assert (album / name).read_bytes() == expected
                 after = (album / name).stat()
-                for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
+                for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns", "st_nlink"):
                     assert getattr(before[name], field) == getattr(after, field)
-            print("PASS: named-volume restart, isolated offline restore, old-session denial and retained rating")
+            if upgrade_from:
+                assert private.stat().st_ino == before["linked.png"].st_ino
+                print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan and hard-link denial")
+            else:
+                print("PASS: named-volume restart, isolated offline restore, old-session denial and retained rating")
             return
         container = docker(
             "run", "--detach", "--rm", "--pull=never", "--read-only", "--user", f"{uid}:{gid}",
@@ -643,13 +692,17 @@ def run(image, directory, embedded, previews, browser, recovery=False):
 
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
-    if image.startswith("-") or sys.argv[2:] not in ([], ["--previews"], ["--browser"], ["--recovery"]):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --recovery]]")
-    if sys.argv[2:] == ["--recovery"]:
+    options = sys.argv[2:]
+    upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
+    if image.startswith("-") or (options not in ([], ["--previews"], ["--browser"], ["--recovery"])
+                                 and (not upgrade or upgrade.startswith("-"))):
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --recovery | --upgrade-from old-image]]")
+    if options == ["--recovery"] or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-recovery-") as temporary:
             if "," in temporary or not __debug__:
                 raise SystemExit("require an unambiguous mount path and enabled verification assertions")
-            run(image, Path(temporary), embedded=True, previews=False, browser=False, recovery=True)
+            run(image, Path(temporary), embedded=True, previews=False, browser=False,
+                recovery=options == ["--recovery"], upgrade_from=upgrade)
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:

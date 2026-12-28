@@ -163,6 +163,24 @@ Keep current source mounts read-only
 and use only disposable development media until source-local storage, complete
 old-index protection and scan behavior are verified on the target NAS.
 
+To rehearse the verification upgrade with two **trusted local builds**, use a
+schema 0036 image that supports the preview configuration and a schema 0038
+image. Supply the new image first:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --upgrade-from gallerygo:previous
+```
+
+The test creates its own local volumes and tiny read-only source. The older
+server scans two PNGs, one with a hard link in the private tree, and saves a
+rating over loopback HTTPS. After a restart and two stopped-volume copies, only
+the working copy is migrated. The test requires the old index to be hidden
+before a rescan. The rescan **must** report `UNSAFE_ENTRY` and a failed job,
+while restoring the safe media ID, revision and album rating. It checks the
+originals and the live and backup database hashes. The test does not accept a
+production volume or source, generate previews, or replace the separate browser
+and offline restore checks.
+
 ## Custom configuration
 
 Copy `deploy/config.container.yaml` to an ignored local configuration, edit it,
