@@ -129,6 +129,21 @@ retries](../docs/workers.md#opt-in-image-previews). No cache fallback is used.
 To exercise both worker modes with ephemeral data and the invoking non-root UID
 instead of the default UID, run `python3 -I tests/integration/docker_ingest.py gallerygo:local --previews`.
 
+For the browser check, install the repository's pinned Node dependencies and
+Playwright Chromium on the test host. With a local image and a non-root user
+who can run sandboxed Chromium, run:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --browser
+```
+
+This starts separate disposable databases and HTTPS loopback proxies for desktop
+Chromium (embedded worker) and mobile emulation (standalone worker), one at a
+time. Each browser trusts the temporary test certificate key for that run. It
+creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
+then exercises regular-account grants, original denial, revocation and logout.
+It does not use Compose volumes or test the actual NAS or a physical phone.
+
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal

@@ -229,7 +229,7 @@ def check_previews(api, anonymous, identities):
     return sorted(urls)
 
 
-def run(image, directory, embedded, previews):
+def run(image, directory, embedded, previews, browser):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -243,11 +243,13 @@ def run(image, directory, embedded, previews):
     if previews:
         if not uid or "," in str(directory):
             raise SystemExit("preview check requires a non-root user and a local mount path without commas")
+        if browser:
+            inputs = {"first.png": png(480, 240)}
         inputs["oriented.jpg"] = oriented_jpeg()
         gallery.mkdir(mode=0o700)
         for child in ("tmp", "variants"):
             (gallery / child).mkdir(mode=0o700)
-        if embedded:
+        if embedded and not browser:
             (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
         gallery.chmod(0o500)
         mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
@@ -333,6 +335,19 @@ def run(image, directory, embedded, previews):
         secret = secrets.token_urlsafe(32)
         docker("exec", "-i", container, "gallerygo", "bootstrap-admin", "--config",
                "/app/config/integration.yaml", "--username", "owner", "--password-stdin", input=secret + "\n")
+        if browser:
+            fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
+                       "device": "Desktop Chrome" if embedded else "Pixel 7"}
+            subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
+                           input=json.dumps(fixture), text=True, timeout=100, check=True)
+            assert not list((gallery / "tmp").iterdir())
+            assert len(list((gallery / "variants").rglob("*.webp"))) == 4
+            for name, expected in inputs.items():
+                after = (album / name).stat()
+                for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
+                    assert getattr(before[name], field) == getattr(after, field)
+                assert (album / name).read_bytes() == expected
+            return
         api.request("POST", "/auth/login", {"username": "owner", "password": secret})
         api.refresh_csrf()
         library, _ = api.request("POST", "/admin/libraries", {"name": "Isolated container ingestion"}, status=201)
@@ -482,11 +497,11 @@ def run(image, directory, embedded, previews):
 
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
-    if image.startswith("-") or len(sys.argv) > 2 and sys.argv[2:] != ["--previews"]:
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews]]")
+    if image.startswith("-") or sys.argv[2:] not in ([], ["--previews"], ["--browser"]):
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser]]")
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
-            run(image, Path(temporary), embedded, len(sys.argv) == 3)
+            run(image, Path(temporary), embedded, len(sys.argv) == 3, sys.argv[2:] == ["--browser"])
 
 
 if __name__ == "__main__":
