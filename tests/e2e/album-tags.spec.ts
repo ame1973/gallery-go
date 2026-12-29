@@ -166,6 +166,28 @@ test('HTTPS album tag replacement shares current grants, canonical receipts and 
       next_cursor: null,
       has_more: false,
     });
+    const library = `/api/v2/admin/libraries/${prefix}-library`;
+    const enabled = await api.get(library);
+    expect(enabled.status()).toBe(200);
+    const disabled = await api.patch(library, {
+      headers: { ...headers, 'If-Match': enabled.headers().etag! },
+      data: { active: false },
+    });
+    expect(disabled.status()).toBe(200);
+    try {
+      expect((await api.get(path)).status()).toBe(404);
+      const hidden = await api.put(path, { headers: commandHeaders, data: body });
+      expect(hidden.status()).toBe(404);
+      expect(hidden.headers().etag).toBeUndefined();
+      expect(await hidden.json()).toMatchObject({ code: 'NOT_FOUND' });
+      for (const id of ids) expect(await hidden.text()).not.toContain(id);
+    } finally {
+      const restoredLibrary = await api.patch(library, {
+        headers: { ...headers, 'If-Match': disabled.headers().etag! },
+        data: { active: true },
+      });
+      expect(restoredLibrary.status()).toBe(200);
+    }
     const replay = await api.put(path, { headers: commandHeaders, data: body });
     expect(replay.status()).toBe(200);
     expect(await replay.json()).toEqual(changed);

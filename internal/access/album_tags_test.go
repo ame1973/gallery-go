@@ -102,7 +102,8 @@ func TestAlbumTagsCommandsAreVersionedCanonicalReplayableAndClearOnlyEdges(t *te
 	if err != nil || !reflect.DeepEqual(replay, changed) || albumTagCounts(t, s) != after {
 		t.Fatal("unordered equivalent set did not replay the canonical actor receipt", replay, changed, err)
 	}
-	noop, err := s.SetAlbumTags(t.Context(), owner, before.AlbumID, 2, ids, store.NewID())
+	noopKey := store.NewID()
+	noop, err := s.SetAlbumTags(t.Context(), owner, before.AlbumID, 2, ids, noopKey)
 	if err != nil || !reflect.DeepEqual(noop, changed) {
 		t.Fatal("same tag set was not a version no-op", noop, changed, err)
 	}
@@ -130,9 +131,29 @@ func TestAlbumTagsCommandsAreVersionedCanonicalReplayableAndClearOnlyEdges(t *te
 	if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM tags),access_restricted,source_id,source_name,cover_media_id FROM albums WHERE id='metadata-album'`).Scan(&tags, &restricted, &source, &label, &cover); err != nil || tags != 3 || !restricted || source != "metadata-source" || label != "Indexed folder" || cover != "cover-one" {
 		t.Fatal("tag command changed catalog/identity/cover or cleared a restriction", tags, restricted, source, label, cover, err)
 	}
+	afterClear := albumTagCounts(t, s)
+	if _, err := s.db.Exec(`UPDATE albums SET label_pending=1 WHERE id=?`, before.AlbumID); err != nil {
+		t.Fatal(err)
+	}
+	for _, retry := range []struct {
+		version int64
+		key     string
+	}{{1, key}, {2, noopKey}} {
+		got, err := s.SetAlbumTags(t.Context(), owner, before.AlbumID, retry.version, ids, retry.key)
+		if !errors.Is(err, sql.ErrNoRows) || !reflect.DeepEqual(got, AlbumTagSet{}) {
+			t.Fatal("pending album exposed a historical tag receipt", got, err)
+		}
+	}
+	if _, err := s.db.Exec(`UPDATE albums SET label_pending=0 WHERE id=?`, before.AlbumID); err != nil {
+		t.Fatal(err)
+	}
 	replay, err = s.SetAlbumTags(t.Context(), owner, before.AlbumID, 1, ids, key)
 	if err != nil || !reflect.DeepEqual(replay, changed) {
 		t.Fatal("historical tag receipt was retargeted by a later clear", replay, changed, err)
+	}
+	current, err := s.AdminAlbumTags(t.Context(), owner, before.AlbumID)
+	if err != nil || !reflect.DeepEqual(current, cleared) || albumTagCounts(t, s) != afterClear {
+		t.Fatal("replay changed the cleared album or its events", current, err)
 	}
 }
 

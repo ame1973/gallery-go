@@ -93,13 +93,16 @@ func (s *Service) SetAlbumTags(ctx context.Context, current auth.Session, id str
 		TagIDs  []string `json:"tag_ids"`
 	}{id, version, ids})
 	command := store.Command{Actor: actor.ID, Key: key, Operation: "album.tags.replace", Metadata: string(request)}
-	var result AlbumTagSet
-	if found, err := command.Replay(ctx, tx, now, &result); found || err != nil {
-		return result, err
-	}
-	result, err = albumTagSetInTx(ctx, tx, actor.ID, id)
+	result, err := albumTagSetInTx(ctx, tx, actor.ID, id)
 	if err != nil {
 		return AlbumTagSet{}, err
+	}
+	// A receipt survives later edits, but cannot authorize a hidden album.
+	var receipt AlbumTagSet
+	if found, err := command.Replay(ctx, tx, now, &receipt); err != nil {
+		return AlbumTagSet{}, err
+	} else if found {
+		return receipt, nil
 	}
 	if result.Version != version {
 		return AlbumTagSet{}, auth.ErrConflict

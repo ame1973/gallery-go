@@ -143,8 +143,11 @@ Real changes atomically commit links, the shared album version, a complete album
 upsert including `tag_ids`, outbox, audit and actor receipt. No-op preserves the
 version/business events but saves its receipt. The same canonical actor/key/target/
 body/original precondition replays its historical IDs/version/ETag after later
-clears, metadata edits or scans; current administrator authorization still applies.
-A historical result is not current state. GET refreshes current IDs and version.
+clears, metadata edits or scans only if the administrator can still read the album.
+An inactive library or source, or a source label awaiting verification after an
+upgrade, returns `404 NOT_FOUND` without tag IDs or an ETag even on retry. Once
+visible again, an unexpired receipt returns the historical result without
+reapplying the change. GET refreshes current IDs and version.
 
 All current album-upsert producers share the complete canonical projection, so
 metadata edits and healthy native scans/provable folder moves cannot omit retained
