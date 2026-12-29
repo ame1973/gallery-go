@@ -94,6 +94,8 @@ def main():
             result = subprocess.run(doctor, cwd=ROOT, timeout=120, capture_output=True, text=True, check=False)
             report = json.loads(result.stdout)
             item = report["image_storage"]
+            if report["legacy_image_review"] != {"held_rows": 0, "current_preset_conflicts": 0}:
+                raise RuntimeError("unexpected cache reservations in a fresh database")
             if len(item) != 1 or item[0]["root_name"] != "fixture" or item[0]["state"] != expected:
                 raise RuntimeError(f"unexpected doctor observation: {report}")
             if expected == "observed" and result.returncode != 0:

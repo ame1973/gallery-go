@@ -127,6 +127,7 @@ func TestLegacyPreviewUpgradeKeepsCacheHiddenAfterRescan(t *testing.T) {
 	}{
 		{"a-cache", "variants/legacy.webp", "IMAGE/WEBP; test=1", "thumb_320", 2},
 		{"b-local", ".gallerygo/variants/local.webp", "image/webp", "thumb_320", 1},
+		{"d-cache", "variants/legacy-display.webp", "image/webp", "display_1920", 1},
 		{"c-video", "variants/video.mp4", "video/mp4", "movie", 1},
 	} {
 		if _, err := f.db.Exec(`INSERT INTO media_variants(id,revision_id,preset_key,preset_version,storage_path,mime,size_bytes,sha256,status,created_at)
@@ -142,6 +143,10 @@ func TestLegacyPreviewUpgradeKeepsCacheHiddenAfterRescan(t *testing.T) {
 		if pass == 1 {
 			f.publish(t, "full", ".")
 		}
+		review, err := media.CheckLegacyImageReview(ctx, f.db)
+		if err != nil || review.HeldRows != 2 || review.CurrentPresetConflicts != 1 {
+			t.Fatal("incorrect reservations after migration or rescan", review, err)
+		}
 		items, err := service.Variants(ctx, f.owner, id, "", 1)
 		if err != nil || len(items) != 1 || items[0].ID != "b-local" || items[0].RevisionID != revision {
 			t.Fatal("old cache displaced the source-local preset", items, err)
@@ -154,7 +159,7 @@ func TestLegacyPreviewUpgradeKeepsCacheHiddenAfterRescan(t *testing.T) {
 		walkError(t, err, sql.ErrNoRows)
 	}
 	var retained int
-	if err := f.db.QueryRow(`SELECT count(*) FROM media_variants WHERE status='ready' AND revision_id=?`, revision).Scan(&retained); err != nil || retained != 3 {
+	if err := f.db.QueryRow(`SELECT count(*) FROM media_variants WHERE status='ready' AND revision_id=?`, revision).Scan(&retained); err != nil || retained != 4 {
 		t.Fatal("lost historical rows", retained, err)
 	}
 	if got, err := os.ReadFile(original); err != nil || !bytes.Equal(got, data) {

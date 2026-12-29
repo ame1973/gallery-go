@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gallerygo/internal/app"
+	"gallerygo/internal/store"
 )
 
 func TestDoctorImageStorageIsPrivateReadOnlyAndExplicit(t *testing.T) {
@@ -100,7 +103,7 @@ func TestDoctorImageStorageIsPrivateReadOnlyAndExplicit(t *testing.T) {
 	}
 
 	output.Reset()
-	if err := run(t.Context(), []string{"doctor", "--config", config}, &output); err != nil || strings.Contains(output.String(), "image_storage") {
+	if err := run(t.Context(), []string{"doctor", "--config", config}, &output); err != nil || strings.Contains(output.String(), "image_storage") || strings.Contains(output.String(), "legacy_image_review") {
 		t.Fatal("default doctor changed", output.String(), err)
 	}
 
@@ -181,15 +184,61 @@ func TestCompiledDoctorImageStorageCommand(t *testing.T) {
 	if output, err := exec.CommandContext(t.Context(), binary, "migrate", "--config", config).CombinedOutput(); err != nil {
 		t.Fatalf("migrate disposable database: %v\n%s", err, output)
 	}
+	c, err := app.LoadConfig(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(t.Context(), c.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Only metadata is needed. No historical cache file should be opened or created.
+	if _, err := db.ExecContext(t.Context(), `
+INSERT INTO libraries(id,name,created_at) VALUES('lib','private-library',0);
+INSERT INTO albums(id,library_id,source_name,created_at,updated_at) VALUES('album','lib','private-album',0,0);
+INSERT INTO media(id,album_id,kind,file_name,current_revision_id,created_at,updated_at)
+ VALUES('item','album','image','private-photo.png','rev-current',0,0);
+INSERT INTO media_revisions(id,media_id,source_sha256,source_size,source_mtime_ns,version,created_at)
+ VALUES('rev-old','item','private-hash',1,0,1,0),('rev-current','item','private-hash',1,0,2,0);
+INSERT INTO media_variants(id,revision_id,preset_key,preset_version,storage_path,mime,size_bytes,sha256,status,created_at,cache_review_required) VALUES
+ ('v1','rev-current','thumb_320',1,'variants/private-a','image/webp',1,'private-hash','ready',0,1),
+ ('v2','rev-current','display_1920',1,'variants/private-b','image/webp',1,'private-hash','retired',0,1),
+ ('v3','rev-current','thumb_320',2,'variants/private-c','image/webp',1,'private-hash','ready',0,1),
+ ('v4','rev-current','thumb_720',1,'variants/private-d','image/webp',1,'private-hash','failed',0,1),
+ ('v5','rev-old','thumb_320',1,'variants/private-e','image/webp',1,'private-hash','ready',0,1),
+ ('v6','rev-old','display_1920',1,'.gallerygo/variants/private-f','image/webp',1,'private-hash','ready',0,0);`); err != nil {
+		t.Fatal(err)
+	}
 	output, err := exec.CommandContext(t.Context(), binary, "doctor", "--config", config, "--image-storage").CombinedOutput()
 	if err != nil || !bytes.Contains(output, []byte(`"root_name":"local-demo","state":"observed"`)) || bytes.Contains(output, []byte(root)) {
 		t.Fatalf("compiled doctor: %v %s", err, output)
 	}
+	checkReview := func(output []byte) {
+		t.Helper()
+		var result struct {
+			Review map[string]int `json:"legacy_image_review"`
+		}
+		if err := json.Unmarshal(output, &result); err != nil || len(result.Review) != 2 || result.Review["held_rows"] != 5 || result.Review["current_preset_conflicts"] != 2 {
+			t.Fatalf("wrong review counts: %v %s", err, output)
+		}
+		for _, private := range []string{"private-", "rev-current", "rev-old", "variants/", "thumb_320", "display_1920"} {
+			if bytes.Contains(output, []byte(private)) {
+				t.Fatal("diagnostic disclosed private variant information")
+			}
+		}
+	}
+	checkReview(output)
 	if err := os.Rename(filepath.Join(root, ".gallerygo", "variants"), filepath.Join(root, ".gallerygo", "held")); err != nil {
 		t.Fatal(err)
 	}
-	output, err = exec.CommandContext(t.Context(), binary, "doctor", "--config", config, "--image-storage").CombinedOutput()
+	output, err = exec.CommandContext(t.Context(), binary, "doctor", "--config", config, "--image-storage").Output()
 	if err == nil || !bytes.Contains(output, []byte(`"state":"unavailable"`)) || bytes.Contains(output, []byte(root)) {
 		t.Fatalf("compiled unavailable report: %v %s", err, output)
+	}
+	checkReview(output)
+	var held int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM media_variants WHERE cache_review_required=1`).Scan(&held); err != nil || held != 5 {
+		t.Fatal("diagnostic changed held rows", held, err)
 	}
 }

@@ -196,9 +196,24 @@ be reported as `SOURCE_UNAVAILABLE` because the marker check also needs it; an
 unavailable `/proc/self/fd` is reported as a layout failure. The report does not
 distinguish every filesystem cause. If any configured layout is unavailable, the command writes the
 report and exits nonzero. An empty list means no sources were configured. A
-cooperative 30-second budget covers the layout checks; cancellation or expiry returns
+cooperative 30-second budget covers the review query and layout checks; cancellation or expiry returns
 an error instead of an incomplete report. The check never creates or repairs a source,
 marker or directory, and never writes an image or test artifact.
+
+The same JSON report includes a database-wide `legacy_image_review` object,
+even when no source is configured or a layout is unavailable:
+
+- `held_rows` counts all image variant records withheld by migration `0041`,
+  including old revisions and failed or retired records. It is not a file count.
+- `current_preset_conflicts` counts the subset on their owning media's current
+  revision that reserve the exact name and version of a scan preset (`thumb_320`
+  or `display_1920`). A reservation prevents publication at that key even if
+  the old file is missing. One image can occupy two keys. The count does not
+  check whether the source is active or the image is eligible for a preview.
+
+These counts are advisory and do not affect exit status, readiness or access.
+Keep the report private. Do not delete retained records, move old cache files
+or clear review flags. See [upgrade restrictions](media.md#private-source-local-staging).
 
 **Observed is not ready:** even a matching represented mount path cannot prove
 hidden backing aliases or remote filesystem behavior. This point-in-time read does

@@ -75,7 +75,7 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 		flags.BoolVar(&confirmOffline, "confirm-offline", false, "Confirm this is an isolated restored copy with all processes stopped")
 	}
 	if args[0] == "doctor" {
-		flags.BoolVar(&imageStorage, "image-storage", false, "Observe source-local image directory layouts without writing")
+		flags.BoolVar(&imageStorage, "image-storage", false, "Observe source-local image layouts and count held legacy image records")
 	}
 	if args[0] == "healthcheck" {
 		flags.BoolVar(&workerCheck, "worker", false, "Check shared worker readiness from the local database without HTTP")
@@ -201,15 +201,20 @@ func runWithInput(ctx context.Context, args []string, input io.Reader, out io.Wr
 		Reason   string `json:"reason,omitempty"`
 	}
 	result := struct {
-		Database     string   `json:"database"`
-		Schema       string   `json:"schema"`
-		Version      string   `json:"version"`
-		ImageStorage []layout `json:"image_storage"`
-	}{"ok", "ok", version, make([]layout, 0, len(c.Sources))}
-	// The budget bounds cooperative processing across the whole source list;
+		Database     string                  `json:"database"`
+		Schema       string                  `json:"schema"`
+		Version      string                  `json:"version"`
+		ImageStorage []layout                `json:"image_storage"`
+		Review       media.LegacyImageReview `json:"legacy_image_review"`
+	}{Database: "ok", Schema: "ok", Version: version, ImageStorage: make([]layout, 0, len(c.Sources))}
+	// The budget bounds the cache query and cooperative processing of all layouts;
 	// a stalled kernel filesystem syscall cannot be interrupted by context.
 	layoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	result.Review, err = media.CheckLegacyImageReview(layoutCtx, db)
+	if err != nil {
+		return errors.New("could not check legacy image reservations")
+	}
 	unavailable := false
 	for _, source := range c.Sources {
 		err := media.CheckImageStorageLayout(layoutCtx, media.SourceRoot{Path: source.Root, Marker: source.Marker})

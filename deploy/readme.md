@@ -512,8 +512,10 @@ docker compose -f deploy/compose.yaml exec app gallerygo healthcheck --config /a
   metadata; missing required workers or failed checks return 503.
 - `healthcheck --worker` checks shared worker/source readiness without HTTP or assets.
 - `doctor` checks migration history and SQLite integrity. The optional
-  `doctor --image-storage` also observes pre-existing private source directories;
-  it does not test writing, atomic rename or storage compatibility. See
+  `doctor --image-storage` also observes pre-existing private source directories.
+  Its `legacy_image_review` section counts held cache rows and current scan
+  preset reservations. These are advisory counts, not job failures. The check
+  does not test writing, atomic rename or storage compatibility. See
   [source-local image layout checks](../docs/sources.md#source-local-image-layout-checks).
 - Logs are structured JSON on stderr. API failures include a request ID.
 
