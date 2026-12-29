@@ -113,10 +113,15 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                 self.send_header("Strict-Transport-Security", "max-age=86400")
             if fault == "cache":
                 self.send_header("Cache-Control", "public")
+            # HEAD and 304 may describe the full representation despite having no body.
+            bodyless = self.command == "HEAD" or response.status in (204, 304)
+            if not bodyless:
+                excluded.add("content-length")
             for name, value in response.getheaders():
-                if name.lower() not in excluded | {"content-length"}:
+                if name.lower() not in excluded:
                     self.send_header(name, value)
-            self.send_header("Content-Length", str(len(data)))
+            if not bodyless:
+                self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -569,6 +574,10 @@ def check_proxy_cli(proxy, origin, certificate):
     run(origin.replace("https:", "http:"), failure="HTTPS origin only")
     run(origin + "/login", failure="HTTPS origin only")
     run(origin, failure="certificate verification failed")
+    if proxy is None:
+        run(origin, str(certificate))
+        print("PASS: Nginx certificate trust, HSTS, cache, session and logout cookies, Origin checks")
+        return
     try:
         for fault, message in (("hsts", "HSTS"), ("cache", "Cache-Control"),
                                ("marker", "Logout marker"), ("origin", "Opaque Origin")):
@@ -917,8 +926,50 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
     return inputs, before, mounts, album, marker, gallery
 
 
+def generate_tls(certificate, key):
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                    "-nodes", "-keyout", str(key), "-out", str(certificate), "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+                   check=True, capture_output=True, timeout=30)
+
+
+def nginx_browser(image, directory, embedded):
+    if os.getuid() == 0 or "," in str(directory):
+        raise SystemExit("require a non-root user and an unambiguous fixture directory")
+    certificate, key = directory / "tls.pem", directory / "tls.key"
+    generate_tls(certificate, key)
+    key.chmod(0o400)
+    config = Path(__file__).resolve().parents[2] / "deploy" / "nginx.conf"
+    # Start the proxy first so base_url can use Docker's allocated TLS port.
+    # Only this run's backend shares its network namespace; no HTTP port is published.
+    proxy = docker(
+        "run", "--detach", "--rm", "--pull=never", "--read-only", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges:true", "--user", f"{os.getuid()}:{os.getgid()}",
+        "--pids-limit", "16", "--memory", "64m", "--cpus", "1", "--tmpfs", "/tmp:noexec,nosuid,size=8m",
+        "--mount", f"type=bind,src={config},dst=/etc/nginx/nginx.conf,readonly",
+        "--mount", f"type=bind,src={certificate},dst=/etc/nginx/gallerygo.crt,readonly",
+        "--mount", f"type=bind,src={key},dst=/etc/nginx/gallerygo.key,readonly",
+        "--publish", "127.0.0.1::8443", "--entrypoint", "nginx",
+        "nginx@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949", "-g", "daemon off;",
+    )
+    try:
+        info = json.loads(docker("inspect", proxy))[0]
+        assert info["HostConfig"]["ReadonlyRootfs"] and info["HostConfig"]["CapDrop"] == ["ALL"]
+        assert {m["Destination"] for m in info["Mounts"] if m["Type"] == "bind"} == {
+            "/etc/nginx/nginx.conf", "/etc/nginx/gallerygo.crt", "/etc/nginx/gallerygo.key"}
+        assert not any(m["RW"] for m in info["Mounts"] if m["Type"] == "bind")
+        ports = {k: v for k, v in info["NetworkSettings"]["Ports"].items() if v}
+        assert list(ports) == ["8443/tcp"] and len(ports["8443/tcp"]) == 1
+        binding = ports["8443/tcp"][0]
+        assert binding["HostIp"] == "127.0.0.1"
+        origin = f"https://127.0.0.1:{int(binding['HostPort'])}"
+        run(image, directory, embedded, previews=True, browser="--browser", nginx=(proxy, origin))
+    finally:
+        docker("stop", "--time", "10", proxy)
+
+
 def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False,
-        volume=None, inputs=None):
+        volume=None, inputs=None, nginx=None):
     source = directory / "source"
     if volume:
         uid, gid = 65532, 65532
@@ -930,16 +981,19 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         inputs, before, mounts, album, marker, gallery = prepare_bind_source(
             source, embedded, previews, browser, upgrade_from, compose)
     certificate, key = directory / "tls.pem", directory / "tls.key"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                    "-nodes", "-keyout", str(key), "-out", str(certificate), "-days", "1",
-                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-                   check=True, capture_output=True, timeout=30)
-    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
-    proxy.daemon_threads = True
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(certificate, key)
-    proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
-    origin = f"https://127.0.0.1:{proxy.server_port}"
+    proxy = None
+    if nginx:
+        proxy_id, origin = nginx
+        network = ["--network", f"container:{proxy_id}"]
+    else:
+        generate_tls(certificate, key)
+        proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+        proxy.daemon_threads = True
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
+        origin = f"https://127.0.0.1:{proxy.server_port}"
+        network = ["--publish", "127.0.0.1::8080"]
     config = directory / "config.yaml"
     if compose and previews:
         template = Path(__file__).resolve().parents[2] / "deploy" / "config.previews.example.yaml"
@@ -950,7 +1004,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         config.write_text(text)
     else:
         config.write_text(json.dumps({
-            "listen": "0.0.0.0:8080", "base_url": origin, "database": "/data/gallerygo.db",
+            "listen": "127.0.0.1:8080" if nginx else "0.0.0.0:8080",
+            "base_url": origin, "database": "/data/gallerygo.db",
             "cache_root": "/cache", "web_root": "/app/web",
             "sources": [{"name": "fixture", "root": "/source", "marker": ".mounted"}],
             "worker": {"embedded": embedded, "concurrency": 1, "poll": "100ms", "max_attempts": 2,
@@ -994,7 +1049,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             "--tmpfs", "/tmp:noexec,nosuid,size=64m",
             *mounts,
             "--mount", f"type=bind,src={config},dst=/app/config/integration.yaml,readonly",
-            "--publish", "127.0.0.1::8080", "--entrypoint", "/bin/sh", image, "-ec",
+            *network, "--entrypoint", "/bin/sh", image, "-ec",
             "gallerygo migrate --config /app/config/integration.yaml && "
             "exec gallerygo serve --config /app/config/integration.yaml",
         )
@@ -1010,24 +1065,33 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             for path in ("/source", "/source/.gallerygo"):
                 assert mounted[path]["Type"] == "volume" and mounted[path]["Name"] == volume
             assert docker("exec", container, "/bin/sh", "-ec", 'echo "$(id -u):$(id -g)"') == "65532:65532"
-        proxy.backend_port = int(info["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostPort"])
-        probe = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        api = API(origin, certificate)
+        if proxy:
+            proxy.backend_port = int(info["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostPort"])
+            probe = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        else:
+            assert info["HostConfig"]["NetworkMode"] == f"container:{proxy_id}"
         live_deadline = time.monotonic() + 30
         while True:
             try:
-                with probe.open(f"http://127.0.0.1:{proxy.backend_port}/api/v2/health/live", timeout=2) as response:
-                    assert response.status == 200
+                if proxy:
+                    with probe.open(f"http://127.0.0.1:{proxy.backend_port}/api/v2/health/live", timeout=2) as response:
+                        assert response.status == 200
+                else:
+                    assert api.request("GET", "/health/live")[0] == {"status": "ok"}
                 break
-            except (OSError, urllib.error.URLError):
+            except (OSError, urllib.error.URLError, AssertionError):
                 if time.monotonic() >= live_deadline:
                     raise
                 time.sleep(0.1)
         if not embedded:
             docker("exec", "--detach", container, "/bin/sh", "-ec",
                    "umask 077; exec gallerygo worker --config /app/config/integration.yaml >/tmp/worker.log 2>&1")
-        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
-        thread.start()
-        api = API(origin, certificate)
+        if proxy:
+            thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+        else:
+            check_proxy_cli(None, origin, certificate)
         deadline = time.monotonic() + 30
         while True:
             try:
@@ -1208,7 +1272,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         if thread:
             proxy.shutdown()
             thread.join(timeout=5)
-        proxy.server_close()
+        if proxy:
+            proxy.server_close()
         if container:
             # Only this run's ID is stopped; no Compose volume or existing data is used.
             docker("stop", "--time", "10", container)
@@ -1224,12 +1289,12 @@ def main():
     options = sys.argv[2:]
     upgrades = ("--upgrade-from", "--upgrade-previews-from")
     upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
-    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-pages"])
+    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-pages"], ["--browser-nginx"])
     modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
              ["--compose"], ["--compose-previews"])
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
-                         "--browser-pages | --compose | --compose-previews | --recovery | --upgrade-from old-image | "
+                         "--browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | --upgrade-from old-image | "
                          "--upgrade-previews-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
@@ -1252,6 +1317,9 @@ def main():
             browser = options[0] if options in browser_modes else None
             if (options == ["--compose-previews"] or browser) and not __debug__:
                 raise SystemExit("require enabled verification assertions")
+            if browser == "--browser-nginx":
+                nginx_browser(image, Path(temporary), embedded)
+                continue
             run(image, Path(temporary), embedded, bool(options), browser,
                 compose=options == ["--compose-previews"])
 

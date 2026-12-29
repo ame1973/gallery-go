@@ -103,6 +103,29 @@ async function denied(page, path, status) {
   }, path);
   expect(results).toEqual(Array(4).fill([status, false, false]));
 }
+async function checkDisplayHeaders(page, path) {
+  const result = await page.evaluate(async (url) => {
+    const head = await fetch(url, { method: 'HEAD' });
+    const etag = head.headers.get('etag');
+    if (!etag) throw new Error('Missing preview validator');
+    const part = await fetch(url, { headers: { Range: 'bytes=0-3', 'If-Range': etag } });
+    const unchanged = await fetch(url, { headers: { 'If-None-Match': etag } });
+    return {
+      statuses: [head.status, part.status, unchanged.status],
+      range: part.headers.get('content-range'),
+      size: head.headers.get('content-length'),
+      prefix: await part.text(),
+      private: [head, part, unchanged].every(
+        (response) => response.headers.get('cache-control') === 'private, no-store',
+      ),
+    };
+  }, path);
+  expect(result.statuses).toEqual([200, 206, 304]);
+  expect(result.range).toBe(`bytes 0-3/${result.size}`);
+  expect(result.prefix).toBe('RIFF');
+  expect(result.private).toBe(true);
+}
+
 async function decoded(image, dimensions) {
   await image.scrollIntoViewIfNeeded();
   await expect(image).toBeVisible();
@@ -616,6 +639,7 @@ async function run() {
   await regular.reload();
   await denied(regular, preview, 404);
   const paths = await browse(regular, album, items);
+  await checkDisplayHeaders(regular, paths.at(-1));
   if (mixed) {
     const status = await regular.evaluate(
       async (url) => (await fetch(url)).status,

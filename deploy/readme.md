@@ -486,6 +486,34 @@ remain Secure/HttpOnly/host-only. The application shell receives a fresh style
 nonce per response so Radix's scroll locking works without unsafe-inline or
 unsafe-eval CSP exceptions; never cache HTML independently of its CSP header.
 
+### Isolated Nginx browser check
+
+[nginx.conf](nginx.conf) is a standalone local test configuration, not an
+override for the Compose services. Use a
+trusted local Docker Engine on Linux amd64 and the same browser prerequisites
+as `--browser`. This check needs both the local GalleryGo image and the Nginx
+image `nginx@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949`
+already present. The fixture never pulls an image.
+
+```sh
+timeout 330s python3 -I tests/integration/docker_ingest.py gallerygo:local --browser-nginx
+```
+
+The test starts a dedicated non-root Nginx container with only the configuration
+and temporary certificate and key bound read-only. The disposable GalleryGo
+container shares that network namespace and listens on `127.0.0.1:8080` inside
+it. Only TLS port 8443 is published, on a random host loopback port. The
+fixture derives `base_url` from that port. Neither the source nor the database
+is mounted in Nginx. No host trust store or existing proxy is changed.
+
+On Linux amd64 with Docker Engine 29.5.3, Nginx 1.30.6 passed the
+[anonymous HTTPS checks](#check-the-https-proxy-before-signing-in) and the
+browser workflow in desktop Chromium and Pixel 7 emulation. The test verified
+certificate rejection without the test CA and private preview responses for
+HEAD (200), Range with If-Range (206) and If-None-Match (304).
+The local certificate and loopback-only configuration are not for deployment
+on a public hostname. This does not test Caddy or your own certificate chain.
+
 ### Check the HTTPS proxy before signing in
 
 On a trusted client with Python 3, check **your own** deployment using its exact
