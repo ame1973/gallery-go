@@ -78,6 +78,33 @@ describe('cached anonymous session revalidation', () => {
     expect(await screen.findByRole('heading', { name: /^Sign in$/ })).toBeInTheDocument();
   });
 
+  it('explains a cookie conflict instead of offering another password submission', async () => {
+    const complete = setup();
+    await complete(
+      Response.json(
+        { code: 'UNAUTHENTICATED' },
+        {
+          status: 401,
+          headers: { 'X-GalleryGo-Session-Cookie': 'conflict' },
+        },
+      ),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Conflicting sign-in cookies');
+    expect(screen.queryByLabelText('Password', { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Check current session' })).toHaveAttribute(
+      'href',
+      '/settings/security',
+    );
+    for (const [locale, warning] of [
+      ['zh-TW', '登入 Cookie 衝突'],
+      ['zh-CN', '登录 Cookie 冲突'],
+    ] as const) {
+      await userEvent.selectOptions(screen.getByRole('combobox'), locale);
+      expect(screen.getByRole('alert')).toHaveTextContent(warning);
+    }
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a connection error rather than assuming logout on a failed revalidation', async () => {
     const complete = setup();
     expect(await screen.findByText('Loading your account…')).toBeInTheDocument();

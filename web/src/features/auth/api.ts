@@ -25,7 +25,12 @@ const sessionReadDeadline = 15_000;
 
 export async function currentUser(signal?: AbortSignal) {
   const result = await readSession(signal);
-  if (result.response.status === 401) return null;
+  if (result.response.status === 401) {
+    if (result.response.headers.get('X-GalleryGo-Session-Cookie') === 'conflict') {
+      throw new APIError('SESSION_COOKIE_CONFLICT');
+    }
+    return null;
+  }
   if (!result.data) throw failure(result.error);
   return result.data;
 }

@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { FormattedMessage } from 'react-intl';
 import { Navigate, Outlet, useLocation } from 'react-router';
-import { currentUser, validSessionActor } from './api';
+import { APIError, currentUser, validSessionActor } from './api';
 import type { SessionActor } from './api';
 import { SessionMasked } from './session-mask';
 import { requestSessionRevalidation } from './session-signal';
@@ -86,6 +86,8 @@ export function RequireSession({
       window.removeEventListener('pageshow', transition);
     };
   }, [data, pinLogin, masked, refetch, restore]);
+  if (user.error instanceof APIError && user.error.code === 'SESSION_COOKIE_CONFLICT')
+    return <Navigate to="/login/conflict" replace />;
   const loading = (
     <main>
       <p role="status">

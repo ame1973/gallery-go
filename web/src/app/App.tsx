@@ -4,6 +4,7 @@ import { Link, Navigate, Route, Routes } from 'react-router';
 import { initialLocale, locales, messages } from '../lib/i18n';
 import type { Locale } from '../lib/i18n';
 import { RequireSession } from '../features/auth/RequireSession';
+import { SessionConflict } from '../features/auth/SessionConflict';
 import { LogoutCheck } from '../features/auth/LogoutCheck';
 import { useSessionHints } from '../features/auth/use-session-hints';
 import { ConnectionPage } from './ConnectionPage';
@@ -95,6 +96,7 @@ export function App() {
           <Routes>
             <Route path="/status" element={<ConnectionPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/login/conflict" element={<SessionConflict />} />
             <Route path="/logout/check" element={<LogoutCheck />} />
             <Route
               path="/password/check"

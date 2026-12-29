@@ -67,6 +67,13 @@ changing cookies. Close all tabs for this site, clear **all** of its session
 cookies together, then sign in explicitly. Clearing cookies is not revocation:
 review active sessions for each affected account and revoke any unwanted ones.
 
+When a protected page receives `401` with `X-GalleryGo-Session-Cookie: conflict`
+from `/auth/me`, it closes the page and clears its in-memory query cache.
+The recovery page does not poll, submit credentials or change cookies. Use
+**Check current session** for an explicit server check, not to reopen the old
+page. A missing conflict header cannot distinguish this case from a rejected
+single credential. This check does not prevent later cookie expiry or eviction.
+
 ## Decision: reject login responses committed before logout
 
 A login response held in transit can install the only credential in a browser

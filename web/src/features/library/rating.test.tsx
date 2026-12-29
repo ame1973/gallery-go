@@ -420,6 +420,36 @@ describe('personal album rating', () => {
     expect(await screen.findByRole('radio', { name: '5 stars' })).toBeVisible();
   });
 
+  it('discards cached private data and stops gallery refreshes on a cookie conflict', async () => {
+    const server = setup();
+    await screen.findByRole('radio', { name: '5 stars' });
+    server.client.setQueryData(['private-fixture'], album);
+    const reads = vi.fn(async () =>
+      Response.json(
+        { code: 'UNAUTHENTICATED' },
+        {
+          status: 401,
+          headers: { 'X-GalleryGo-Session-Cookie': 'conflict' },
+        },
+      ),
+    );
+    vi.stubGlobal('fetch', reads);
+    await act(async () => {
+      await server.client.invalidateQueries({ queryKey: ['auth', 'me'] });
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Conflicting sign-in cookies');
+    expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(server.client.getQueryData(['auth', 'me'])).toBeUndefined();
+    expect(server.client.getQueryData(['private-fixture'])).toBeUndefined();
+    const visibility = tabVisibility();
+    visibility('hidden');
+    visibility('visible');
+    await act(async () => {});
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(server.commands).toHaveLength(0);
+  });
+
   it('does not reveal a stale album after a failed tab check or a changed-session retry', async () => {
     const server = setup();
     const visibility = tabVisibility();

@@ -525,6 +525,22 @@ test('concurrent anonymous logins fail closed and explain cookie recovery', asyn
     await page.getByLabel('Password', { exact: true }).fill(account.password);
     await submit.click();
     await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
+    // A protected read should explain the conflict without asking for credentials again.
+    const submissions: string[] = [];
+    page.on('request', (entry) => {
+      if (entry.method() === 'POST') submissions.push(new URL(entry.url()).pathname);
+    });
+    await page.goto('/settings/security');
+    await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
+    await expect(page.locator('form')).toHaveCount(0);
+    const rechecked = page.waitForResponse('**/api/v2/auth/me');
+    await page.getByRole('link', { name: 'Check current session' }).click();
+    const result = await rechecked;
+    expect(result.status()).toBe(401);
+    expect(result.headers()['x-gallerygo-session-cookie']).toBe('conflict');
+    await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+    expect(submissions).toEqual([]);
     expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
   } finally {
     release();
