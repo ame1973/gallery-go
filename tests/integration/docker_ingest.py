@@ -268,7 +268,34 @@ def check_cookie_upgrade(api, credentials, previous, rating, saved):
     api.request("GET", rating, status=401)
 
 
-def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None):
+def preview_mounts(volume, readonly=False):
+    gallery = f"type=volume,src={volume},dst=/source/.gallerygo,volume-subpath=.gallerygo,volume-nocopy"
+    return ["--mount", f"type=volume,src={volume},dst=/source,readonly,volume-nocopy",
+            "--mount", gallery + (",readonly" if readonly else "")]
+
+
+def preview_snapshot(api, anonymous, identities):
+    previews = {}
+    for path in check_previews(api, anonymous, identities, expected_count=4):
+        data, headers = api.request("GET", path, raw=True)
+        previews[path] = (headers["ETag"], hashlib.sha256(data).hexdigest())
+    assert len(previews) == 4
+    return previews
+
+
+def check_hidden_previews(api, previews):
+    for path, (etag, _) in previews.items():
+        for method, headers in [("GET", {}), ("HEAD", {}), ("GET", {"Range": "bytes=0-3"}),
+                                ("GET", {"If-None-Match": etag})]:
+            body, denied = api.request(method, path, status=404, headers=headers, raw=True)
+            assert "ETag" not in denied and "Content-Range" not in denied
+            if method == "HEAD":
+                assert not body
+            else:
+                assert json.loads(body)["code"] == "NOT_FOUND"
+
+
+def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None, source_volume=None):
     # Never take an existing volume name, database path or credentials as input.
     target = docker("image", "inspect", "--format", "{{.Id}}", image)
     image = target
@@ -323,10 +350,16 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
 
     def start(name, path, worker):
         nonlocal container
-        container = docker("run", "--detach", *common, *data(name), *settings(path),
-                           "--mount", f"type=bind,src={source},dst=/source,readonly",
+        mounts = ["--mount", f"type=bind,src={source},dst=/source,readonly"]
+        if source_volume:
+            # The upgraded service must serve the old files without regenerating them.
+            mounts = preview_mounts(source_volume, readonly=image == target)
+        container = docker("run", "--detach", *common, *data(name), *settings(path), *mounts,
                            "--publish", "127.0.0.1::8080", image, "serve", *command)
         info = json.loads(docker("inspect", container))[0]
+        if source_volume:
+            source_mounts = {m["Destination"]: m["RW"] for m in info["Mounts"] if m.get("Name") == source_volume}
+            assert source_mounts == {"/source": False, "/source/.gallerygo": image != target}
         proxy.backend_port = int(info["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostPort"])
         deadline = time.monotonic() + 15
         while True:
@@ -372,7 +405,11 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             media_path = f"/albums/{album}/media"
             old_media, _ = api.request("GET", media_path)
             identities = {item["file_name"]: (item["id"], item["revision"]) for item in old_media["items"]}
-            assert set(identities) == {"first.png", "linked.png"}, "Expected a pre-verification scan"
+            expected = {"first.png", "oriented.jpg" if source_volume else "linked.png"}
+            assert set(identities) == expected, "Expected a pre-verification scan"
+            if source_volume:
+                anonymous = API(origin, certificate)
+                previews = preview_snapshot(api, anonymous, identities)
         stop()
         start(live, config, "ok")
         assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
@@ -397,21 +434,30 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             for media_id, _ in identities.values():
                 api.request("GET", f"/media/{media_id}", status=404)
                 api.request("GET", f"/media/{media_id}/variants", status=404)
-            # One unsafe entry fails the job, but the other image must recover.
-            job = api.scan(registration["id"], expected="failed")
-            issues, _ = api.request("GET", f"/admin/jobs/{job['id']}/issues")
-            assert [item["error_code"] for item in issues["items"]] == ["UNSAFE_ENTRY"]
+            if source_volume:
+                check_hidden_previews(api, previews)
+                api.scan(registration["id"])
+                recovered, _ = api.request("GET", media_path)
+                assert {item["file_name"]: (item["id"], item["revision"]) for item in recovered["items"]} == identities
+                assert preview_snapshot(api, anonymous, identities) == previews
+            else:
+                # One unsafe entry fails the job, but the other image must recover.
+                job = api.scan(registration["id"], expected="failed")
+                issues, _ = api.request("GET", f"/admin/jobs/{job['id']}/issues")
+                assert [item["error_code"] for item in issues["items"]] == ["UNSAFE_ENTRY"]
+                recovered, _ = api.request("GET", media_path)
+                assert [(item["id"], item["revision"]) for item in recovered["items"]] == [identities["first.png"]]
+                hidden = "/media/" + identities["linked.png"][0]
+                api.request("GET", hidden, status=404)
+                api.request("GET", hidden + "/variants", status=404)
+                _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
+                assert "ETag" not in denied and "Content-Range" not in denied
             assert api.request("GET", rating)[0] == saved
-            recovered, _ = api.request("GET", media_path)
-            assert [(item["id"], item["revision"]) for item in recovered["items"]] == [identities["first.png"]]
-            hidden = "/media/" + identities["linked.png"][0]
-            api.request("GET", hidden, status=404)
-            api.request("GET", hidden + "/variants", status=404)
-            _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
-            assert "ETag" not in denied and "Content-Range" not in denied
             check_cookie_upgrade(api, credentials, user, rating, saved)
             stop()
             assert snapshot(live) == snapshot(backup) == digest
+            if source_volume:
+                return sorted(digest for _, digest in previews.values())
             return
         isolated = json.loads(retained.read_text())
         isolated["worker"].update(embedded=False, required=False)
@@ -672,7 +718,7 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             docker("volume", "rm", volume)
 
 
-def default_user_previews(image, directory, embedded):
+def default_user_previews(image, directory, embedded, upgrade_from=None):
     # Use a fresh local volume, never a caller-supplied source or a host chown.
     image = docker("image", "inspect", "--format", "{{.Id}}", image)
     assert docker("image", "inspect", "--format", "{{.Config.User}}", image) == "65532:65532"
@@ -681,10 +727,19 @@ def default_user_previews(image, directory, embedded):
     volume = f"gallerygo-previews-{token}"
 
     def verify():
-        info = json.loads(docker("volume", "inspect", volume))[0]
-        if (info["Name"] != volume or info["Driver"] != "local" or info["Options"] or
-                (info["Labels"] or {}).get(label) != token or docker("ps", "-aq", "--filter", f"volume={volume}")):
-            raise RuntimeError("Expected an unused, test-owned local source volume")
+        # A stopped --rm container may still be listed during teardown. Never
+        # reuse or remove its volume until all references are gone.
+        deadline = time.monotonic() + 5
+        while True:
+            info = json.loads(docker("volume", "inspect", volume))[0]
+            if (info["Name"] != volume or info["Driver"] != "local" or info["Options"] or
+                    (info["Labels"] or {}).get(label) != token):
+                raise RuntimeError("Not a test-owned local source volume")
+            if not docker("ps", "-aq", "--filter", f"volume={volume}"):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Test source volume is still in use")
+            time.sleep(0.1)
 
     def offline(script, seed=None):
         verify()
@@ -728,7 +783,8 @@ def default_user_previews(image, directory, embedded):
             chmod 0500 .gallerygo
         """, seed)
         before = offline(snapshot)
-        served = run(image, directory, embedded, previews=True, browser=None, volume=volume, inputs=inputs)
+        served = run(image, directory, embedded, previews=True, browser=None, volume=volume,
+                     inputs=inputs, upgrade_from=upgrade_from)
         assert offline(snapshot) == before, "Source metadata or original bytes changed"
         files = offline("find . -not -type d -print").splitlines()
         variants = [f for f in files if f.startswith("./.gallerygo/variants/") and f.endswith(".webp")]
@@ -802,8 +858,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
     if volume:
         uid, gid = 65532, 65532
         user = []  # Exercise the shipping image's USER without an override.
-        mounts = ["--mount", f"type=volume,src={volume},dst=/source,readonly,volume-nocopy",
-                  "--mount", f"type=volume,src={volume},dst=/source/.gallerygo,volume-subpath=.gallerygo,volume-nocopy"]
+        mounts = preview_mounts(volume)
     else:
         uid, gid = (os.getuid(), os.getgid()) if previews else (65532, 65532)
         user = ["--user", f"{uid}:{gid}"]
@@ -845,7 +900,9 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             if compose:
                 compose_drill(image, source, config, proxy, origin, certificate, previews, embedded)
             else:
-                recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from)
+                result = recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from, volume)
+                if volume:
+                    return result  # The volume owner verifies stored hashes and original metadata offline.
             for name, expected in inputs.items():
                 assert (album / name).read_bytes() == expected
                 after = (album / name).stat()
@@ -1100,17 +1157,23 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
     options = sys.argv[2:]
-    upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
+    upgrades = ("--upgrade-from", "--upgrade-previews-from")
+    upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
     browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-pages"])
     modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
              ["--compose"], ["--compose-previews"])
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
-                         "--browser-pages | --compose | --compose-previews | --recovery | --upgrade-from old-image]]")
+                         "--browser-pages | --compose | --compose-previews | --recovery | --upgrade-from old-image | "
+                         "--upgrade-previews-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
             if "," in temporary or not __debug__:
                 raise SystemExit("require an unambiguous mount path and enabled verification assertions")
+            if options[0] == "--upgrade-previews-from":
+                default_user_previews(image, Path(temporary), embedded=True, upgrade_from=upgrade)
+                print("PASS: upgrade withheld old preview URLs until full rescan, unchanged WebPs and rating")
+                return
             run(image, Path(temporary), embedded=True, previews=False, browser=False,
                 recovery=options == ["--recovery"], upgrade_from=upgrade, compose=options == ["--compose"])
         return

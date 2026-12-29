@@ -352,6 +352,22 @@ and the live and backup database hashes. The test does not accept a
 production volume or source, generate previews, or replace the separate browser
 and offline restore checks.
 
+To check previously published **source-local** images, use the same two trusted
+builds with `volume-subpath` support:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --upgrade-previews-from gallerygo:previous
+```
+
+The old embedded worker generates four WebPs from a PNG and an oriented JPEG
+on a disposable named volume. The upgraded service mounts both the source and
+its `.gallerygo` subtree read-only, so it cannot replace those files. Before the
+full scan, saved preview URLs must return 404 without validators, including on
+HEAD, Range and conditional requests. After the scan, the same URLs must serve
+the same bytes with the same ETags. The drill also checks media IDs, revisions,
+the rating and original files. It does not establish the provenance of older
+separate-cache records or test every possible alias.
+
 ## Custom configuration
 
 Copy `deploy/config.container.yaml` to an ignored local configuration, edit it,
