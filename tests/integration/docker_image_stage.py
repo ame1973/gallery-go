@@ -47,13 +47,17 @@ def main():
             root.chmod(0o500)
         executable = '/usr/local/libexec/gallerygo-stage-test'
         try:
-            for label in ('foreign', 'read-only', 'writable-parent', 'symlink', 'install'):
+            for label in ('foreign', 'read-only', 'writable-parent', 'symlink', 'publish', 'install'):
                 print('Checking', label, flush=True)
                 gallery.chmod(0o700 if label == 'writable-parent' else 0o500)
                 chosen = foreign if label == 'foreign' else gallery
                 flags = ',readonly' if label == 'read-only' else ''
-                mode = 'install' if label == 'install' else 'reject'
+                mode = label if label in ('publish', 'install') else 'reject'
                 link = gallery / 'variants' / 'input-revision'
+                if mode == 'publish':
+                    # Watch the first move into an empty preset directory before testing replay.
+                    for directory in (link, link / 'thumb_320', link / 'thumb_320' / '1'):
+                        directory.mkdir(mode=0o700)
                 if label == 'symlink':
                     link.symlink_to('../tmp')
                 subprocess.run([
@@ -66,9 +70,11 @@ def main():
                     '--mount', f'type=bind,src={chosen},dst=/fixture/source/.gallerygo{flags}',
                     '-e', 'GOMAXPROCS=2', '-e', 'GOMEMLIMIT=256MiB', '-e', f'GALLERYGO_STAGE_FIXTURE={mode}',
                     '--entrypoint', executable, image, '-test.run',
-                    '^TestSource(Stage|Publication)Container$' if mode == 'install' else '^TestSourceStageContainer$',
+                    '^TestSourcePublicationContainer$' if mode == 'publish' else '^TestSourceStageContainer$',
                     '-test.v', '-test.timeout=60s',
                 ], cwd=ROOT, check=True, timeout=90)
+                if mode == 'publish' and len(list((link / 'thumb_320' / '1').glob('*.webp'))) != 1:
+                    raise RuntimeError('missing first publication')
                 if label == 'symlink':
                     if not link.is_symlink():
                         raise RuntimeError('fixture symlink replaced')

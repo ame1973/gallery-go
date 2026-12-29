@@ -111,9 +111,14 @@ The fifth command runs a locally compiled Go test binary with the image's
 isolated renderer. It stages thumbnail and display WebP files on disposable
 local binds, checks retries and rejected layouts, and verifies original
 preservation. Like the fourth command, it needs cached Go modules, a local
-Docker daemon and a non-root user. It also exercises READY publication and
-rollback, then reads the new variant through the authenticated media service
-using a disposable database. It does not test automatic scan jobs or the UI.
+Docker daemon and a non-root user. It also needs Linux inotify for the test
+only. Starting with an empty thumbnail directory, the check matches the move
+out of `.gallerygo/tmp/` to the move into `.gallerygo/variants/`. It forces
+lease loss after installation but before the READY transaction commits.
+The rollback must leave the thumbnail unlisted. Retrying must reuse the same
+inode and serve the same bytes through the authenticated media service.
+This simulates a failed transaction, not a power loss. It uses a disposable
+database and does not test automatic scan jobs or the UI.
 
 The fourth command checks the image's `doctor --image-storage` with a matching
 nested image-directory bind and rejects foreign/nested alternatives using disposable

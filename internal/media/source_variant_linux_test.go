@@ -5,6 +5,7 @@ package media
 import (
 	"bytes"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -16,12 +17,65 @@ import (
 	"gallerygo/internal/store"
 
 	"golang.org/x/image/webp"
+	"golang.org/x/sys/unix"
 )
+
+// Observe the publisher itself, without pausing it or adding a production hook.
+// The harness supplies empty directories with no other writers. Read the queued
+// events only after the synchronous publisher returns, never waiting for a move.
+func watchFirstInstall(t *testing.T, tmp, dest string) func() string {
+	t.Helper()
+	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	watch := func(dir string) int32 {
+		t.Helper()
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatal("expected empty installation directory", err)
+		}
+		wd, err := unix.InotifyAddWatch(fd, dir, unix.IN_CREATE|unix.IN_MOVE|unix.IN_DELETE|unix.IN_ONLYDIR|unix.IN_DONT_FOLLOW)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return int32(wd)
+	}
+	from, to := watch(tmp), watch(dest)
+	return func() string {
+		t.Helper()
+		buf := make([]byte, 4096)
+		n, err := unix.Read(fd, buf)
+		if err != nil {
+			t.Fatal("missing installation events", err)
+		}
+		buf = buf[:n]
+		next := func(wd int32, mask uint32) (string, uint32) {
+			t.Helper()
+			var event unix.InotifyEvent
+			size, err := binary.Decode(buf, binary.NativeEndian, &event)
+			if err != nil || event.Wd != wd || event.Mask != mask || int(event.Len) > len(buf)-size {
+				t.Fatalf("expected watch %d mask %#x, got %+v: %v", wd, mask, event, err)
+			}
+			end := size + int(event.Len)
+			name := string(bytes.TrimRight(buf[size:end], "\x00"))
+			buf = buf[end:]
+			return name, event.Cookie
+		}
+		created, _ := next(from, unix.IN_CREATE)
+		moved, out := next(from, unix.IN_MOVED_FROM)
+		installed, in := next(to, unix.IN_MOVED_TO)
+		if len(buf) != 0 || filepath.Ext(created) != ".tmp" || created != moved || out == 0 || in != out {
+			t.Fatal("expected one paired rename from the new temporary file")
+		}
+		return installed
+	}
+}
 
 // Exercise publication with the real nested bind and fixed renderer. The queue,
 // users and source are disposable; no application consumer is enabled by this test.
 func TestSourcePublicationContainer(t *testing.T) {
-	if os.Getenv("GALLERYGO_STAGE_FIXTURE") != "install" {
+	if os.Getenv("GALLERYGO_STAGE_FIXTURE") != "publish" {
 		t.Skip("requires a disposable source with an isolated renderer")
 	}
 	const root = "/fixture/source"
@@ -63,6 +117,9 @@ func TestSourcePublicationContainer(t *testing.T) {
 	}
 	defer input.Close()
 	before := inputMutationCounts(t, f.db)
+	tmp := root + "/.gallerygo/tmp"
+	dest := root + "/.gallerygo/variants/input-revision/thumb_320/1"
+	firstInstall := watchFirstInstall(t, tmp, dest)
 	// Lose ownership inside the transaction, after installing the private file.
 	exec(`CREATE TRIGGER expire_publish AFTER INSERT ON media_variants BEGIN
  UPDATE jobs SET lease_expires_at=0 WHERE kind='variant_still'; END`)
@@ -71,6 +128,27 @@ func TestSourcePublicationContainer(t *testing.T) {
 	}
 	if inputMutationCounts(t, f.db) != before {
 		t.Fatal("failed publication left business rows or job progress")
+	}
+	installed := firstInstall()
+	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+		t.Fatal("rollback left temporary data", err)
+	}
+	if entries, err := os.ReadDir(dest); err != nil || len(entries) != 1 || entries[0].Name() != installed {
+		t.Fatal("expected one unreferenced file after rollback", err)
+	}
+	// Pin the orphan through retry so inode reuse cannot mask a replacement.
+	orphan, err := os.Open(filepath.Join(dest, installed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer orphan.Close()
+	info, err := orphan.Stat()
+	if err != nil || !artifactTempPrivate(info, input.input.rootInfo, false) || info.Size() == 0 || info.Size() > 1<<20 {
+		t.Fatal("unsafe orphan", err)
+	}
+	staged, err := io.ReadAll(orphan)
+	if err != nil {
+		t.Fatal(err)
 	}
 	exec(`DROP TRIGGER expire_publish`)
 	if items, err := f.svc.Variants(ctx, owner, "input-media", "", 10); err != nil || len(items) != 0 {
@@ -129,6 +207,9 @@ func TestSourcePublicationContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := filepath.Join(root, ".gallerygo", key)
+	if current, err := os.Lstat(name); err != nil || !os.SameFile(info, current) || !bytes.Equal(data, staged) {
+		t.Fatal("retry did not reuse the installed inode and bytes", err)
+	}
 	if err := os.Rename(name, name+".held"); err != nil {
 		t.Fatal(err)
 	}
