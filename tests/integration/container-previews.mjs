@@ -191,15 +191,63 @@ async function setAccountActive(admin, reader, active) {
   await expect(admin.getByText(active ? /Account enabled/ : /Account disabled/)).toBeVisible();
 }
 
-async function browse(page, album, items) {
+const galleryLabels = {
+  en: {
+    language: 'Language',
+    albums: 'Albums',
+    sort: 'Sort albums',
+    open: (file) => `View ${file} details`,
+    preview: (file) => `Preview of ${file}`,
+    details: 'Media details',
+    back: 'Back to album',
+  },
+  'zh-TW': {
+    language: '語言',
+    albums: '相簿',
+    sort: '相簿排序',
+    open: (file) => `檢視 ${file} 的詳細資料`,
+    preview: (file) => `${file} 的預覽`,
+    details: '媒體詳細資料',
+    back: '返回相簿',
+  },
+  'zh-CN': {
+    language: '语言',
+    albums: '相册',
+    sort: '相册排序',
+    open: (file) => `查看 ${file} 的详情`,
+    preview: (file) => `${file} 的预览`,
+    details: '媒体详情',
+    back: '返回相册',
+  },
+};
+
+async function fitsViewport(page) {
+  const [content, width] = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    innerWidth,
+  ]);
+  expect(content, new URL(page.url()).pathname).toBeLessThanOrEqual(width);
+}
+
+async function browse(page, album, items, locale = 'en') {
+  const labels = galleryLabels[locale];
+  const open = async (target) => {
+    if (locale === 'en') return target.click();
+    await target.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
+  };
   const user = await get(page, '/auth/me');
-  await link(page, 'Albums').click();
+  await open(link(page, labels.albums));
+  await expect(page.getByRole('heading', { name: labels.albums, exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: labels.sort })).toBeVisible();
   const cover = page.locator('.gallery-grid').getByRole('link', { name: /Album/ });
   const coverItem = items.find((item) => item.id === album.cover_media_id);
   expect(coverItem).toBeDefined();
   const thumbnail = (item) => (item.file_name === 'first.png' ? [320, 160] : [7, 12]);
   const coverURL = await decoded(cover.locator('img'), thumbnail(coverItem));
-  await cover.click();
+  await fitsViewport(page);
+  await open(cover);
   const paths = [];
   for (const item of items) {
     const variants = await get(page, `/media/${item.id}/variants`);
@@ -213,22 +261,47 @@ async function browse(page, album, items) {
       paths.push(url.pathname + url.search);
     };
     if (item === coverItem) check(coverURL, 'thumb_320');
-    const card = link(page, `View ${item.file_name} details`);
+    const card = link(page, labels.open(item.file_name));
     // Off-screen cards do not mount their lazy preview image until approached.
     await card.scrollIntoViewIfNeeded();
     check(await decoded(card.locator('img'), thumbnail(item)), 'thumb_320');
-    await card.click();
-    const image = page.getByRole('img', { name: `Preview of ${item.file_name}` });
+    await fitsViewport(page);
+    await open(card);
+    const image = page.getByRole('img', { name: labels.preview(item.file_name), exact: true });
     check(
       await decoded(image, item.file_name === 'first.png' ? [480, 240] : [7, 12]),
       'display_1920',
     );
-    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
-      false,
-    );
-    if (item !== items.at(-1)) await page.goto(`/albums/${album.id}`);
+    await expect(page.getByRole('heading', { name: labels.details, exact: true })).toBeVisible();
+    await fitsViewport(page);
+    if (item !== items.at(-1)) {
+      if (locale === 'en') await page.goto(`/albums/${album.id}`);
+      else await open(link(page, labels.back));
+    }
   }
   return paths;
+}
+
+async function browseChinese(page, album, items, paths) {
+  if (device === 'Pixel 7') await page.setViewportSize({ width: 320, height: 640 });
+  const select = async (current, locale) => {
+    await page
+      .getByRole('combobox', { name: galleryLabels[current].language })
+      .selectOption(locale);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+  };
+  let current = 'en';
+  for (const locale of ['zh-TW', 'zh-CN']) {
+    await select(current, locale);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    if (device === 'Pixel 7') expect(await page.evaluate(() => innerWidth)).toBe(320);
+    expect(await browse(page, album, items, locale)).toEqual(paths);
+    current = locale;
+  }
+  await select(current, 'en');
+  if (device === 'Pixel 7') await page.setViewportSize(devices[device].viewport);
+  console.log(`PASS (${device}): zh-TW and zh-CN gallery navigation, focus and protected images`);
 }
 
 async function browsePages(page) {
@@ -397,6 +470,7 @@ async function run() {
     expect(status).toBe(403);
   }
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
+  if (!mixed) await browseChinese(regular, album, items, paths);
   const original = `/api/v2/media/${items[0].id}/original`;
   await denied(regular, original, 404);
 

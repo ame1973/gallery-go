@@ -275,6 +275,12 @@ previews even after reactivation. A fresh login restores access through the
 retained grant, but old scope-bound preview URLs and original downloads remain
 unavailable.
 
+In `--browser`, the authorized reader also switches from English to Traditional
+and Simplified Chinese. After each reload, the check uses localized labels and
+Enter to navigate the album and open both images. It checks focus, horizontal
+overflow and the same protected preview URLs and decoded sizes as in English.
+The mobile Chinese checks use a 320 × 640 CSS pixel viewport.
+
 To repeat the browser check with mixed input, use `--browser-mixed` instead of
 `--browser`. A corrupt JPEG and an unsupported BigTIFF header must produce a
 failed scan with two diagnostics. Neither gets a preview. The valid JPEG and
