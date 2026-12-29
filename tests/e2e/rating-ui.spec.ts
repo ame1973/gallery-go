@@ -209,6 +209,38 @@ test('album rating UI keeps personal revisions, recovery and shared averages cur
     await page.getByRole('button', { name: 'Save rating' }).click();
     await expect(page.getByText(/Could not confirm whether your rating was saved/)).toBeVisible();
 
+    // Headless tabs may stay visible. Simulate visibility while using the real session response.
+    const sessionURL = '**/api/v2/auth/me';
+    let releaseSession!: () => void;
+    const heldSession = new Promise<void>((resolve) => {
+      releaseSession = resolve;
+    });
+    await page.route(sessionURL, async (route) => {
+      await heldSession;
+      await route.continue();
+    });
+    try {
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+      await expect(page.getByText('Real PNG fixture')).toBeHidden();
+      const checking = page.waitForRequest(sessionURL);
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, 'visibilityState');
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+      await checking;
+      await expect(page.getByText('Loading your account…')).toBeVisible();
+      await expect(page.getByText('Real PNG fixture')).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Retry request' })).toHaveCount(0);
+    } finally {
+      releaseSession();
+      await page.unroute(sessionURL);
+    }
+    await expect(page.getByRole('button', { name: 'Retry request' })).toBeVisible();
+    expect(commands).toHaveLength(1);
+
     await page.route(`**${albumPath}`, (route) =>
       route.fulfill({
         status: 503,
@@ -327,18 +359,25 @@ test('album rating UI keeps personal revisions, recovery and shared averages cur
     const otherTab = await context.newPage();
     try {
       await otherTab.goto('/settings/security');
-      await otherTab.getByRole('button', { name: 'Sign out' }).click();
-      await signIn(otherTab, { user: secondUser, password: secondPassword });
-      await page.bringToFront();
-      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+      const switchAccount = async (next: typeof account) => {
+        await otherTab.bringToFront();
+        await otherTab.getByRole('button', { name: 'Sign out' }).click();
+        // Observe sign-out in both tabs before another login can race its hint.
+        for (const tab of [otherTab, page]) {
+          await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+          await expect(tab.getByRole('radio')).toHaveCount(0);
+        }
+        await signIn(otherTab, next);
+        await page.bringToFront();
+        await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+        await expect(page.getByText('Real PNG fixture')).toHaveCount(0);
+        await page.goto(`/albums/${albumID}`);
+      };
+      await switchAccount({ user: secondUser, password: secondPassword });
       await expect(page.getByRole('radio', { name: '5 stars' })).toBeChecked();
       await expect(page.getByRole('radio', { name: '4 stars' })).not.toBeChecked();
 
-      await otherTab.bringToFront();
-      await otherTab.getByRole('button', { name: 'Sign out' }).click();
-      await signIn(otherTab, account);
-      await page.bringToFront();
-      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+      await switchAccount(account);
       await expect(page.getByRole('radio', { name: '4 stars' })).toBeChecked();
       await expect(page.getByRole('radio', { name: '5 stars' })).not.toBeChecked();
     } finally {

@@ -262,6 +262,7 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -334,6 +335,94 @@ describe('personal album rating', () => {
     expect(await screen.findByRole('radio', { name: '2 stars' })).toBeChecked();
     expect(server.commands).toHaveLength(2);
     expect(server.commands[1]).toEqual(server.commands[0]);
+  });
+
+  function tabVisibility() {
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    return (value: 'hidden' | 'visible') => {
+      state.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+    };
+  }
+
+  it('hides a background album and preserves a same-session rating retry without auto-submitting', async () => {
+    const server = setup();
+    const visibility = tabVisibility();
+    server.loseNextReply();
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await screen.findByText(/Could not confirm whether your rating was saved/);
+    visibility('hidden');
+    expect(screen.queryByRole('button', { name: 'Retry request' })).not.toBeInTheDocument();
+    expect(screen.getByText(album.title)).not.toBeVisible();
+    visibility('visible');
+    const retry = await screen.findByRole('button', { name: 'Retry request' });
+    expect(server.commands).toHaveLength(1);
+    await userEvent.click(retry);
+    await waitFor(() => expect(server.commands).toHaveLength(2));
+    expect(server.commands[1]).toEqual(server.commands[0]);
+  });
+
+  it.each([otherUser, { ...user, session_id: 'replacement' }, { ...user, scope_id: 'changed' }])(
+    'blocks a silent identity change on gallery return %#',
+    async (next) => {
+      const server = setup();
+      const visibility = tabVisibility();
+      await screen.findByRole('radio', { name: '5 stars' });
+      visibility('hidden');
+      server.setBrowserActor(next);
+      visibility('visible');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      expect(server.commands).toHaveLength(0);
+    },
+  );
+
+  it('does not let a late return check reveal an album on a second hide', async () => {
+    setup();
+    const visibility = tabVisibility();
+    await screen.findByRole('radio', { name: '5 stars' });
+    let finish!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const original = fetch;
+    vi.stubGlobal('fetch', (request: Request) =>
+      new URL(request.url).pathname.endsWith('/auth/me') ? held : original(request),
+    );
+    visibility('hidden');
+    visibility('visible');
+    visibility('hidden');
+    await act(async () => finish(Response.json(user)));
+    expect(screen.getByText('Loading your account…')).toBeVisible();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    vi.stubGlobal('fetch', original);
+    visibility('visible');
+    expect(await screen.findByRole('radio', { name: '5 stars' })).toBeVisible();
+  });
+
+  it('does not reveal a stale album after a failed tab check or a changed-session retry', async () => {
+    const server = setup();
+    const visibility = tabVisibility();
+    await screen.findByRole('radio', { name: '5 stars' });
+    const original = fetch;
+    vi.stubGlobal('fetch', (request: Request) =>
+      new URL(request.url).pathname.endsWith('/auth/me')
+        ? Promise.resolve(problem(503, 'UNAVAILABLE'))
+        : original(request),
+    );
+    visibility('hidden');
+    visibility('visible');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server could not be reached');
+    expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+    vi.stubGlobal('fetch', original);
+    server.setBrowserActor(otherUser);
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
   it('keeps an uncertain command while the album is revalidated', async () => {

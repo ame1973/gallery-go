@@ -163,8 +163,15 @@ check, even if no cross-tab hint arrived. A changed account, session or scope
 keeps the old route closed. Select **Check current session** to load account
 security separately. A failed check offers a retry; a confirmed signed-out state
 returns to sign-in. Unsaved form entries in the removed view are not preserved.
-This handles back/forward cache events, not ordinary tab switches, missed browser
-events or screenshots of previously displayed content.
+
+For ordinary tab switches, album, people and media views hide when the document
+reports that it is hidden. They keep the view mounted while checking `/auth/me`
+on return so that the same session can resume an uncertain rating without
+resubmitting it. A changed account, session or scope blocks the old view. A failed
+session check removes the view and its unsaved state; retry the check before
+continuing. Hidden content is not erased from browser memory. These checks cannot
+cover missed browser events, later cookie changes or screenshots of previously
+displayed content.
 
 The login page captures its known `/auth/me` query and successful-update count when
 submitting credentials, then observes query-cache changes until that attempt settles.
