@@ -146,6 +146,26 @@ export function JobPage() {
                 )}
               </p>
             )}
+            {query.data.job.kind === 'variant_still' &&
+              (query.data.job.status === 'failed' || query.data.job.status === 'dead') && (
+                <p>
+                  <FormattedMessage id="jobs.failedPreview" />{' '}
+                  {query.data.job.error_code === 'IO_ERROR' && (
+                    <>
+                      <FormattedMessage id="jobs.previewStorage" />{' '}
+                    </>
+                  )}
+                  {query.data.job.error_code === 'UNSUPPORTED_JOB' && (
+                    <>
+                      <FormattedMessage id="jobs.previewWorker" />{' '}
+                    </>
+                  )}
+                  <FormattedMessage id="jobs.previewRescan" />{' '}
+                  <Link to="/admin/sources">
+                    <FormattedMessage id="jobs.reviewSources" />
+                  </Link>
+                </p>
+              )}
             {query.data.job.status === 'running' && query.data.job.cancel_requested && (
               <p role="status">
                 <FormattedMessage id="jobs.cancellationPending" />

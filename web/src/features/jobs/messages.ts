@@ -54,6 +54,13 @@ const en = {
   'jobs.failedScan':
     'This scan failed. Some files may still have been indexed. Check Albums to see which images are available.',
   'jobs.viewIssues': 'View scan diagnostics',
+  'jobs.failedPreview': 'A scan can succeed even when a preview job fails.',
+  'jobs.previewStorage':
+    'Keep originals read-only. Check the source mount and the ownership and permissions of the private preview directories.',
+  'jobs.previewWorker': 'Check the worker image and its decoder. Do not disable worker isolation.',
+  'jobs.previewRescan':
+    'After fixing the cause, request a full scan of the affected source and check Jobs for new preview attempts.',
+  'jobs.reviewSources': 'Review sources',
   'jobs.issueDescription':
     'These are historical diagnostics, not a count of failed work or proof that a source is currently available.',
   'jobs.noIssues': 'No scan diagnostics have been recorded.',
@@ -147,6 +154,12 @@ export const jobMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'jobs.issues': '掃描診斷',
     'jobs.failedScan': '掃描失敗，但部分檔案可能已建立索引。請前往相簿查看可用的圖片。',
     'jobs.viewIssues': '查看掃描診斷',
+    'jobs.failedPreview': '掃描成功不代表圖片預覽也已產生。',
+    'jobs.previewStorage': '原檔必須保持唯讀。請檢查來源掛載，以及私有預覽目錄的擁有者和權限。',
+    'jobs.previewWorker': '請檢查工作程序的容器映像和解碼器，切勿停用工作程序的隔離機制。',
+    'jobs.previewRescan':
+      '排除問題後，請對受影響的來源執行完整掃描，再到「任務」查看新的預覽任務。',
+    'jobs.reviewSources': '檢視來源列表',
     'jobs.issueDescription': '這些是歷史診斷，不等於失敗工作數，也不表示來源目前可用。',
     'jobs.noIssues': '尚無掃描診斷紀錄。',
     'jobs.issuePages': '診斷紀錄分頁',
@@ -234,6 +247,11 @@ export const jobMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'jobs.issues': '扫描诊断',
     'jobs.failedScan': '扫描失败，但部分文件可能已建立索引。请前往相册查看可用的图片。',
     'jobs.viewIssues': '查看扫描诊断',
+    'jobs.failedPreview': '扫描成功并不代表图片预览也已生成。',
+    'jobs.previewStorage': '原文件必须保持只读。请检查来源挂载，以及私有预览目录的所有者和权限。',
+    'jobs.previewWorker': '请检查工作进程的容器镜像和解码器，切勿禁用工作进程的隔离机制。',
+    'jobs.previewRescan': '解决问题后，请对受影响的来源执行完整扫描，再到“任务”查看新的预览任务。',
+    'jobs.reviewSources': '查看来源列表',
     'jobs.issueDescription': '这些是历史诊断，不等于失败工作数，也不表示来源目前可用。',
     'jobs.noIssues': '尚无扫描诊断记录。',
     'jobs.issuePages': '诊断记录分页',

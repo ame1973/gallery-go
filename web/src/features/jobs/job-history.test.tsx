@@ -225,6 +225,59 @@ describe('administrative job history', () => {
     expect(screen.queryByRole('link', { name: 'View scan diagnostics' })).not.toBeInTheDocument();
   });
 
+  it('explains preview storage failures in three languages without submitting a scan', async () => {
+    const fetch = installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
+      if (url.pathname.endsWith(job.id))
+        return Response.json({
+          ...job,
+          kind: 'variant_still',
+          status: 'failed',
+          error_code: 'IO_ERROR',
+          last_error: '/private/secret',
+        });
+      return Response.json(emptyPage);
+    });
+    renderPage('/admin/jobs/job.with.dot/details');
+    const sources = await screen.findByRole('link', { name: 'Review sources' });
+    expect(sources).toHaveAttribute('href', '/admin/sources');
+    expect(screen.getByText(/Keep originals read-only/)).toBeVisible();
+    expect(screen.getByText(/request a full scan/)).toBeVisible();
+    expect(screen.getByText('IO_ERROR')).toBeVisible();
+    expect(screen.queryByText(/worker isolation/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    expect(sources).toHaveTextContent('檢視來源列表');
+    expect(screen.getByText(/原檔必須保持唯讀/)).toBeVisible();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    expect(sources).toHaveTextContent('查看来源列表');
+    expect(screen.getByText(/原文件必须保持只读/)).toBeVisible();
+    expect(document.body).not.toHaveTextContent('/private/secret');
+    expect(fetch.mock.calls.every(([request]) => request.method === 'GET')).toBe(true);
+  });
+
+  it.each([
+    ['variant_still', 'dead', 'UNSUPPORTED_JOB', true],
+    ['variant_still', 'failed', 'INVALID_MEDIA', true],
+    ['variant_still', 'queued', 'IO_ERROR', false],
+    ['variant_still', 'succeeded', 'IO_ERROR', false],
+    ['scan', 'failed', 'IO_ERROR', false],
+  ] as const)(
+    'scopes preview guidance to job status: %s %s %s',
+    async (kind, status, error_code, show) => {
+      installFetch((url) => {
+        if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
+        if (url.pathname.endsWith(job.id))
+          return Response.json({ ...job, kind, status, error_code });
+        return history(url);
+      });
+      renderPage('/admin/jobs/job.with.dot/details');
+      await screen.findByRole('heading', { name: 'Scan diagnostics' });
+      expect(!!screen.queryByRole('link', { name: 'Review sources' })).toBe(show);
+      expect(!!screen.queryByText(/worker isolation/)).toBe(error_code === 'UNSUPPORTED_JOB');
+      expect(screen.queryByText(/Keep originals read-only/)).not.toBeInTheDocument();
+    },
+  );
+
   it('distinguishes failed image previews from scan results', async () => {
     const preview = { ...job, kind: 'variant_still', status: 'failed', error_code: 'IO_ERROR' };
     installFetch((url) =>

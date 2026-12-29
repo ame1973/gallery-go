@@ -899,8 +899,8 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
         gallery.mkdir(mode=0o700)
         for child in ("tmp", "variants"):
             (gallery / child).mkdir(mode=0o700)
-        if embedded and not browser and not compose:
-            (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
+        if browser == "--browser-storage" or (embedded and not browser and not compose):
+            (gallery / "tmp").chmod(0o500)  # The browser failure drill leaves this unwritable.
         gallery.chmod(0o500)
         mounts += ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
     if compose:
@@ -1109,12 +1109,16 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             pages = browser == "--browser-pages"
             mixed = browser == "--browser-mixed"
             fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
-                       "mixed": mixed, "pages": pages, "fixtureRoot": str(directory.resolve()),
+                       "mixed": mixed, "pages": pages, "storageFailure": browser == "--browser-storage",
+                       "fixtureRoot": str(directory.resolve()),
                        "device": "Desktop Chrome" if embedded else "Pixel 7"}
             subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
                            input=json.dumps(fixture), text=True, timeout=100, check=True)
             assert not list((gallery / "tmp").iterdir())
-            assert len(list((gallery / "variants").rglob("*.webp"))) == (62 if pages else 4)
+            if browser == "--browser-storage":
+                assert not list((gallery / "variants").iterdir())
+            else:
+                assert len(list((gallery / "variants").rglob("*.webp"))) == (62 if pages else 4)
             for name, expected in inputs.items():
                 after = (album / name).stat()
                 for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
@@ -1289,12 +1293,13 @@ def main():
     options = sys.argv[2:]
     upgrades = ("--upgrade-from", "--upgrade-previews-from")
     upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
-    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-pages"], ["--browser-nginx"])
+    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-storage"], ["--browser-pages"], ["--browser-nginx"])
     modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
              ["--compose"], ["--compose-previews"])
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
-                         "--browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | --upgrade-from old-image | "
+                         "--browser-storage | --browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | "
+                         "--upgrade-from old-image | "
                          "--upgrade-previews-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:

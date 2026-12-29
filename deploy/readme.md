@@ -326,6 +326,13 @@ with the keyboard and verifies decoding without an original download. The UI
 does not regenerate a missing file. This check does not use Compose volumes or
 test other mount configurations or a physical phone.
 
+Use `--browser-storage` for a successful JPEG/PNG scan with an unwritable
+`.gallerygo/tmp/` in the disposable source. The browser filters failed jobs,
+opens an **Image preview** job, checks the `IO_ERROR` guidance and follows
+**Review sources** by keyboard without submitting another scan. No preview
+files should exist. The separate `--previews` check tests recovery after fixing
+the temporary directory permissions and rescanning.
+
 Use `--browser-pages` for a separate pagination check with 31 one-image albums.
 Each browser scans its own disposable source and waits for 62 preview jobs.
 The administrator sorts by name, uses the keyboard to reach the last album,

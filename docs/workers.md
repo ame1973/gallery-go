@@ -32,10 +32,15 @@ or repair a missing file. A conflicting legacy or retired record is never replac
 An enabled process runs one preview at a time with a two-minute processing timeout,
 including the [shorter codec limits](media.md#static-image-preset-contract).
 
-A successful scan does **not** mean previews succeeded. Check **Jobs → Image
-preview** separately. For `IO_ERROR`, check mount identity, ownership and modes;
-for `UNSUPPORTED_JOB`, check the packaged helper and kernel isolation. After a
-repair run a full scan to enqueue missing rows, including for unchanged inputs.
+A successful scan does **not** mean previews succeeded. In **Jobs**, filter by
+**Failed** or **Dead** and open an **Image preview** job. For `IO_ERROR`, check
+mount identity, ownership and modes against the [storage requirements](../deploy/readme.md#source-local-image-storage-limitation).
+Keep originals read-only. For `UNSUPPORTED_JOB`, check the packaged helper and
+kernel isolation without disabling the sandbox. **Review sources** opens the
+source list; it does not start work or infer a source from a historical job.
+After correcting the cause, run a full scan of the affected source to enqueue
+missing rows, including for unchanged inputs. Check for new jobs, not a change
+to the old result. A rescan does not repair a missing file with a READY row.
 Scheduled scans can also create new jobs after failures. Use manual scheduling
 for a small trial. Reload the album after processing.
 

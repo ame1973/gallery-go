@@ -4,9 +4,8 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-const { origin, certificate, device, password, fixtureRoot, mixed, pages } = JSON.parse(
-  readFileSync(0, 'utf8'),
-);
+const { origin, certificate, device, password, fixtureRoot, mixed, pages, storageFailure } =
+  JSON.parse(readFileSync(0, 'utf8'));
 if (
   !/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
   !['Desktop Chrome', 'Pixel 7'].includes(device)
@@ -606,6 +605,37 @@ async function browsePages(page) {
   console.log(`PASS (${device}): 31 albums, sorted pages, JPEG return path and post-logout denial`);
 }
 
+async function checkStorageFailure(admin) {
+  const failed = (await get(admin, '/admin/jobs?status=failed')).items;
+  expect(failed).toHaveLength(4);
+  expect(failed.every((job) => job.kind === 'variant_still' && job.error_code === 'IO_ERROR')).toBe(
+    true,
+  );
+  const writes = [];
+  admin.on('request', (request) => {
+    if (!['GET', 'HEAD'].includes(request.method())) writes.push(new URL(request.url()).pathname);
+  });
+  await link(admin, 'Jobs').click();
+  await admin.getByRole('combobox', { name: 'Status' }).selectOption('failed');
+  await link(admin, `View job ${failed[0].id}`).click();
+  const summary = admin.getByRole('region', { name: `Image preview ${failed[0].id}` });
+  await expect(summary).toContainText('IO_ERROR');
+  await expect(summary).toContainText('Keep originals read-only');
+  await expect(summary).toContainText('request a full scan');
+  await fitsViewport(admin);
+  await link(admin, 'Review sources').focus();
+  await admin.keyboard.press('Enter');
+  await expect(admin).toHaveURL(`${origin}/admin/sources`);
+  await expect(admin.getByRole('main')).toBeFocused();
+  await expect(link(admin, 'Register source')).toBeVisible();
+  expect(writes).toEqual([]);
+  await logout(admin);
+  expect(errors).toEqual([]);
+  console.log(
+    `PASS (${device}): successful scan, four failed previews and read-only recovery guidance`,
+  );
+}
+
 async function run() {
   const admin = await newPage();
   await login(admin, 'owner', password);
@@ -649,7 +679,8 @@ async function run() {
       },
       { timeout: pages ? 45000 : 15000 },
     )
-    .toEqual(Array(pages ? 62 : 4).fill('succeeded'));
+    .toEqual(Array(pages ? 62 : 4).fill(storageFailure ? 'failed' : 'succeeded'));
+  if (storageFailure) return checkStorageFailure(admin);
   if (pages) return browsePages(admin);
   const [album] = (await get(admin, '/albums')).items;
   const media = await get(admin, `/albums/${album.id}/media`);
