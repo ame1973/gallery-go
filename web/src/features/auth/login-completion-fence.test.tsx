@@ -170,6 +170,57 @@ describe('login completion identity', () => {
     },
   );
 
+  it.each(['login', 'confirmation'])(
+    'closes the form on a cookie conflict during %s',
+    async (stage) => {
+      const app = setup(original);
+      app.client.setQueryData(marker, 'old private data');
+      await startLogin(app.fetch);
+      if (stage === 'confirmation') {
+        app.fetch.mockResolvedValueOnce(
+          Response.json(
+            { code: 'UNAUTHENTICATED' },
+            {
+              status: 401,
+              headers: { 'X-GalleryGo-Session-Cookie': 'conflict' },
+            },
+          ),
+        );
+        await app.finish(Response.json(original));
+      } else {
+        await app.finish(Response.json({ code: 'SESSION_COOKIE_CONFLICT' }, { status: 409 }));
+      }
+      expect(await screen.findByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent('Conflicting sign-in cookies');
+      expect(screen.queryByLabelText('Password', { exact: true })).not.toBeInTheDocument();
+      expect(app.client.getQueryData(['auth', 'me'])).toBeUndefined();
+      expect(app.client.getQueryData(marker)).toBeUndefined();
+      expect(app.fetch.mock.calls.map(([req]) => req.method)).toEqual(
+        stage === 'confirmation' ? ['POST', 'GET'] : ['POST'],
+      );
+    },
+  );
+
+  it('does not clear a newer login when a stale confirmation reports a cookie conflict', async () => {
+    const app = setup();
+    await startLogin(app.fetch);
+    app.fetch.mockImplementationOnce(async () => {
+      app.setCurrent(replacement);
+      app.client.setQueryData(marker, 'newer private data');
+      return Response.json(
+        { code: 'UNAUTHENTICATED' },
+        {
+          status: 401,
+          headers: { 'X-GalleryGo-Session-Cookie': 'conflict' },
+        },
+      );
+    });
+    await app.finish(Response.json(original));
+    expect(await screen.findByText(conflict)).toBeInTheDocument();
+    expect(app.client.getQueryData(['auth', 'me'])).toEqual(replacement);
+    expect(app.client.getQueryData(marker)).toBe('newer private data');
+  });
+
   it('clears private queries if the newer known state is logged out', async () => {
     const app = setup();
     await startLogin(app.fetch);

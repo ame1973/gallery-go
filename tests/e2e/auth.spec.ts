@@ -518,18 +518,18 @@ test('concurrent anonymous logins fail closed and explain cookie recovery', asyn
       data: { username: secondAccount.user.username, password: secondAccount.password },
     });
     expect(other.status()).toBe(200);
-    release();
-    await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
-    expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
-    expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
-    await page.getByLabel('Password', { exact: true }).fill(account.password);
-    await submit.click();
-    await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
-    // A protected read should explain the conflict without asking for credentials again.
     const submissions: string[] = [];
     page.on('request', (entry) => {
       if (entry.method() === 'POST') submissions.push(new URL(entry.url()).pathname);
     });
+    release();
+    await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
+    await expect(page.locator('form')).toHaveCount(0);
+    expect(submissions).toEqual([]);
+    expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
+    expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
+    // A protected read should explain the conflict without asking for credentials again.
     await page.goto('/settings/security');
     await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
     await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
@@ -541,6 +541,18 @@ test('concurrent anonymous logins fail closed and explain cookie recovery', asyn
     expect(result.headers()['x-gallerygo-session-cookie']).toBe('conflict');
     await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
     expect(submissions).toEqual([]);
+    expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
+
+    // Visiting the sign-in form explicitly must also handle a direct 409 rejection.
+    await page.goto('/login');
+    await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+    await page.getByLabel('Password', { exact: true }).fill(account.password);
+    const rejected = page.waitForResponse('**/api/v2/auth/login');
+    await submit.click();
+    expect((await rejected).status()).toBe(409);
+    await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+    await expect(page.locator('form')).toHaveCount(0);
+    expect(submissions).toEqual(['/api/v2/auth/login']);
     expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
   } finally {
     release();

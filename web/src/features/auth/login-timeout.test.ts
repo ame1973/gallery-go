@@ -46,6 +46,31 @@ describe('bounded login request', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    [401, 'conflict', 'SESSION_COOKIE_CONFLICT'],
+    [401, 'absent', 'LOGIN_UNCERTAIN'],
+    [503, 'conflict', 'LOGIN_UNCERTAIN'],
+  ])(
+    'classifies a %i confirmation with %s without resubmitting credentials',
+    async (status, observed, code) => {
+      const fetch = vi.fn(async (request: Request) =>
+        request.method === 'POST'
+          ? Response.json(user)
+          : Response.json(
+              { code: 'UNAUTHENTICATED' },
+              {
+                status,
+                headers: { 'X-GalleryGo-Session-Cookie': observed },
+              },
+            ),
+      );
+      vi.stubGlobal('fetch', fetch);
+      await expect(signIn(credentials)).rejects.toMatchObject({ code });
+      expect(fetch.mock.calls.map(([request]) => request.method)).toEqual(['POST', 'GET']);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it('preserves a definitive credentials rejection', async () => {
     const fetch = vi.fn(async () =>
       Response.json({ code: 'INVALID_CREDENTIALS' }, { status: 401 }),

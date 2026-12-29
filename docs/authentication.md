@@ -135,7 +135,11 @@ confirmation. After a successful POST, the sign-in form makes a fresh `/auth/me`
 request before caching a user or opening a protected page. It requires the same
 active account, session ID and scope as the POST and uses the confirmed account
 data. A missing session, mismatched identity or failed check does not sign the
-page in or repeat the POST. This can catch a cookie switch even without a tab
+page in or repeat the POST. If the login POST returns `409 SESSION_COOKIE_CONFLICT`
+or the confirmation returns `401` with `X-GalleryGo-Session-Cookie: conflict`,
+the form closes and shows cookie recovery instructions without another password
+submission. A stale completion cannot redirect a newer known login. A conflict
+at confirmation does not undo the server-side login. The check can catch a cookie switch even without a tab
 hint, but cannot prevent a later `Set-Cookie` response or detect a stale cookie
 that already agrees with the POST. Timer throttling or page suspension can delay
 the deadline.

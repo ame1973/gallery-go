@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { Link, useNavigate } from 'react-router';
+import { Link, Navigate, useNavigate } from 'react-router';
 import { Field } from '../../components/ui/field';
 import { APIError, errorMessage, signIn, validSessionActor } from './api';
 import type { components } from '../../lib/api/schema';
@@ -56,6 +56,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [contextChanged, setContextChanged] = useState(false);
+  const [cookieConflict, setCookieConflict] = useState(false);
   const form = useForm({ resolver: zodResolver(loginSchema) });
   const rejectStale = async (observation: LoginAttempt['observation']) => {
     setContextChanged(true);
@@ -66,9 +67,17 @@ export function LoginPage() {
     mutationFn: ({ input }: LoginAttempt) => signIn(input),
     retry: false,
     onError: (error, { observation }) => {
-      if (error instanceof APIError && error.code === 'LOGIN_UNCERTAIN') {
+      if (
+        error instanceof APIError &&
+        (error.code === 'LOGIN_UNCERTAIN' || error.code === 'SESSION_COOKIE_CONFLICT')
+      ) {
         if (!observation.unchanged()) {
           void rejectStale(observation);
+          return;
+        }
+        if (error.code === 'SESSION_COOKIE_CONFLICT') {
+          // A completion after unmount must not navigate away from a newer page.
+          setCookieConflict(true);
           return;
         }
         // An explicit follow-up must not render a cached signed-in identity
@@ -95,6 +104,7 @@ export function LoginPage() {
     },
     onSettled: (_user, _error, { observation }) => observation.dispose(),
   });
+  if (cookieConflict) return <Navigate to="/login/conflict" replace />;
   const label = (id: string) => intl.formatMessage({ id });
 
   return (

@@ -23,14 +23,19 @@ function failure(problem?: Problem) {
 
 const sessionReadDeadline = 15_000;
 
+function checkSessionConflict(response: Response) {
+  if (
+    response.status === 401 &&
+    response.headers.get('X-GalleryGo-Session-Cookie') === 'conflict'
+  ) {
+    throw new APIError('SESSION_COOKIE_CONFLICT');
+  }
+}
+
 export async function currentUser(signal?: AbortSignal) {
   const result = await readSession(signal);
-  if (result.response.status === 401) {
-    if (result.response.headers.get('X-GalleryGo-Session-Cookie') === 'conflict') {
-      throw new APIError('SESSION_COOKIE_CONFLICT');
-    }
-    return null;
-  }
+  checkSessionConflict(result.response);
+  if (result.response.status === 401) return null;
   if (!result.data) throw failure(result.error);
   return result.data;
 }
@@ -187,6 +192,7 @@ async function sendLogin(body: components['schemas']['LoginRequest']) {
       api.GET('/auth/me', { signal: controller.signal }),
       deadline,
     ]);
+    checkSessionConflict(confirmed.response);
     const current = confirmed.data;
     if (
       confirmed.response.status !== 200 ||
