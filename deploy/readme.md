@@ -281,12 +281,20 @@ Enter to navigate the album and open both images. It checks focus, horizontal
 overflow and the same protected preview URLs and decoded sizes as in English.
 The mobile Chinese checks use a 320 × 640 CSS pixel viewport.
 
-In another isolated browser context, `--browser` also replaces the reader's
-login while a generated preview is visible, then replaces the administrator's
-login while a disable confirmation is open. The test advances the browser
-clock to the session poll without sending a tab hint. It checks that both views
-close without new private reads or writes, the reader's preview URL is denied
-under the administrator login and the reader remains active. This checks what
+In another isolated browser context, `--browser` simulates a tab switch on a
+real display preview (PNG on desktop, oriented JPEG in mobile emulation).
+It holds the session check on return and expects no preview image in the page
+and no other API requests while waiting. With an unchanged login the browser
+must fetch and decode the same protected display again. With a new login for
+the same reader, the page must stay closed until explicit recovery. This tests
+visibility events, not physical device suspension.
+
+The test also replaces the reader's login while a generated preview is visible,
+then replaces the administrator's login while a disable confirmation is open.
+The test advances the browser clock to the session poll without sending a tab
+hint. It checks that both views close without new private reads or writes,
+the reader's preview URL is denied under the administrator login and the
+reader remains active. This checks what
 happens after detection, not immediate detection or every cookie arrival order.
 
 To repeat the browser check with mixed input, use `--browser-mixed` instead of

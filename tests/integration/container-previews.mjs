@@ -175,6 +175,99 @@ async function retryMissingDisplay(page, item, path) {
   expect(digest()).toBe(display.sha256);
 }
 
+// Use the browser's pinned test origin and return only the status, without a tab hint.
+async function signInWithoutHint(page, username, password) {
+  const status = await page.evaluate(
+    async ({ url, username, password }) => {
+      const response = await fetch(url, {
+        method: 'POST',
+        mode: 'same-origin',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      return response.status;
+    },
+    { url: `${origin}/api/v2/auth/login`, username, password },
+  );
+  expect(status).toBe(200);
+}
+
+async function checkPreviewTab(page, item, display, reader, readerPassword) {
+  const detail = page.url();
+  const image = page.locator('.gallery-preview img');
+  const size = item.file_name === 'first.png' ? [480, 240] : [7, 12];
+  const sessionURL = `${origin}/api/v2/auth/me`;
+  const before = await get(page, '/auth/me');
+  expect(before.id).toBe(reader.id);
+  for (const replace of [false, true]) {
+    // Headless tabs can remain visible. Simulate the events, not the server responses.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect(image).toHaveCount(0);
+    await expect(page.getByText(item.file_name, { exact: true })).toBeHidden();
+    if (replace) await signInWithoutHint(page, reader.username, readerPassword);
+    const reads = [];
+    const track = (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v2/') && path !== '/api/v2/auth/me') reads.push(path);
+    };
+    page.on('request', track);
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route(sessionURL, async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      const started = page.waitForRequest(sessionURL);
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, 'visibilityState');
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+      await started;
+      await expect(page.getByText('Loading your account…')).toBeVisible();
+      await expect(image).toHaveCount(0);
+      expect(reads).toEqual([]);
+      const checked = page.waitForResponse(sessionURL);
+      release();
+      const response = await checked;
+      expect(response.status()).toBe(200);
+      const current = await response.json();
+      expect(current.id).toBe(before.id);
+      expect(current.scope_id).toBe(before.scope_id);
+      expect(current.session_id !== before.session_id).toBe(replace);
+      if (replace) {
+        await expect(page.getByRole('alert')).toContainText('The current account changed');
+        await expect(image).toHaveCount(0);
+        await expect(page.getByText(item.file_name, { exact: true })).toHaveCount(0);
+        expect(reads).toEqual([]);
+      } else {
+        expect((await decoded(image, size)).href).toBe(origin + display);
+        expect(reads).toContain(`/api/v2/media/${item.id}`);
+        expect(reads).toContain(`/api/v2/media/${item.id}/variants`);
+        expect(reads).toContain(display.split('?')[0]);
+        expect(reads.some((path) => path.endsWith('/original'))).toBe(false);
+      }
+    } finally {
+      release();
+      await page.unroute(sessionURL);
+      page.off('request', track);
+    }
+  }
+  await link(page, 'Check current session').click();
+  await expect(page.getByText(`Signed in as ${reader.username}`)).toBeVisible();
+  await page.goto(detail);
+  expect((await decoded(image, size)).href).toBe(origin + display);
+  console.log(
+    `PASS (${device}): held tab checks, ${item.file_name} recovery and changed-login refusal`,
+  );
+}
+
 async function checkLoginReplacement(reader, readerPassword, ownerPassword, album, items) {
   const page = await newPage();
   await page.clock.install();
@@ -183,21 +276,7 @@ async function checkLoginReplacement(reader, readerPassword, ownerPassword, albu
     const before = await get(page, '/auth/me');
     expect(before.username).toBe(username);
     await expect(page.locator('main')).toContainText(privateLabel);
-    // Sign in directly on this disposable origin so the open page receives no tab hint.
-    const status = await page.evaluate(
-      async ({ url, password }) => {
-        const response = await fetch(url, {
-          method: 'POST',
-          mode: 'same-origin',
-          redirect: 'error',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: 'owner', password }),
-        });
-        return response.status;
-      },
-      { url: `${origin}/api/v2/auth/login`, password: ownerPassword },
-    );
-    expect(status).toBe(200);
+    await signInWithoutHint(page, 'owner', ownerPassword);
     const unexpected = [];
     const track = (request) => {
       const path = new URL(request.url()).pathname;
@@ -225,8 +304,11 @@ async function checkLoginReplacement(reader, readerPassword, ownerPassword, albu
 
   try {
     await login(page, reader.username, readerPassword);
-    const display = (await browse(page, album, items)).at(-1);
-    await replace(reader.username, items.at(-1).file_name);
+    const last = device === 'Pixel 7' ? 'oriented.jpg' : 'first.png';
+    const ordered = items.at(-1).file_name === last ? items : [...items].reverse();
+    const display = (await browse(page, album, ordered)).at(-1);
+    await checkPreviewTab(page, ordered.at(-1), display, reader, readerPassword);
+    await replace(reader.username, last);
     await denied(page, display, 404);
     expect(
       await page.evaluate(async (url) => (await fetch(url)).status, display.split('?')[0]),
