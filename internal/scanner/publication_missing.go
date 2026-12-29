@@ -151,7 +151,9 @@ func (s *Inventory) finishAlbums(ctx context.Context, tx *sql.Tx, lease jobs.Lea
 			now := s.clock()
 			var cover sql.NullString
 			var allQuarantined bool
-			if err := tx.QueryRowContext(ctx, `SELECT (SELECT m.id FROM media m JOIN albums owner ON owner.id=m.album_id WHERE m.album_id=a.id AND `+store.MediaSourceConsistent+` AND COALESCE(json_extract(m.metadata_json,'$.status'),'unknown')!='not_media' ORDER BY CASE WHEN m.id=owner.cover_override_id THEN 0 WHEN m.id=owner.cover_media_id THEN 1 ELSE 2 END,m.id LIMIT 1),EXISTS(SELECT 1 FROM media m WHERE m.album_id=a.id AND m.availability!='archived') AND NOT EXISTS(SELECT 1 FROM media m WHERE m.album_id=a.id AND m.availability NOT IN ('quarantined','archived')) FROM albums a WHERE a.id=?`, a.id).Scan(&cover, &allQuarantined); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT (SELECT m.id FROM media m JOIN albums owner ON owner.id=m.album_id WHERE m.album_id=a.id AND `+store.MediaSourceConsistent+` AND COALESCE(json_extract(m.metadata_json,'$.status'),'unknown')!='not_media'
+			 ORDER BY CASE WHEN m.id=owner.cover_override_id THEN 0 ELSE 1 END,`+store.CoverInspectionRank+`,
+			 CASE WHEN m.id=owner.cover_media_id THEN 0 ELSE 1 END,m.id LIMIT 1),EXISTS(SELECT 1 FROM media m WHERE m.album_id=a.id AND m.availability!='archived') AND NOT EXISTS(SELECT 1 FROM media m WHERE m.album_id=a.id AND m.availability NOT IN ('quarantined','archived')) FROM albums a WHERE a.id=?`, a.id).Scan(&cover, &allQuarantined); err != nil {
 				return err
 			}
 			quarantined := sql.NullInt64{}

@@ -66,10 +66,12 @@ A nonempty cover must currently be same-album, shared-policy-visible, non-archiv
 eligible media with a consistent indexed source. Foreign/hidden/missing/non-media
 or mismatched-source choices receive 422 without disclosing their location. No
 source filesystem probe or decoder runs during selection. Clearing the desired
-cover restores sticky automatic selection: prior valid current cover, then stable
-media ID. A nonempty valid desired override takes precedence while it is set.
-Therefore clearing a preference
-can legitimately leave the same visible current cover. Empty albums remain null.
+cover restores automatic selection. When a scan recomputes a cover or an
+administrator clears the preference, entries marked `invalid` or `unsupported`
+rank behind other eligible media. Within each group the previous current cover
+wins, then the lowest stable media ID. A valid explicit preference still takes
+precedence. An unchanged scan need not recompute a stored cover; clear the
+preference to request a fresh selection. Empty albums remain null.
 
 Successful changes atomically write the album metadata/version, complete album
 change, outbox, audit and actor-bound receipt. No-op commands preserve the metadata

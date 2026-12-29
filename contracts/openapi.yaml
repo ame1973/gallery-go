@@ -2536,7 +2536,7 @@ components:
           description: Frozen desired preference; empty explicitly clears, not a missing request field.
         projected_cover_media_id:
           type: [string, 'null']
-          description: Actual accepted sticky preference/current/stable-ID projection. Not a content grant or READY proof.
+          description: Accepted cover projection by preference, inspection rank, current cover and stable media ID. Invalid and unsupported inspections rank last in automatic selection. Not a content grant or READY proof.
         media_version:
           type: [integer, 'null']
           format: int64
@@ -3405,7 +3405,9 @@ components:
           maxLength: 4096
           description: Literal effective display override or indexed source name, at most 4096 UTF-8 bytes. No read-side trimming, normalization or case folding.
         library_id: { type: string }
-        cover_media_id: { type: [string, 'null'] }
+        cover_media_id:
+          type: [string, 'null']
+          description: Visible album cover, not proof of a ready preview. When recomputed, an eligible explicit preference wins. Automatic selection ranks invalid and unsupported inspections last, retaining the current cover within a rank before using stable media ID order.
         media_count: { type: integer, minimum: 0 }
         rating_avg:
           type: [number, 'null']

@@ -260,6 +260,12 @@ previews even after reactivation. A fresh login restores access through the
 retained grant, but old scope-bound preview URLs and original downloads remain
 unavailable.
 
+To repeat the browser check with mixed input, use `--browser-mixed` instead of
+`--browser`. A corrupt JPEG and an unsupported BigTIFF header must produce a
+failed scan with two diagnostics. Neither gets a preview. The valid JPEG and
+PNG still produce four WebPs, including a usable automatic album cover. A
+library grant allows browsing but does not expose the administrator diagnostics.
+
 While the regular user has access, the fixture temporarily renames
 one generated display WebP inside its own private variants directory. The test
 checks that the READY listing remains but GET, HEAD, Range and conditional reads

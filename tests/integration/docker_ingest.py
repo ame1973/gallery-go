@@ -672,7 +672,7 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             docker("volume", "rm", volume)
 
 
-def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False):
+def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False, mixed=False):
     source = directory / "source"
     album = source / "Album"
     album.mkdir(parents=True)
@@ -688,6 +688,9 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             raise SystemExit("preview check requires a non-root user and a local mount path without commas")
         if browser:
             inputs = {"first.png": png(480, 240)}
+            if mixed:
+                inputs["broken.jpg"] = b"not a JPEG"
+                inputs["unsupported.tiff"] = bytes.fromhex("49492b00080000000000000000000000")
         inputs["oriented.jpg"] = oriented_jpeg()
         gallery.mkdir(mode=0o700)
         for child in ("tmp", "variants"):
@@ -818,7 +821,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         docker("exec", "-i", container, "gallerygo", "bootstrap-admin", "--config",
                "/app/config/integration.yaml", "--username", "owner", "--password-stdin", input=secret + "\n")
         if browser:
-            fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
+            fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(), "mixed": mixed,
                        "fixtureRoot": str(directory.resolve()), "device": "Desktop Chrome" if embedded else "Pixel 7"}
             subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
                            input=json.dumps(fixture), text=True, timeout=100, check=True)
@@ -981,10 +984,11 @@ def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
     options = sys.argv[2:]
     upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
-    modes = ([], ["--previews"], ["--browser"], ["--recovery"], ["--compose"], ["--compose-previews"])
+    browser_modes = (["--browser"], ["--browser-mixed"])
+    modes = ([], ["--previews"], *browser_modes, ["--recovery"], ["--compose"], ["--compose-previews"])
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --compose | "
-                         "--compose-previews | --recovery | --upgrade-from old-image]]")
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --browser-mixed | "
+                         "--compose | --compose-previews | --recovery | --upgrade-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
             if "," in temporary or not __debug__:
@@ -994,10 +998,11 @@ def main():
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
-            if options in (["--compose-previews"], ["--browser"]) and not __debug__:
+            browser = options in browser_modes
+            if (options == ["--compose-previews"] or browser) and not __debug__:
                 raise SystemExit("require enabled verification assertions")
-            run(image, Path(temporary), embedded, bool(options), options == ["--browser"],
-                compose=options == ["--compose-previews"])
+            run(image, Path(temporary), embedded, bool(options), browser,
+                compose=options == ["--compose-previews"], mixed=options == ["--browser-mixed"])
 
 
 if __name__ == "__main__":

@@ -4,7 +4,9 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-const { origin, certificate, device, password, fixtureRoot } = JSON.parse(readFileSync(0, 'utf8'));
+const { origin, certificate, device, password, fixtureRoot, mixed } = JSON.parse(
+  readFileSync(0, 'utf8'),
+);
 if (
   !/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
   !['Desktop Chrome', 'Pixel 7'].includes(device)
@@ -212,6 +214,8 @@ async function browse(page, album, items) {
     };
     if (item === coverItem) check(coverURL, 'thumb_320');
     const card = link(page, `View ${item.file_name} details`);
+    // Off-screen cards do not mount their lazy preview image until approached.
+    await card.scrollIntoViewIfNeeded();
     check(await decoded(card.locator('img'), thumbnail(item)), 'thumb_320');
     await card.click();
     const image = page.getByRole('img', { name: `Preview of ${item.file_name}` });
@@ -243,9 +247,25 @@ try {
   const scan = await submit(admin, 'Start full scan', '/admin/scans', 202);
   await expect
     .poll(async () => (await get(admin, `/admin/jobs/${scan.id}`)).status, { timeout: 15000 })
-    .toBe('succeeded');
+    .toBe(mixed ? 'failed' : 'succeeded');
   await link(admin, 'View scan job').click();
-  await expect(admin.getByText('Succeeded', { exact: true }).first()).toBeVisible();
+  const summary = admin.getByRole('region', { name: `Scan ${scan.id}` });
+  await expect(
+    summary.getByText(mixed ? 'Failed' : 'Succeeded', { exact: true }).first(),
+  ).toBeVisible();
+  if (mixed) {
+    const result = await get(admin, `/admin/jobs/${scan.id}`);
+    expect(result).toMatchObject({ failed: 2, total_known: true, done: result.total });
+    await link(admin, 'View scan diagnostics').focus();
+    await admin.keyboard.press('Enter');
+    await expect(admin.getByRole('heading', { name: 'Scan diagnostics' })).toBeFocused();
+    const issues = admin.getByRole('region', { name: 'Scan diagnostics' }).getByRole('listitem');
+    await expect(issues).toHaveCount(2);
+    await expect(issues.filter({ hasText: 'Album/broken.jpg' })).toContainText('INVALID_MEDIA');
+    await expect(issues.filter({ hasText: 'Album/unsupported.tiff' })).toContainText(
+      'CODEC_UNAVAILABLE',
+    );
+  }
   await expect
     .poll(
       async () => {
@@ -256,8 +276,18 @@ try {
     )
     .toEqual(Array(4).fill('succeeded'));
   const [album] = (await get(admin, '/albums')).items;
-  const { items } = await get(admin, `/albums/${album.id}/media`);
-  expect(items.map((item) => item.file_name).sort()).toEqual(['first.png', 'oriented.jpg']);
+  const media = await get(admin, `/albums/${album.id}/media`);
+  const expected = ['first.png', 'oriented.jpg'];
+  const items = media.items.filter((item) => expected.includes(item.file_name));
+  expect(items.map((item) => item.file_name).sort()).toEqual(expected);
+  expect(items.map((item) => item.id)).toContain(album.cover_media_id);
+  const rejected = media.items.filter((item) => !expected.includes(item.file_name));
+  expect(rejected.map((item) => item.file_name).sort()).toEqual(
+    mixed ? ['broken.jpg', 'unsupported.tiff'] : [],
+  );
+  for (const item of rejected) {
+    expect((await get(admin, `/media/${item.id}/variants`)).items).toEqual([]);
+  }
   const preview = (await browse(admin, album, items)).at(-1);
   const unbound = preview.split('?')[0];
   await logout(admin);
@@ -300,6 +330,13 @@ try {
   await regular.reload();
   await denied(regular, preview, 404);
   const paths = await browse(regular, album, items);
+  if (mixed) {
+    const status = await regular.evaluate(
+      async (url) => (await fetch(url)).status,
+      `/api/v2/admin/jobs/${scan.id}/issues`,
+    );
+    expect(status).toBe(403);
+  }
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
   const original = `/api/v2/media/${items[0].id}/original`;
   await denied(regular, original, 404);
@@ -346,7 +383,7 @@ try {
   await logout(admin);
   expect(errors).toEqual([]);
   console.log(
-    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, account disable/reactivation, grants and revocation`,
+    `PASS (${device}): setup, ${mixed ? 'mixed scan diagnostics' : 'clean scan'}, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, account disable/reactivation, grants and revocation`,
   );
 } finally {
   await browser.close();

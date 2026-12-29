@@ -19,6 +19,10 @@ const MediaSourceConsistent = `m.availability!='archived' AND (m.source_entry_id
  SELECT 1 FROM source_entries entry WHERE entry.id=m.source_entry_id AND entry.source_id=a.source_id AND entry.source_verified=1
  AND entry.relative_path COLLATE BINARY!='.gallerygo' AND substr(entry.relative_path,1,11) COLLATE BINARY!='.gallerygo/'))`
 
+// CoverInspectionRank uses alias m after visibility checks and explicit preference.
+// Do not let a failed inspection outrank a usable automatic cover on rescan or clear.
+const CoverInspectionRank = `CASE WHEN json_extract(m.metadata_json,'$.status') IN ('invalid','unsupported') THEN 1 ELSE 0 END`
+
 var ErrAlbumTagSet = errors.New("provide an explicit array of at most 100 unique tag IDs")
 
 // AlbumTagIDsTx reads the bounded current association set without global labels.

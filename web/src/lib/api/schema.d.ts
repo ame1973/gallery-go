@@ -1666,7 +1666,7 @@ export interface components {
             source_config_version: number | null;
             /** @description Frozen desired preference; empty explicitly clears, not a missing request field. */
             cover_media_id: string;
-            /** @description Actual accepted sticky preference/current/stable-ID projection. Not a content grant or READY proof. */
+            /** @description Accepted cover projection by preference, inspection rank, current cover and stable media ID. Invalid and unsupported inspections rank last in automatic selection. Not a content grant or READY proof. */
             projected_cover_media_id: string | null;
             /**
              * Format: int64
@@ -2192,6 +2192,7 @@ export interface components {
             /** @description Literal effective display override or indexed source name, at most 4096 UTF-8 bytes. No read-side trimming, normalization or case folding. */
             title: string;
             library_id: string;
+            /** @description Visible album cover, not proof of a ready preview. When recomputed, an eligible explicit preference wins. Automatic selection ranks invalid and unsupported inspections last, retaining the current cover within a rank before using stable media ID order. */
             cover_media_id: string | null;
             media_count: number;
             /** @description Transactionally maintained native SQLite AVG of integer live votes, or null for no votes. Shared by cards, detail, canonical events and high-rating order without vote-count weighting or display rounding. */

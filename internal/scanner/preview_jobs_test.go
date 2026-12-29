@@ -6,9 +6,52 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gallerygo/internal/access"
 	"gallerygo/internal/jobs"
 	"gallerygo/internal/media"
+	"gallerygo/internal/store"
 )
+
+func TestMixedScanPrefersValidAutomaticCoverWithoutLosingOverride(t *testing.T) {
+	f := inventorySetup(t)
+	f.inventory.policy.GeneratePreviews = true
+	f.inventory.policy.MaxFiles = 10
+	root := media.SourceRoot{Path: f.rootPath, Marker: ".mounted"}
+	writeInput(t, root, "Album/broken.jpg", []byte("not a JPEG"))
+	f.publish(t, "full", ".")
+	var album, broken string
+	if err := f.db.QueryRow(`SELECT id,cover_media_id FROM albums`).Scan(&album, &broken); err != nil {
+		t.Fatal(err)
+	}
+	acl := access.New(f.db, f.auth)
+	check := func(want string) access.AlbumMetadata {
+		t.Helper()
+		state, err := acl.AdminAlbumMetadata(t.Context(), f.owner, album)
+		if err != nil || state.CoverMediaID == nil || *state.CoverMediaID != want {
+			t.Fatal("unexpected cover", state, want, err)
+		}
+		return state
+	}
+	set := func(state access.AlbumMetadata, id string) {
+		t.Helper()
+		if _, err := acl.UpdateAlbumMetadata(t.Context(), f.owner, album, state.Version, access.AlbumMetadataPatch{CoverMediaID: &id}, store.NewID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeInput(t, root, "Album/good.png", publicationPNG(t, 12))
+	f.publish(t, "full", ".")
+	var good string
+	if err := f.db.QueryRow(`SELECT id FROM media WHERE file_name='good.png'`).Scan(&good); err != nil {
+		t.Fatal(err)
+	}
+	set(check(good), broken)
+	writeInput(t, root, "Album/unsupported.tiff", []byte("II+\x00\x08\x00\x00\x00"))
+	f.publish(t, "full", ".")
+	set(check(broken), "")
+	if check(good).CoverOverrideID != nil {
+		t.Fatal("automatic selection retained an override")
+	}
+}
 
 func TestScanPreviewJobsAreAtomicOptionalAndRevisionBound(t *testing.T) {
 	f := inventorySetup(t)

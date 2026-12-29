@@ -46,9 +46,10 @@ Idempotency-Key: <new-unique-command-key>
 Acceptance freezes album version, library/source identity, source configuration
 epoch and the actual projected cover's media version/current revision. Projection
 uses the [manual cover contract](album-metadata.md): eligible desired preference,
-then valid previous current cover, then stable eligible media ID. On clear, the
-previous current cover remains sticky when valid. Therefore clearing an override
-can leave the same visible cover; it does not force another image.
+then automatic selection. Invalid or unsupported inspections rank last among
+automatic candidates. Within each rank, selection keeps the current cover if
+eligible and otherwise uses stable media ID order. Clearing an override can
+therefore leave the same visible cover.
 
 The projected cover and its media version are both null when no eligible media
 exists. A projected media object can have a null revision if only indexed metadata

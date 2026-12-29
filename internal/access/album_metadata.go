@@ -181,7 +181,7 @@ func applyAlbumMetadataTx(ctx context.Context, tx *sql.Tx, actor string, state a
 	return result, nil
 }
 
-// projectAlbumCoverTx uses the scanner's sticky preference/current/stable-ID
+// projectAlbumCoverTx uses the scanner's preference/inspection/current/stable-ID
 // order, including explicit clear. It never reads, generates, moves or deletes bytes.
 func projectAlbumCoverTx(ctx context.Context, tx *sql.Tx, actor, id, requested string, previous sql.NullString) (*string, sql.NullString, error) {
 	var desired *string
@@ -199,7 +199,8 @@ func projectAlbumCoverTx(ctx context.Context, tx *sql.Tx, actor, id, requested s
 	var cover sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT m.id FROM media m JOIN albums a ON a.id=m.album_id JOIN libraries l ON l.id=a.library_id
  WHERE `+MediaVisible+` AND m.album_id=? AND COALESCE(json_extract(m.metadata_json,'$.status'),'unknown')!='not_media'
- ORDER BY CASE WHEN m.id=? THEN 0 WHEN m.id=? THEN 1 ELSE 2 END,m.id LIMIT 1`, actor, id, desired, previous).Scan(&cover)
+ ORDER BY CASE WHEN m.id=? THEN 0 ELSE 1 END,`+store.CoverInspectionRank+`,
+ CASE WHEN m.id=? THEN 0 ELSE 1 END,m.id LIMIT 1`, actor, id, desired, previous).Scan(&cover)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, sql.NullString{}, err
 	}
