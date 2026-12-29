@@ -157,7 +157,8 @@ class API:
         if data is not None:
             fields["Content-Type"] = "application/json"
         if method not in ("GET", "HEAD"):
-            fields.update({"Origin": self.origin, "Idempotency-Key": str(uuid.uuid4())})
+            fields["Origin"] = self.origin
+            fields.setdefault("Idempotency-Key", str(uuid.uuid4()))
             if self.csrf:
                 fields["X-CSRF-Token"] = self.csrf
         request = urllib.request.Request(self.origin + "/api/v2" + path, data, fields, method=method)
@@ -295,6 +296,60 @@ def check_hidden_previews(api, previews):
                 assert json.loads(body)["code"] == "NOT_FOUND"
 
 
+def save_reader_history(admin, reader, policy, album):
+    credentials = {"username": "history-reader", "password": secrets.token_urlsafe(32)}
+    account, _ = admin.request("POST", "/admin/users", credentials, status=201)
+    group, _ = admin.request("POST", "/admin/groups", {"name": "Readers"}, status=201)
+    for path in (f"/admin/users/{account['id']}/groups", policy):
+        current, headers = admin.request("GET", path)
+        assert current["group_ids"] == []
+        admin.request("PUT", path, {"group_ids": [group["id"]]}, headers={"If-Match": headers["ETag"]})
+    session, _ = reader.request("POST", "/auth/login", credentials)
+    assert session["id"] == account["id"] and session["role"] == "user"
+    history = []
+    for path, method, body, field, expected in (
+        (f"/albums/{album}/rating", "PUT", {"rating": 2}, "rating", 2),
+        (f"/favorites/{album}", "PUT", {}, "favorited", True),
+        (f"/albums/{album}/views", "POST", None, "view_count", 1),
+    ):
+        headers = {"Idempotency-Key": str(uuid.uuid4())}
+        if method == "PUT":
+            headers["If-Match"] = reader.request("GET", path)[1]["ETag"]
+        value, response = reader.request(method, path, body, headers=headers)
+        assert value[field] == expected and value["album_id"] == album
+        history.append((path, method, body, headers, value, response["ETag"]))
+    return history
+
+
+def check_reader_history(reader, history, visible):
+    # Reuse only the request key and original precondition; obtain fresh CSRF for each retry.
+    for path, method, body, headers, saved, etag in history:
+        # Read on both sides of the retry to catch lost state or a duplicated view.
+        for verb, data, fields in (("GET", None, {}), (method, body, headers), ("GET", None, {})):
+            value, response = reader.request(verb, path, data, status=200 if visible else 404, headers=fields)
+            if visible:
+                assert value == saved and etag and response["ETag"] == etag
+            else:
+                assert value["code"] == "NOT_FOUND" and "ETag" not in response
+                assert not value.keys() & saved.keys()
+
+
+def check_upgrade_diagnostics(admin, reader, anonymous, job_id, names):
+    assert anonymous.request("GET", "/public/config")[0]["offline_enabled"] is False
+    job = "/admin/jobs/" + job_id
+    for path in ("/admin/audit?limit=100", job, job + "/attempts", job + "/issues"):
+        assert anonymous.request("GET", path, status=401)[0]["code"] == "UNAUTHENTICATED"
+        assert reader.request("GET", path, status=403)[0]["code"] == "ADMIN_REQUIRED"
+        report, _ = admin.request("GET", path)
+        if path.startswith("/admin/audit"):
+            assert any(event["event_type"] == "inventory_started" and event["detail"]["job_id"] == job_id
+                       for event in report["items"])
+        elif path == job:
+            assert report["id"] == job_id and report["status"] == "succeeded"
+        snapshot = json.dumps(report)
+        assert all(name not in snapshot for name in (*names, ".gallerygo/", "/source/"))
+
+
 def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None, source_volume=None):
     # Never take an existing volume name, database path or credentials as input.
     target = docker("image", "inspect", "--format", "{{.Id}}", image)
@@ -394,7 +449,7 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
         registration, _ = api.request("POST", "/admin/sources", {
             "library_id": library["id"], "root_name": "fixture", "minimum_files": 1,
         }, status=201)
-        api.scan(registration["id"])
+        initial = api.scan(registration["id"])
         albums, _ = api.request("GET", "/albums")
         album = albums["items"][0]["id"]
         rating = f"/albums/{album}/rating"
@@ -407,8 +462,10 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             identities = {item["file_name"]: (item["id"], item["revision"]) for item in old_media["items"]}
             expected = {"first.png", "oriented.jpg" if source_volume else "linked.png"}
             assert set(identities) == expected, "Expected a pre-verification scan"
+            policy = f"/admin/libraries/{library['id']}/access"
+            reader, anonymous = API(origin, certificate), API(origin, certificate)
+            history = save_reader_history(api, reader, policy, album)
             if source_volume:
-                anonymous = API(origin, certificate)
                 previews = preview_snapshot(api, anonymous, identities)
         stop()
         start(live, config, "ok")
@@ -434,6 +491,9 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             for media_id, _ in identities.values():
                 api.request("GET", f"/media/{media_id}", status=404)
                 api.request("GET", f"/media/{media_id}/variants", status=404)
+            assert reader.request("GET", f"/libraries/{library['id']}")[0]["id"] == library["id"]
+            check_upgrade_diagnostics(api, reader, anonymous, initial["id"], identities)
+            check_reader_history(reader, history, visible=False)
             if source_volume:
                 check_hidden_previews(api, previews)
                 api.scan(registration["id"])
@@ -453,6 +513,11 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
                 _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
                 assert "ETag" not in denied and "Content-Range" not in denied
             assert api.request("GET", rating)[0] == saved
+            check_reader_history(reader, history, visible=True)
+            _, headers = api.request("GET", policy)
+            api.request("PUT", policy, {"group_ids": []}, headers={"If-Match": headers["ETag"]})
+            check_reader_history(reader, history, visible=False)
+            print("PASS: admin-only scan history; reader data and retries hidden, restored, then denied after revocation")
             check_cookie_upgrade(api, credentials, user, rating, saved)
             stop()
             assert snapshot(live) == snapshot(backup) == digest

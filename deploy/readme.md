@@ -368,6 +368,16 @@ the same bytes with the same ETags. The drill also checks media IDs, revisions,
 the rating and original files. It does not establish the provenance of older
 separate-cache records or test every possible alias.
 
+Both upgrade drills also save a regular reader's rating, favorite and view in
+the old installation. Before rescanning, even a reader with a library grant
+receives 404 without an ETag on reads and retries of those requests. After the
+album is verified, the same values and ETags return without counting a second
+view. Removing the library grant blocks reads and retries again. Before the
+rescan, only the administrator can read the tested audit and scan job history;
+the drill checks those responses for the fixture filenames and source paths.
+This does not inspect or sanitize all retained history. Protect the database
+and every backup as private data.
+
 ## Custom configuration
 
 Copy `deploy/config.container.yaml` to an ignored local configuration, edit it,

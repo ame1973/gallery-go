@@ -29,6 +29,12 @@ open an issue asking for a private reporting channel without disclosing the flaw
   media and historical path-derived labels until a safe rescan. This does not
   purge history or prove the provenance of cache files. See
   [protected media](docs/media.md) and [container deployment](deploy/readme.md).
+- Keep the database and backups private. The change journal and outbox can
+  contain older source-derived metadata. They are not a public or authenticated
+  sync feed. Never publish them directly. Administrative audit and job history
+  can retain identifiers after an album becomes hidden; these do not grant
+  access. Personal ratings, favorites and views require current album visibility,
+  including when retrying a previously accepted request.
 - Authentication, authorization, CSRF protection, and safe paths are server duties.
 - Service workers and browser storage are not an authorization boundary against a
   compromised operating-system account or browser profile.
