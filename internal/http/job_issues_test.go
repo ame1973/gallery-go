@@ -22,7 +22,7 @@ func TestJobIssueHTTPPagesBindAccountScopeAndJobWithoutPrivateDetails(t *testing
 		id := fmt.Sprintf("issue-%03d", index)
 		path, code := fmt.Sprintf("相簿/photo-%03d.jpg", index), "INVALID_MEDIA"
 		if index == 104 {
-			path, code = "/private/nas/marker", "/private/worker/stderr"
+			path, code = "/private/source/marker", "/private/worker/stderr"
 		}
 		if _, err := tx.Exec(`INSERT INTO job_issues VALUES(?,?,1,'removed-source',7,'historical-generation',?,?,123)`, id, job.ID, path, code); err != nil {
 			t.Fatal(err)

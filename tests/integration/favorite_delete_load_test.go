@@ -15,7 +15,7 @@ import (
 )
 
 // This host-dependent load check uses a fresh temporary DB and the unchanged
-// production 10-second metadata deadline. It is not a real NAS benchmark.
+// production 10-second metadata deadline. It is not a storage benchmark.
 func TestFavoriteCollectionDelete100KMeetsMetadataDeadline(t *testing.T) {
 	testbudget.RequireLarge(t)
 	for _, action := range []string{access.FavoriteDeleteMoveToDefault, access.FavoriteDeleteRemove} {

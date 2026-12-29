@@ -1,6 +1,8 @@
 # GalleryGo
 
-A self-hosted private gallery. The [1.0 local preview](docs/1.0-preview.md)
+GalleryGo is a self-hosted private gallery deployed with [Docker Compose](deploy/readme.md).
+You can run it on a development machine or a server with compatible Linux containers
+and storage mounts. The [1.0 local preview](docs/1.0-preview.md)
 lets you scan a small JPEG/PNG collection, browse albums and share them with
 selected accounts. Originals stay read-only. The optional container worker writes
 previews into each source's private `.gallerygo/` tree, not the metadata volume.
@@ -33,7 +35,7 @@ display variant, while gallery cards prefer thumbnails. Full home/management scr
 playback, and offline downloads are still being built.
 Do not expose this build to the Internet or connect sensitive media yet.
 
-**Local preview only:** on Linux, the [opt-in Compose setup](deploy/readme.md#compose-preview-example)
+**Local preview only:** with Linux containers, the [opt-in Compose setup](deploy/readme.md#compose-preview-example)
 lets scans queue a thumbnail and display WebP for each eligible JPEG/PNG. Check
 **Jobs** for image preview results separately from scan completion, then reload
 the album. This is off by default. Temporary files and outputs stay in the
@@ -46,8 +48,8 @@ into that tree and originals with a link count other than one. **Upgrade note:**
 after migrations `0037` and `0038`, run a full scan of every source. Old indexed
 albums, people and source-entry media, including READY listings, are hidden until
 verified. Legacy previews require a healthy source and a verifiable original up to
-64 MiB. Change records and prior client copies can remain. Protection of old
-indexes and verification on the target NAS remain release blockers. See
+64 MiB. Change records and prior client copies can remain. Review of historical
+indexes remains a release blocker. See
 [source scanning](docs/sources.md).
 
 **Authentication upgrade:** Login and password changes issue a new cookie name
@@ -92,19 +94,24 @@ limitations](docs/authentication.md#known-limitations).
 
 ## Requirements
 
-The repository pins and tests these toolchains:
+For deployment, use Docker Engine with the Compose plugin and a private local
+volume for SQLite WAL and the cache. Follow the [container setup](#container-deployment)
+for permissions, source mounts and HTTPS. The image includes the isolated JPEG/PNG
+preview helper; preview jobs are opt-in. The build stages supply the toolchains.
+
+For native development and tests, the repository pins:
 
 - Go **1.27.5** (`.go-version`; also the minimum version in `go.mod`)
 - Node.js **26.15.0** (`.nvmrc` and `package.json`)
 - pnpm **11.25.0** (`package.json`)
-- A local filesystem for SQLite WAL and the private generated-media cache, not SMB/NFS mounts
-- Docker Engine and Compose v2 for the container deployment
 
 SQLite and FTS5 are included through a CGo-free Go driver. No external database,
 Redis, account service, or CDN is required. Frontend fonts are served locally.
-The current container is a foundation build and does not yet include media codecs.
+Keep SQLite and the private cache off SMB/NFS mounts in both setups.
 
 ## Local build and run
+
+These native commands are for development. Use [Docker](#container-deployment) for deployment.
 
 Ensure `go version` reports Go 1.27.5 or newer. If Go is installed in
 `/usr/local/go` but is not on your shell's `PATH`, run
@@ -231,7 +238,7 @@ that same origin; keep Vite's `/api` proxy pointed at Go.
 | `gallerygo version`                                                   | Print the build version.                                                |
 
 `doctor --image-storage` is a read-only, point-in-time layout observation, not a
-preview, writability test, atomic-rename test, or NAS acceptance. It reports only
+preview, writability test, atomic-rename test, or storage validation. It reports only
 root labels, `observed` or `unavailable`, and a safe reason for failures; it does
 not create or modify source files or directories. See [source-local image layout checks](docs/sources.md#source-local-image-layout-checks)
 for the strict current limitations.
@@ -315,7 +322,7 @@ The default configuration declares no sources. For a small local JPEG/PNG galler
 use the [opt-in Compose preview launcher](deploy/readme.md#compose-preview-example)
 instead of the commands above. It checks the host paths before mounting originals
 read-only and the same source's private `.gallerygo/` separately. This is not a
-verified NAS deployment.
+production readiness check.
 
 ## API
 
@@ -373,7 +380,7 @@ Only implemented endpoints are advertised:
   weighted vote counts, with unrated cards last and complete frozen score keys.
   Popular order uses the actual retained-account `view_count` and ID descending,
   with zero-view cards last; its cursor freezes the complete count.
-  Public `indexed_at` is server publication time, not capture/NAS mtime
+  Public `indexed_at` is server publication time, not capture time, file mtime
   or an edit timestamp; title order is BINARY, not normalized/locale search. Hidden/
   unknown selectors return empty authorized pages, not private global labels. See [selection rules](docs/access.md#album-collection-selection).
 - `GET /api/v2/home/random-albums`: sample up to 100 freshly authorized album cards
@@ -436,17 +443,17 @@ Only implemented endpoints are advertised:
   `/media/{media_id}/original`: protected read-only bytes, single Range, strong ETags,
   and conditional requests. Originals require explicit download policy, even for
   administrators. Each request verifies the complete file hash before responding,
-  including HEAD and Range, which can be expensive on large files or a NAS. See
+  including HEAD and Range, which can be expensive on large files or slow storage. See
   [docs/media.md](docs/media.md).
 
 HEAD is supported for these GET endpoints. API responses use
 `Cache-Control: private, no-store`. Errors use `application/problem+json` with a
 stable `code` and `request_id`; internal paths and SQL are not disclosed.
-Readiness exposes no private source/worker details and performs no NAS I/O in the
+Readiness exposes no private source/worker details and performs no source I/O in the
 HTTP request. Missing required workers return 503; unknown/stale/unavailable source
 observations return 200 with `status: degraded`. Explicit metadata-only mode uses
 `worker.embedded: false` and `worker.required: false`. See [health semantics](docs/health.md).
-Neither a heartbeat nor reachability proves inventory, codec, or physical NAS acceptance.
+Neither a heartbeat nor reachability proves inventory, codec, or mount compatibility.
 
 ```sh
 pnpm api:lint
@@ -493,14 +500,14 @@ when `go test` is run normally. The CI checks use this bounded policy too. The
 separate large-search conformance and host-load targets require an explicit
 `GALLERYGO_ENABLE_LARGE_TESTS=1` opt-in and are intended for a later maintenance
 phase, not routine development. `go test -short` continues to skip those cases even
-when the opt-in is set. Do not infer NAS, device-matrix or production readiness from
+when the opt-in is set. Do not infer storage, device-matrix or production readiness from
 these shortcuts.
 
 `views-load` is a separate host-dependent capacity check: it runs without race
 instrumentation against fresh temporary SQLite databases, including a compiled
 server behind HTTPS, and keeps the production 10-second metadata deadline. It
 checks 100,000 affected albums, late rollback, retry and reopened outbox state; it
-does not establish performance on a real NAS or guarantee arbitrary-size deletes.
+does not establish performance on other filesystems or guarantee arbitrary-size deletes.
 `favorite-delete-load` separately checks both explicit subtree choices on 100,000
 personal favorites, including a late rollback and retry, plus a sparse selection
 among 100,000 favorites and 10,000 other folders, under the same metadata deadline.
@@ -591,7 +598,7 @@ isolated read-only PNGs plus bounded-memory sparse regular inputs. The scan cras
 fixture uses the production-default 30-second lease and a bounded 45-second reclaim
 observation; a separate real SQLite writer/heartbeat case checks contention headroom
 without changing production policy or expiry/owner assertions. It does not
-represent physical NAS, power loss, complete codecs, or container ingestion.
+represent storage failures, power loss, complete codecs, or container ingestion.
 Separate tag/cover batch SIGKILL regressions freeze actual partial progress over
 100 albums with 100 tags or projected media preferences, kill only their own CLI
 child, close every original DB/app handle and reopen with a live successor. They verify old-owner rejection, preserved
@@ -617,7 +624,7 @@ transactional policy-version/outbox rollback. Protected media tests cover actual
 browser PNG decoding, current-revision ownership, original-policy denial for users
 and admins, Range/HEAD/ETag/If-Range/304/412/416, traversal/symlinks/FIFOs, source
 outages, in-flight changes, and idle-write cancellation. These are serving tests,
-not full codec/player or physical-NAS evidence. Container smoke tests use only
+not full codec/player or storage compatibility evidence. Container smoke tests use only
 ephemeral tmpfs storage and remove only their own container. The separate ingestion
 harness runs both embedded and standalone CLI consumers in rootless/read-only
 containers over real TLS/auth APIs, read-only generated PNG/GIF/APNG/WebP mounts, and temporary
@@ -625,7 +632,7 @@ SQLite/cache storage. It verifies EXIF and image frame/cycle/loop evidence, froz
 publication plans, native
 metadata, original/Range authorization, stable rename/revision IDs, source outage
 retention/recovery, write denial and dependency probes. Host-side fixture changes
-simulate an external rename/outage; no real NAS path or Compose volume is used.
+simulate an external rename/outage; no production path or Compose volume is used.
 
 The included GitHub Actions workflow runs these checks and dependency auditing.
 A checked-in workflow is not evidence that a remote CI run has passed.
@@ -635,15 +642,15 @@ A checked-in workflow is not evidence that a remote CI run has passed.
 Read [SECURITY.md](SECURITY.md) before deploying. In particular:
 
 - No private media path is publicly mounted.
-- Original NAS media must always be mounted read-only.
+- Original media must always be mounted read-only.
 - Do not copy an open SQLite database file alone as a backup; its WAL may contain
   committed data. Use the [offline backup and restore procedure](docs/backup-restore.md),
   retain a separate backup and reconcile rolled-back access before enabling traffic.
-  Online backup and production/NAS recovery verification remain incomplete.
+  Online backup and production recovery verification remain incomplete.
 - Browser storage is not a vault. Offline functionality is not yet enabled; the
   completed product must disclose grant expiry, device eviction, and delayed
   offline revocation rather than promise permanent availability or immediate wipe.
-- Physical NAS behavior, ARM64 runtime, Android/iOS offline media, accessibility
+- Compatibility with other storage backends, ARM64 runtime, Android/iOS offline media, accessibility
   assistive technology, and large-library performance have not been verified yet.
 - A development-only transitive `minimatch` advisory (GHSA-g3hv-75wg-m249,
   moderate) remains in OpenAPI/ESLint tooling. Do not feed untrusted glob patterns

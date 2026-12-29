@@ -5,6 +5,23 @@
 > The default setup below has no sources and does not generate previews. Use
 > only disposable media. See [1.0 preview scope and limitations](../docs/1.0-preview.md).
 
+## Deployment requirements
+
+Docker is the deployment target. A development machine and a dedicated server
+use the same image. No particular storage appliance is required. The tested
+configuration runs Linux amd64 containers. Verify the runtime and mounts rather
+than assuming support from the host operating system alone:
+
+- Mount the configuration and original media read-only. Specify paths as seen
+  **inside the container**. Keep SQLite on a private local volume suitable for WAL.
+- For previews, mount only the same source's `.gallerygo/` subtree writable.
+  Follow the [Compose preview example](#compose-preview-example) for ownership
+  and permissions. The container must support the filesystem checks and codec
+  sandbox; do not relax them to get a mount working.
+- Exercise scanning, preview publication and authorized reads with disposable
+  files on the intended mounts. Verify that originals stay unchanged. Repeat
+  after changing the Docker runtime, mount type or storage backend.
+
 ## Build and initialize
 
 From the repository root:
@@ -49,7 +66,7 @@ rescanning, authorized original ranges and denial after logout. Cleanup targets
 only this test project and checks volume ownership before removal.
 
 The check does not build or pull an image, enable preview generation, run the
-production TLS proxy or verify a NAS. For decoded previews use the separate
+production TLS proxy or test custom source mounts. For decoded previews use the separate
 [container browser check](#source-local-image-storage-limitation).
 
 ## Image and storage boundaries
@@ -80,7 +97,7 @@ see [private media storage](../docs/media.md#static-image-preset-contract).
 
 The first command below creates a throwaway container with tmpfs storage, validates
 migrations and HTTP/static assets, and removes that container. None of these checks
-touches Compose volumes or a NAS path:
+touches Compose volumes or a configured source path:
 
 ```sh
 python3 -I tests/integration/docker_smoke.py gallerygo:local
@@ -101,13 +118,13 @@ using a disposable database. It does not test automatic scan jobs or the UI.
 The fourth command checks the image's `doctor --image-storage` with a matching
 nested image-directory bind and rejects foreign/nested alternatives using disposable
 local directories. It runs as the invoking non-root UID, which may differ from the
-deployment UID 65532. It does not write a variant or verify a NAS.
+deployment UID 65532. It does not write a variant or test publication.
 
 The third command requires a local Docker daemon and cached Go modules. It compiles
 small test executables and runs them inside the supplied local image, non-root,
 read-only and without network access. It checks synthetic still-image output,
 isolation, input fencing and the absence of publication. It does not enable
-previews or establish NAS behavior.
+previews or test mounted storage.
 
 The second command requires host OpenSSL and validates actual native indexed
 publication with both embedded and standalone consumers inside separate throwaway
@@ -117,12 +134,12 @@ metadata/cache. It verifies EXIF/UTC and image frame/cycle/total-play metadata,
 plus SQLite's temporary rename/publication plans under the hardened runtime,
 protected original/Range bytes, stable logical/revision/album IDs, failed-source
 retention/recovery and denied source writes. Only its own fixture host directory is
-renamed/modified to simulate an external source change; no real NAS or Compose volume
-is read. This is native header/index execution, not full codecs or physical NAS proof.
+renamed/modified to simulate an external source change; no production source or Compose volume
+is read. This is native header/index execution, not a test of all codecs or storage backends.
 
 ## Compose preview example
 
-**Local Linux demo only, not NAS verification.** Use this instead of the default
+**Docker preview with disposable media only.** Use this instead of the default
 initialization commands for a fresh project. Use a local Docker daemon, trusted
 stable paths and a disposable source outside the repository. Do not use a remote
 Docker context, a source with submounts, or a tree other users can change during
@@ -183,11 +200,11 @@ one CPU and 384 MiB per service, the invoking non-root UID/GID and private tempo
 DB/cache binds instead of the default named volumes. It checks missing and symlink
 paths, mounted permissions, generated WebPs, authenticated reads, anonymous and
 post-logout denial, and unchanged originals. It does not run a production proxy
-or test a physical NAS.
+or test other host filesystems.
 
 ## Source-local image storage limitation
 
-**Opt-in local demonstration, not verified NAS support.** Use only a small,
+**Opt-in Docker preview.** Use only a small,
 disposable Linux source. The default remains metadata-only scanning. To try
 previews, provision the source's own `.gallerygo/` (mode `0500`) and its `tmp`
 and `variants` directories (mode `0700`) before starting. All three must belong
@@ -249,7 +266,7 @@ checks that the READY listing remains but GET, HEAD, Range and conditional reads
 return 503 without `ETag` or `Content-Range`. It restores the same file, retries
 with the keyboard and verifies decoding without an original download. The UI
 does not regenerate a missing file. This check does not use Compose volumes or
-test the actual NAS or a physical phone.
+test other mount configurations or a physical phone.
 
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
@@ -268,7 +285,7 @@ again. A root check is not enough. Review `UNSAFE_ENTRY` diagnostics before
 relying on the results. Stored history and prior client copies can remain.
 Keep current source mounts read-only
 and use only disposable development media until source-local storage, complete
-old-index protection and scan behavior are verified on the target NAS.
+old-index protection and scan behavior are verified with the deployment mounts.
 
 To rehearse the verification upgrade with two **trusted local builds**, use a
 schema 0036 image with the legacy fixed-name session cookie and preview configuration
@@ -308,7 +325,7 @@ configured allowlist, the private path/marker pin and current inventory epoch to
 match, and a readable live marker. Register declared names and inspect reachability
 through the [source API](../docs/sources.md); no API accepts arbitrary root paths
 or creates a missing mount. Mount sources read-only, with appropriate
-`nodev`/`nosuid`/`noexec` policy and verified NAS I/O timeouts. Root confinement does
+`nodev`/`nosuid`/`noexec` policy and verified storage I/O timeouts. Root confinement does
 not make stalled kernel filesystem calls cancellable. See [protected media](../docs/media.md).
 The image includes native scan execution: `serve` starts its embedded consumer by
 default, and `gallerygo worker --config ...` can consume without a listener or web
@@ -335,7 +352,7 @@ cp .env.example .env
 docker compose --env-file .env -f deploy/compose.yaml up -d
 ```
 
-Do not mount a directory containing `.env`, TLS keys, metadata databases, or NAS
+Do not mount a directory containing `.env`, TLS keys, metadata databases, or media
 originals as `web_root`.
 
 ## Optional standalone worker
@@ -383,7 +400,7 @@ caddy run --config deploy/Caddyfile
 Trust only the CA created by your own local Caddy instance. Where appropriate,
 `caddy trust` installs that local CA and may require administrator permission;
 verify its identity before approving. Then open `https://localhost:8443/login`.
-For a real NAS hostname, configure your trusted reverse proxy/certificate instead
+For a deployment hostname, configure your trusted reverse proxy/certificate instead
 and set GalleryGo's `base_url` to the exact same HTTPS origin. Do not use browser
 certificate-bypass flags in production.
 
@@ -438,14 +455,14 @@ docker compose -f deploy/compose.yaml exec app gallerygo healthcheck --config /a
 - `healthcheck --worker` checks shared worker/source readiness without HTTP or assets.
 - `doctor` checks migration history and SQLite integrity. The optional
   `doctor --image-storage` also observes pre-existing private source directories;
-  it does not test writing, atomic rename or NAS compatibility. See
+  it does not test writing, atomic rename or storage compatibility. See
   [source-local image layout checks](../docs/sources.md#source-local-image-layout-checks).
 - Logs are structured JSON on stderr. API failures include a request ID.
 
-Source observations are bounded database reads, not live NAS I/O in HTTP or proof
+Source observations are bounded database reads, not live source I/O in HTTP or proof
 of completed inventory. CLI config validation still resolves filesystem paths.
 Complete codecs, disk-budget and operational dashboards remain release work; do not
-infer them or physical NAS/device acceptance from a successful health response.
+infer storage or device compatibility from a successful health response.
 
 ## Upgrades and recovery
 
@@ -487,6 +504,6 @@ and cache. Source media must never be part of such a cleanup operation.
 ## Verification boundaries
 
 Linux amd64 image build and rootless/read-only smoke tests are automated. An ARM64
-cross-build does not prove ARM64 runtime behavior. Physical NAS failures and actual
+cross-build does not prove ARM64 runtime behavior. Storage failures and actual
 Android/iOS browser storage/seek behavior require separate device evidence before
 a production release.

@@ -319,7 +319,7 @@ sources still fail closed.
 The common album DTO includes `indexed_at`: the immutable first-indexed **server**
 instant in RFC3339 UTC, with millisecond precision (years 0001..9999). This is when
 healthy inventory first published that logical album, not a camera capture time,
-NAS folder/file mtime, or a recent display/tag/creator/cover edit. Proven folder
+folder or file modification time, or a recent display/tag/creator/cover edit. Proven folder
 moves and no-op scans preserve it; list/detail/PersonAlbums use the same value.
 The complete canonical album journal also retains it. Existing history is not
 rewritten by the index-only migration.

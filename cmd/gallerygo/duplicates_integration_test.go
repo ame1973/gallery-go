@@ -16,7 +16,7 @@ import (
 )
 
 // Invoked by all four existing compiled CLI modes after their original 19-file/
-// 57-unit repeat/outage assertions. Every source mutation below is test-owned NAS
+// 57-unit repeat/outage assertions. Every source mutation below is a test-owned storage
 // simulation; the application only reads these temporary 0400 inputs.
 func verifyCompiledExactDuplicates(t *testing.T, api *scanHTTPSClient, source library.Source, marker string, original []byte, workUnits int64) {
 	t.Helper()

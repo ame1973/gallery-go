@@ -96,7 +96,7 @@ indexed, or decoded. `scheduler.enabled: true` dispatches initial/periodic full
 scans and intervening source polls. Identical active manual/scheduled source intents
 coalesce; mode, selection, configuration and reprocess boundaries stay distinct.
 System dispatch creates no administrator session or replay receipt. [Readiness](health.md)
-checks committed worker/source evidence without NAS I/O in HTTP. Native indexed crash
+checks committed worker/source evidence without source I/O in HTTP. Native indexed crash
 regressions kill an actual compiled worker during staging and after one source's
 nonterminal publication, close all old DB connections, and verify reopened recovery:
 failed lease-expired history, a live successor fencing the old owner, stable logical
@@ -269,7 +269,7 @@ Send the configured `Origin`, session-bound `X-CSRF-Token`, and a new
 - `POST /admin/jobs/{job_id}/cancel` returns `200`. Queued work immediately becomes
   cancelled. Running work retains `status: running` with `cancel_requested: true`
   until the worker acknowledges or its lease expires. Cancellation is rechecked
-  before publishing business changes; it is not a claim that a blocked NAS syscall
+  before publishing business changes; it is not a claim that a blocked filesystem call
   can always be interrupted immediately.
 - `POST /admin/jobs/{job_id}/retry` returns `202` with queued metadata. Only failed,
   dead, or cancelled jobs can be retried. All counters and attempts remain. The

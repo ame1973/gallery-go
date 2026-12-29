@@ -24,7 +24,7 @@ var (
 )
 
 // Depths count directory segments from the root, independent of any historical
-// NAS layout. AlbumDepth zero groups the entire source; PersonDepth zero disables
+// directory layout. AlbumDepth zero groups the entire source; PersonDepth zero disables
 // person mapping. Shallower files stay in their actual parent rather than vanish.
 type Mapping struct {
 	AlbumDepth  int `json:"album_depth"`

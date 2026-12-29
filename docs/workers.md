@@ -241,13 +241,13 @@ Use a reliably synchronized host clock, monitor significant clock changes, and
 investigate job and attempt history after a discontinuity. Do not edit lease rows
 or weaken ownership checks to compensate for a clock change.
 
-Use read-only mounts and appropriate NAS/kernel I/O timeouts. Go contexts cannot
+Use read-only mounts and appropriate filesystem I/O timeouts. Go contexts cannot
 reliably interrupt a stalled kernel filesystem call; container supervisors may need
 their configured final stop deadline. Never weaken lease/config fences or edit job
 rows to recover a stalled source. Use the administrative cancel/retry APIs.
 
 [Readiness](health.md) checks DB access, required committed worker heartbeats and
-recent source observations without probing NAS from HTTP. For metadata-only
+recent source observations without probing source mounts from HTTP. For metadata-only
 maintenance, explicitly set `worker.embedded: false` and `worker.required: false`;
 this never claims a healthy worker or successful ingestion. The CLI worker probe
 `healthcheck --worker` needs no listener or web assets and still requires a heartbeat.
@@ -257,7 +257,7 @@ staging-only and multi-source partially published work, closes old connections,
 then reopens server/worker processes. Expired attempt history remains failed, the
 live successor rejects the killed owner's lease, abandoned staging is superseded,
 and already-published logical IDs/revisions remain unchanged without duplicate events.
-This is local process-crash evidence, not a NAS/kernel/power-loss or restore drill.
+This is local process-crash evidence, not a storage failure, power-loss or restore drill.
 
 Actual rootless/read-only container ingestion is also covered for embedded and
 standalone CLI consumers through TLS/admin APIs, generated read-only PNG/GIF/APNG/WebP mounts and

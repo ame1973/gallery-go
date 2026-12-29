@@ -20,7 +20,7 @@ import (
 // ProbeRoot checks root/marker reachability only, not a complete inventory or a
 // minimum-file guard. It never creates a root, marker, source file, or directory.
 // It rejects reserved paths and mount crossings like the scanner; unsupported
-// kernels fail closed. Kernel NAS stalls are not made cancellable by a context.
+// kernels fail closed. Kernel I/O stalls are not made cancellable by a context.
 func ProbeRoot(ctx context.Context, root media.SourceRoot) error {
 	if err := ctx.Err(); err != nil {
 		return err

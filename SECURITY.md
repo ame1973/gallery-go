@@ -14,7 +14,7 @@ open an issue asking for a private reporting channel without disclosing the flaw
 ## Security boundaries
 
 - Originals must remain read-only and must never be modified or deleted. Mount
-  the source read-only. Do not use real NAS data for the [local preview](docs/1.0-preview.md).
+  the source read-only. Do not use real user data for the [local preview](docs/1.0-preview.md).
 - Keep the metadata database on separate private local storage. New image
   storage is source-local: image temporaries belong only in that source's private
   `.gallerygo/tmp/`, and validated image variants in its `.gallerygo/variants/`.

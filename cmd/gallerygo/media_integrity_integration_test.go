@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// The source path belongs to this test's temporary root, never a deployed NAS.
+// The source path belongs to this test's temporary root, never a production source.
 func verifyCompiledOriginalRejectsSameStatRewrite(t *testing.T, api *scanHTTPSClient, filename, id string, expected []byte) {
 	t.Helper()
 	info, err := os.Stat(filename)

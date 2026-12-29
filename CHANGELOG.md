@@ -12,7 +12,7 @@ All notable public changes are recorded here. This project uses Conventional Com
 - Migrations `0037`–`0040` restrict historical source visibility and record login
   and logout ordering. Rescan after upgrading older indexes and preserve separate
   credential and logout marker cookies. See the [preview notes](docs/1.0-preview.md)
-  for setup, compatibility, tested scope and unresolved security and NAS limitations.
+  for setup, compatibility, tested scope and unresolved security and deployment limitations.
 
 ### Added
 
@@ -135,7 +135,7 @@ All notable public changes are recorded here. This project uses Conventional Com
   from new inventories. Linux scanner opens refuse symlinks and nested mount
   crossings after bounded resolution, reject reserved scan targets and markers, and
   recheck root/marker identities. Unsupported hosts fail closed. Prior indexed paths,
-  hard-linked aliases, source-local publishing and real NAS behavior remain separate
+  hard-linked aliases, source-local publishing and storage behavior across deployments remain separate
   release gates.
 
 - Compare the active account, scope and session before album rating writes and
@@ -198,12 +198,12 @@ All notable public changes are recorded here. This project uses Conventional Com
 - Verify complete original and variant bytes against their indexed SHA-256 before
   returning a strong ETag or evaluating conditional and Range requests. Recheck
   access and resource pins after the bounded-concurrency read. Each request can
-  read the entire file, so large media and NAS links require capacity planning.
+  read the entire file, so large media and slow storage require capacity planning.
 
 - On Linux, detect change-time updates during protected original and variant streams,
   including common same-size rewrites with restored modification times. A detected
   in-flight change aborts the response; this does not replace source hashing or an
-  immutable NAS snapshot.
+  immutable filesystem snapshot.
 
 - Run isolated Go package binaries sequentially during the race/coverage gate,
   retaining all tests, test-internal concurrency, production bcrypt and the
@@ -389,7 +389,7 @@ All notable public changes are recorded here. This project uses Conventional Com
 
 - Chronological album collection keysets (`sort=latest|oldest`) using public
   `indexed_at`, the immutable first-indexed server instant, with same-direction ID
-  ties and frozen public time positions. No capture/NAS mtime/edit-time fallback or
+  ties and frozen public time positions. No fallback to capture, file or edit time and no
   mutable-anchor lookup. Shared list/detail/PersonAlbums and canonical album events
   retain that key across all native/manual producers; historical rows/events are
   not rewritten. Migration0022 adds only four ordered indexes, with real100k query

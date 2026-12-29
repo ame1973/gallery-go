@@ -99,7 +99,7 @@ func TestRecoveryWALWriterChild(t *testing.T) {
 }
 
 // Exercise the documented stopped-process copies with a real compiled CLI and
-// a private disposable metadata directory. No live application or NAS is touched.
+// a private disposable metadata directory. No live application or production storage is touched.
 func TestCompiledOfflineBackupRestore(t *testing.T) {
 	base := t.TempDir()
 	live := filepath.Join(base, "live")

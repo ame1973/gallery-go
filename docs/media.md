@@ -220,7 +220,7 @@ conflicts fail without overwriting. The installed file is checked again before
 return. A failed or interrupted operation may leave private unreferenced files.
 No cache cleanup procedure owns these files. This assumes a stable, trusted mount
 namespace and exclusive service control of the private directories. It does not
-prove hidden backing provenance or NAS behavior.
+prove hidden backing provenance or compatibility with other mounts.
 
 ### Source-local publication and reads
 
@@ -320,7 +320,7 @@ entries with at most one lookahead; a limit is reported as failed/incomplete wor
 not a successful full sweep. Unknown/live/nonmatching jobs are skipped. Only
 terminal finite-v1 static jobs with original media/source dependencies can own an
 eligible `tmp/{job_id}` scope. Any currently active source observation that is not
-healthy stops destructive maintenance; no NAS probe occurs and reachability is
+healthy stops destructive maintenance; no filesystem probe occurs and reachability is
 not inventory completion or permission to purge indexed data.
 
 An eligible file must have the generated lowercase UUIDv7 `.tmp` name, be regular,
@@ -424,7 +424,7 @@ identity/lease checks inside a future publication transaction. It never writes
 business rows, progress, audits, variants or source bytes. Unsupported platforms
 fail closed without a weaker fallback. Closing the capsule invalidates reuse;
 private paths, hashes and lease owners have no serialized/public representation.
-These checks do not provide an atomic NAS snapshot or interrupt arbitrary kernel
+These checks do not provide an atomic filesystem snapshot or interrupt arbitrary kernel
 filesystem stalls. Preparation alone does not invoke the publisher. Automatic
 source-local orphan recovery remains separate work.
 
@@ -646,7 +646,7 @@ v1..v8 policy pins. Source hash/configuration and
 live publication fences are unchanged. Owned still/finite/infinite/EXIF/transform
 fixtures exercise actual probing, immutable SQLite publication, source rewrites and
 compiled consumers. This is metadata evidence, not validation of every compressed
-AV1 frame, browser animation, packaged container codec or physical NAS/device.
+AV1 frame, browser animation, packaged container codec or physical device.
 
 ## Controlled video metadata
 
@@ -811,7 +811,7 @@ the source root and marker. Hashing occurs outside SQLite transactions. Each med
 service allows four concurrent verifications; waiting requests honor cancellation.
 
 This correctness-first policy can make every Range seek, HEAD or 304 read the entire
-original and, for previews, the entire variant too. Large files, concurrent clients and slow NAS links can cause
+original and, for previews, the entire variant too. Large files, concurrent clients and slow storage can cause
 substantial I/O and latency; a real deployment must measure the impact. Content
 streams do not inherit the 10-second metadata timeout. Writes have a 30-second
 refreshed idle deadline, and reads/seeks check cancellation and file identity, size
@@ -820,17 +820,17 @@ detecting common in-flight same-size rewrites that restore mtime. A detected
 in-flight change or broken write aborts the connection/stream; it never appends JSON
 to partially delivered media. A client must discard an incomplete body.
 
-These checks do not provide an atomic or adversarially tamper-proof NAS snapshot.
+These checks do not provide an atomic or adversarially tamper-proof filesystem snapshot.
 A remote filesystem may not immediately report every change, and a file can change
 after verification. Future offline downloads must verify complete length and SHA-256
 before marking bytes ready. Correct immutable publication and trusted cache storage
 remain required.
 
 `os.Root` confines entry traversal/TOCTOU, but does not forbid privileged bind
-mounts, device files, or make stalled kernel NAS I/O cancellable. Use trusted
-read-only NAS mounts, appropriate `nodev`/`nosuid`/`noexec` mount policy, separate
+mounts, device files, or make stalled kernel filesystem I/O cancellable. Use trusted
+read-only source mounts, appropriate `nodev`/`nosuid`/`noexec` mount policy, separate
 local SQLite/cache storage, and bounded filesystem timeouts where supported.
-Physical NAS/mount behavior and real-device playback remain release verification
+Deployment mount behavior and real-device playback remain release verification
 gates, not claims inferred from temporary local files or cross-compilation.
 
 A reverse proxy must preserve Range/If-Range/ETag headers and private responses.

@@ -2,7 +2,7 @@
 
 `GET /api/v2/health/live` only confirms that the HTTP process is alive. It returns
 `{"status":"ok"}` even if the metadata database or workers are unavailable. It is
-not an authorization, ingestion, codec, or NAS-health guarantee.
+not an authorization, ingestion, codec, or storage health guarantee.
 
 `GET /api/v2/health/ready` checks local committed dependency evidence under a two-
 second context deadline. It performs **no source filesystem I/O** and never changes
@@ -45,7 +45,7 @@ that worker is restarted and registers a new heartbeat. This condition alone doe
 not prove the process has stopped. Correct the clock or use the normal supervisor;
 never edit worker records to force readiness.
 
-Source readiness is a **recent observation**, not an on-demand NAS probe or fixed
+Source readiness is a **recent observation**, not an on-demand filesystem probe or fixed
 snapshot. A source can fail after its last successful check; original requests
 still validate their live root/marker and indexed configuration. Long scans or
 manual-only source policies can leave observations stale. Use the administrative
@@ -104,5 +104,5 @@ also apply to that validation, outside the two-second dependency query context.
 Use the worker form for a listener-free worker container; do not inherit the image's
 HTTP health check unchanged. These are dependency checks, not per-process identity
 probes; the container supervisor separately observes the main process exit. No
-context can reliably interrupt a stalled kernel NAS syscall. Keep read-only mounts,
-verified NAS I/O timeouts, lease fences, and final supervisor stop deadlines.
+context can reliably interrupt a stalled kernel filesystem call. Keep read-only mounts,
+verified storage I/O timeouts, lease fences, and final supervisor stop deadlines.

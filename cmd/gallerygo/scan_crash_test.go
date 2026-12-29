@@ -241,7 +241,7 @@ func TestCompiledScanSIGKILLReopensAndRecoversStagingAndPartialPublication(t *te
 				originals = append(originals, imageBytes.Bytes())
 			}
 			// Sparse regular bytes make an observable hashing window with bounded disk
-			// allocation and memory. They are test-owned, never an actual NAS input.
+			// allocation and memory. They are test-owned, never a production input.
 			padding := filepath.Join(roots[count-1]["root"], "zz-padding.bin")
 			file, err := os.OpenFile(padding, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 			if err != nil {

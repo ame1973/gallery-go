@@ -1,7 +1,7 @@
 # Decision: ambiguous source hard links
 
 **Status:** interim fail-closed protection for originals, variant content and
-prepared still-image inputs, not complete old-index repair or NAS acceptance.
+prepared still-image inputs, not complete old-index repair or storage validation.
 
 ## Context
 
@@ -69,7 +69,7 @@ No new download authority or cache conversion is involved.
 
 A reported link count of one is only a conservative point-in-time observation; it
 does not prove file provenance, detect historical aliases that have disappeared,
-or establish that a NAS reports link counts and change times reliably. It is not a
+or establish that a filesystem reports link counts and change times reliably. It is not a
 filesystem-wide alias inventory or an atomic snapshot. Path/mount aliasing outside
 the verified namespace, concurrent privileged filesystem changes, network filesystem
 semantics and uninterruptible I/O need separate analysis and target-filesystem tests.

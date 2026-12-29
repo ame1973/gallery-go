@@ -6,7 +6,7 @@ import (
 )
 
 // Ready reports only recent committed reachability and this process's current
-// root pins. It never probes a NAS from an HTTP request, mutates health, or treats
+// root pins. It never probes a source mount from an HTTP request, mutates health, or treats
 // a healthy reachability result as published inventory/minimum-file evidence.
 func (s *Sources) Ready(ctx context.Context) (bool, error) {
 	now := s.clock()

@@ -8,7 +8,7 @@ recreate those changes. This development build is not yet production-ready; the
 
 This procedure is for a **stopped** Linux installation with a local SQLite metadata
 filesystem. It is not an online backup, a database repair tool, or a tested
-power-loss/NAS recovery procedure. Use a separate backup of the originals and of
+power-loss recovery procedure. Use a separate backup of the originals and of
 any TLS keys or other required secrets; this procedure does not copy media. Store
 and transfer all backups privately, encrypt them as appropriate, control access,
 and periodically verify an isolated restore. Never place backups, databases, keys,
@@ -30,7 +30,7 @@ or configs under a source root, `web_root`, a public static mount, or in Git.
    all source trees and the running metadata directory. Make sure it has sufficient
    space. Do not use a source root or an unrelated public or shared directory.
 
-For a native installation, set these variables to your own absolute paths. The
+For a native development build, set these variables to your own absolute paths. The
 metadata directory is the parent of the configured database file, not the media
 source. These commands use GNU/Linux `cp` and create a new backup directory; stop
 immediately if any command fails and do not use an incomplete copy as a backup.
@@ -171,6 +171,6 @@ admin password, a loopback HTTPS proxy and disposable, read-only originals.
 A clean stop may leave no WAL file. The native test above separately forces
 committed WAL frames. The container drill uses the image's non-root UID and
 local named metadata volumes, not a production Compose installation, remote
-volume driver, or persistent media cache. It does not test power loss, actual
-NAS behavior, every data type, cross-release upgrades or restoration of lost
+volume driver, or persistent media cache. It does not test power loss,
+custom storage backends, every data type, cross-release upgrades or restoration of lost
 originals and previews. Online backup is not implemented.

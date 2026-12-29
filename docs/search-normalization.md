@@ -82,7 +82,7 @@ scan three times with Go's race detector and a 10-second query deadline, using o
 temporary SQLite data. Setup creates about 400 MiB of normalized text outside that
 query deadline. The fixture checks all coarse matches before finding one literal;
 it does not exercise authorization, index maintenance, ranking, pagination, API,
-network, NAS latency or the product P95 target.
+network or storage latency or the product P95 target.
 
 ## Media filename projection storage
 
@@ -171,7 +171,7 @@ or offline readiness. Search, ranking and profile-rebuild support remain unfinis
 `make search-maintenance-load` requires the explicit `GALLERYGO_ENABLE_LARGE_TESTS=1`
 opt-in and exercises a synthetic 100,000-media maintenance run and a competing
 SQLite writer three times under the race detector. Setup is outside
-the timing; it does not measure an authorized search API, network/NAS, device or
+the timing; it does not measure an authorized search API, network or storage, device or
 product P95 acceptance.
 
 ## Conformance and changes

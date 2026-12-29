@@ -64,7 +64,7 @@ func TestSourceReadinessDegradesWithoutDisclosingRegistryOrWritingEvidence(t *te
 	if _, err := db.Exec(`INSERT INTO libraries(id,name,created_at,updated_at) VALUES('private-health-library','Private health',0,0)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO sources(id,library_id,name,root_path,mapping_json,is_active,state,created_at) VALUES('private-health-source','private-health-library','private-health-root','/not-a-real-test-nas','{}',1,'unavailable',0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO sources(id,library_id,name,root_path,mapping_json,is_active,state,created_at) VALUES('private-health-source','private-health-library','private-health-root','/not-a-real-test-mount','{}',1,'unavailable',0)`); err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
@@ -73,7 +73,7 @@ func TestSourceReadinessDegradesWithoutDisclosingRegistryOrWritingEvidence(t *te
 	if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil || w.Code != 200 || state.Status != "degraded" || state.Database != "ok" || state.Worker != "optional" || state.Sources != "degraded" {
 		t.Fatal(w.Code, w.Body.String(), err)
 	}
-	if w.Header().Get("Cache-Control") != "private, no-store" || strings.Contains(w.Body.String(), "private-health") || strings.Contains(w.Body.String(), "not-a-real-test-nas") {
+	if w.Header().Get("Cache-Control") != "private, no-store" || strings.Contains(w.Body.String(), "private-health") || strings.Contains(w.Body.String(), "not-a-real-test-mount") {
 		t.Fatal("readiness exposed private dependency data", w.Header(), w.Body.String())
 	}
 	var generation, events int

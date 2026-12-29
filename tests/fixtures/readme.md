@@ -10,7 +10,7 @@ mount is involved. Tests do not need an encoder at runtime.
   uses RGB `(32, 96, 144)` and the second `(240, 224, 192)`.
 
 These tiny fixtures exercise real compressed image data, not just fabricated codec
-headers. They do not establish full decoder, animation-player, NAS or device support.
+headers. They do not establish full decoder, animation-player, storage or device support.
 
 ## Owned AVIF vectors
 
@@ -67,7 +67,7 @@ headers plus bounded native framing, not a full HEVC decoder or browser player.
 `tiff.json` contains seven complete TIFFs built with standard-library byte packing
 and zlib over owned RGB `(32, 96, 144)` pixels. The first page is 12 by 7 pixels;
 the multipage vector adds a 3-by-2 page of `(240, 224, 192)` with different EXIF.
-No external photograph, NAS mount, network fetch or runtime encoder is involved.
+No external photograph, source mount, network fetch or runtime encoder is involved.
 
 - `little_exif` and `big_exif` use classic TIFF's two byte orders and one RGB strip.
 - `deflate` compresses that strip with standard zlib/Deflate.
@@ -89,7 +89,7 @@ all-page decoding, browser playback or READY variant acceptance.
 `video.json` contains tiny complete containers generated with system FFmpeg 6.1.1
 from two repository-owned 16-by-12 RGB frames at 5 fps. The frames use the same
 solid RGB colors listed above; no camera footage, audio recording, network sample
-or private NAS media is involved. Runtime tests need FFprobe, not an encoder.
+or private media is involved. Runtime tests need FFprobe, not an encoder.
 
 - `mp4`: H.264 in MP4; encoded dimensions 16 by 12, 400 ms, display matrix equivalent
   to EXIF orientation 6, whole-second declared UTC creation time.
@@ -110,4 +110,4 @@ Generation uses single-thread H.264 (`libx264`, ultrafast, CRF 28), FFV1 and VP8
 The four primary containers and classic MOV were independently decoded to frame
 MD5 output during generation, proving two real frames rather than header-only
 vectors. They do not prove every codec profile/frame, browser player, container
-packaging, NAS or physical-device support. Source bytes stay read-only in tests.
+packaging, storage or physical-device support. Source bytes stay read-only in tests.

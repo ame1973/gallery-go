@@ -208,7 +208,7 @@ func (s *Service) prepareStillInput(ctx context.Context, q *jobs.Queue, lease jo
 }
 
 // recheck hashes the same pinned read-only descriptor and its current rooted name
-// again after producer work. This is still not an atomic NAS snapshot or decoding.
+// again after producer work. This is still not an atomic filesystem snapshot or decoding.
 func (input *preparedStillInput) recheck(ctx context.Context, s *Service, q *jobs.Queue, lease jobs.Lease) error {
 	if input == nil || input.input == nil || input.input.file == nil {
 		return errStillInput

@@ -11,7 +11,7 @@ import (
 
 // Seal re-walks the completed staged manifest using bounded memory and streamed
 // hashes. The second pass catches additions/deletions and equal-stat overwrites,
-// not only file mtime differences. ponytail: two streamed passes trade NAS I/O for
+// not only file mtime differences. Two streamed passes trade source I/O for
 // validated correctness; add revision-bound hash reuse only after measurement.
 func (s *Inventory) Seal(ctx context.Context, lease jobs.Lease, id string) (Generation, error) {
 	tx, err := s.db.BeginTx(ctx, nil)

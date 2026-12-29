@@ -80,7 +80,7 @@ The child calculates
 that private epoch from the same `O_PATH` descriptors that receive Landlock grants.
 A replaced installation cannot be used under an old generation policy. This is
 an installation-identity fence for **trusted immutable system files**, not a full
-content hash or permission to load libraries from a NAS. Stop/restart workers
+content hash or permission to load libraries from a media source. Stop/restart workers
 around system tool/library upgrades; in-place modification of a supposedly
 immutable trusted runtime is not a supported deployment workflow. Source media
 still requires its independent full SHA-256 recheck after probing.
@@ -116,7 +116,7 @@ image frame/header limits are not an estimate of the number of video frames.
 Parent cancellation, wall expiry, or pipe overflow kills the isolated process
 group and waits for cleanup. Parent death requests `SIGKILL`. Process creation is
 also denied inside the codec. The parent's limits are unchanged. Kernel-stalled
-filesystem calls still depend on operating-system/NAS I/O timeouts; this sandbox
+filesystem calls still depend on operating-system and storage I/O timeouts; this sandbox
 is not a promise of immediate cancellation of uninterruptible kernel I/O.
 
 ## Output and publication boundary

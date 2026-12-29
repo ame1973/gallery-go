@@ -22,7 +22,7 @@ and use the same no-cross-mount boundary. These source reads require Linux
 each desired mount root separately rather than relying on nested mounts. Root and
 marker identities are rechecked before a walk succeeds. Marker path checks do not
 establish hard-link provenance or detect every mount alias. Temporary-directory tests do
-not establish behavior on a real NAS.
+not establish behavior on other filesystems.
 
 Directly indexed source-root `.gallerygo/` album and media paths from an older
 build are hidden from normal album/media reads and content requests, and rejected
@@ -38,7 +38,7 @@ path-derived album and person labels until a scan publishes their mapping again.
 Manual albums without a source path are unaffected. Stored preferences, change
 records and data retained by clients are not deleted. Do not connect sensitive sources
 or rely on those prior entries as safe originals. Complete protection for old
-indexes and NAS verification remain release blockers.
+indexes remains a release blocker.
 
 All paths below are relative to `/api/v2`. Use an active administrator's session,
 configured `Origin`, and session-bound `X-CSRF-Token` as described in
@@ -58,7 +58,7 @@ and a full scan can be requested in the browser after configuring the declared r
    least one supported test PNG in a subdirectory such as `Album/`. The application
    does not create the source, marker, or media. Mount or grant the GalleryGo process
    read-only access. Use a path separate from its SQLite database, cache, and web
-   assets; never use a real NAS for this local demonstration.
+   assets; never use private media for this local demonstration.
 2. In the private YAML configuration, [declare the absolute source root and marker](#declare-storage-outside-the-api)
    with the name `demo`, then set `scheduler.enabled: false` in every consumer for
    this manual-only example. Leave both `worker.embedded` and `worker.required` set
@@ -204,7 +204,7 @@ marker or directory, and never writes an image or test artifact.
 hidden backing aliases or remote filesystem behavior. This point-in-time read does
 not establish source read-only status, destination writability, atomic rename or
 protection from later changes. It does not run a decoder, publish a variant, or
-verify a real NAS. It cannot guarantee a deadline for a stalled kernel filesystem
+test end-to-end storage behavior. It cannot guarantee a deadline for a stalled kernel filesystem
 call. Operators must test real production and reads on their target filesystem
 before relying on image storage.
 
@@ -215,7 +215,7 @@ The operator declares an allowlist in the private YAML configuration:
 ```yaml
 sources:
   - name: family
-    root: /mnt/nas/family
+    root: /sources/family
     marker: .gallerygo-source
 ```
 
@@ -225,9 +225,9 @@ roots must not overlap database, cache, web storage, or each other. Markers are
 normalized root-relative paths without traversal or backslashes.
 
 The mounted source must already contain a readable regular marker file. GalleryGo
-never creates roots, markers, or source files. Use trusted read-only NAS/container
+never creates roots, markers, or source files. Use trusted read-only source
 mounts and appropriate filesystem timeouts; a Go context cannot guarantee that a
-blocked kernel NAS syscall immediately stops. See [deployment](../deploy/readme.md).
+blocked kernel filesystem call immediately stops. See [deployment](../deploy/readme.md).
 The API cannot add a new arbitrary filesystem path to the allowlist.
 
 `GET /admin/source-roots` lists only `{root_name}` labels in sorted order. It never
@@ -278,7 +278,7 @@ Both values range from 0..16, and `person_depth` must not exceed `album_depth`.
   source title `Trip`.
 - `person_depth: 1` maps the optional person label to `Alice`.
 - `album_depth: 3, person_depth: 2` supports layouts such as
-  `Region/Alice/Trip/photo.png`; there is no hardcoded two-level NAS layout.
+  `Region/Alice/Trip/photo.png`; there is no hardcoded two-level directory layout.
 - `album_depth: 0, person_depth: 0` groups the source root as one album without a
   person. Files shallower than the configured depth use their actual parent;
   root-level files remain in the root album instead of disappearing.
@@ -427,7 +427,7 @@ and incremental polls share the same immutable source-intent keys as manual jobs
 Disable `scheduler.enabled` in every consumer for manual-only operation. Private
 dispatch deadlines do not imply a healthy scan or advance full-publication evidence.
 [Readiness](health.md) reports degraded for unknown/unavailable/stale/mismatched
-source observations without probing NAS inside an HTTP request. It does not change
+source observations without probing source mounts inside an HTTP request. It does not change
 source health or grant inventory authority. Queued acceptance alone cannot prove
 successful ingestion. Native metadata and bounded video probing do not prove full
 pixel/frame decoding. External image capabilities, complete EXIF and variant
@@ -437,6 +437,6 @@ SIGKILL/reopened-WAL tests cover staging and partial multi-source publication,
 retained logical IDs/revisions, old owner rejection and duplicate-free events.
 Rootless/read-only container tests also exercise actual native publication/rename
 plans, protected bytes and source-outage retention/restoration in both consumer
-modes. These tests use isolated generated media, not physical NAS or power-loss
+modes. These tests use isolated generated media, not production storage or power-loss
 verification. These capabilities do not complete the source-processing phase or
 authorize index purge.

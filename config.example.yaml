@@ -42,9 +42,9 @@ scheduler:
 # Source roots and originals stay read-only. Only opt-in image binds accept artifacts.
 # Names are unique 1..64-byte UTF-8 labels; markers are normalized relative paths.
 # Register a declared name through /api/v2/admin/sources; paths are never API input.
-# Provision the marker yourself on the mounted NAS before configuring a source.
+# Provision the marker yourself on the mounted source before configuring a source.
 sources: []
 # sources:
 #   - name: Family
-#     root: /mnt/nas/photos
+#     root: /source
 #     marker: .gallerygo-mount

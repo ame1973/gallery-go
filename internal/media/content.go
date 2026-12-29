@@ -71,7 +71,7 @@ func VariantPath(revision, preset string, version int64, hash, contentType strin
 
 // Content is a context-aware seekable read-only descriptor. Signature checks on
 // each read/seek abort on detected in-flight changes rather than appending errors
-// to partial media. Filesystem signatures do not provide an atomic NAS snapshot;
+// to partial media. Filesystem signatures do not provide an atomic filesystem snapshot;
 // context cannot interrupt arbitrary kernel filesystem stalls.
 type Content struct {
 	MIME           string

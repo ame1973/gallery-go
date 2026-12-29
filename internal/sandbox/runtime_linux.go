@@ -19,7 +19,7 @@ import (
 
 // Signature identifies the fixed installed runtime outside database transactions.
 // Trusted system files are pinned by canonical path, inode, size, mode and both
-// timestamps; unlike source media, they are not attacker-writable NAS inputs.
+// timestamps; they must not be writable by the owners of untrusted media.
 func Signature(ctx context.Context) (string, error) { return signatureFor(ctx, profileProbe) }
 func ImageSignature(ctx context.Context) (string, error) {
 	return signatureFor(ctx, profileImageHeader)

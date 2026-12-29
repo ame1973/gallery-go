@@ -152,5 +152,5 @@ independent current authorization, revision and variant/original policy.
 
 Isolated SQLite, strict HTTP, real compiled worker/HTTPS and killed-process recovery
 checks exercise the metadata path; control browser fixtures intentionally disable
-consumers and never claim applied work from queued responses. This is not real NAS,
+consumers and never claim applied work from queued responses. This is not production storage,
 physical-device, power-loss, restore, renderer/codec, full manager UI or GA acceptance.
