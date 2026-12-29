@@ -587,15 +587,24 @@ infer storage or device compatibility from a successful health response.
 
 ## Upgrades and recovery
 
-1. Preserve a consistent database backup and the private configuration first.
-2. Stop the application before replacing a foundation build.
-3. Build the new image, run explicit `migrate`, and start it again. Migration
-   `0040` adds private login reservation evidence. Browsers with a logout marker
-   must sign in again to replace a pre-`0040` session. Do not strip markers.
+1. Record the current image and configuration. Block traffic, disable automatic
+   restarts and stop **all** servers, workers and other database clients. Verify
+   that they have stopped. Keep the old image available for recovery.
+2. Follow the [offline backup procedure](../docs/backup-restore.md#before-backing-up).
+   Preserve the entire stopped metadata directory, including any WAL sidecars,
+   and the private configuration. Rehearse the upgrade on a separate working
+   copy, never on the retained backup.
+3. Run `migrate` with the new image and the intended configuration, then run
+   `doctor` before starting the matching server and worker builds. Stop on error.
+   Browsers with a logout marker must sign in again to replace a pre-`0040`
+   session. Do not strip markers.
+4. Keep access restricted while checking readiness, logs and the browser
+   connection page. When crossing `0037` or `0038`, run a full scan of each
+   source to verify the old index. Check the scan and preview jobs separately.
    Migration `0041` [withholds old separate-cache images](../docs/media.md#private-source-local-staging)
    without deleting them. A rescan does not release them. Retain the old cache
-   privately; a reserved preset version can still prevent new publication.
-4. Check `doctor`, readiness, logs, and the browser connection page.
+   privately; check `doctor --image-storage` for reserved preset versions that
+   may prevent new publication.
 
 Never edit an applied migration to make its checksum pass. A future or altered
 schema deliberately blocks startup. Restore a matching application/database pair.
