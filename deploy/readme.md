@@ -238,7 +238,12 @@ creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
 then changes the administrator password and verifies that a second session loses
 preview access. It signs in with the new password, exercises regular-account
 grants, original denial and revocation, and checks the cookie absence response
-after logout. While the regular user has access, the fixture temporarily renames
+after logout. Disabling the reader account blocks its session from reading
+previews even after reactivation. A fresh login restores access through the
+retained grant, but old scope-bound preview URLs and original downloads remain
+unavailable.
+
+While the regular user has access, the fixture temporarily renames
 one generated display WebP inside its own private variants directory. The test
 checks that the READY listing remains but GET, HEAD, Range and conditional reads
 return 503 without `ETag` or `Content-Range`. It restores the same file, retries

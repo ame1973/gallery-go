@@ -173,6 +173,22 @@ async function retryMissingDisplay(page, item, path) {
   expect(digest()).toBe(display.sha256);
 }
 
+async function setAccountActive(admin, reader, active) {
+  const action = active ? 'Enable' : 'Disable';
+  await button(admin, `${action} account`).click();
+  const dialog = admin.getByRole('alertdialog', { name: `${action} this account?` });
+  await expect(dialog).toContainText(reader.id);
+  const result = await submit(
+    admin,
+    `Confirm ${action.toLowerCase()}`,
+    `/admin/users/${reader.id}`,
+    200,
+    'PATCH',
+  );
+  expect(result).toMatchObject({ id: reader.id, active, download_original: false });
+  await expect(admin.getByText(active ? /Account enabled/ : /Account disabled/)).toBeVisible();
+}
+
 async function browse(page, album, items) {
   const user = await get(page, '/auth/me');
   await link(page, 'Albums').click();
@@ -285,11 +301,41 @@ try {
   await denied(regular, preview, 404);
   const paths = await browse(regular, album, items);
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
-  await denied(regular, `/api/v2/media/${items[0].id}/original`, 404);
-  await select('Active library', library.id);
+  const original = `/api/v2/media/${items[0].id}/original`;
+  await denied(regular, original, 404);
+
+  const before = await get(regular, '/auth/me');
+  await link(admin, 'Accounts').click();
+  await link(admin, `View account ${reader.username}`).click();
+  await setAccountActive(admin, reader, false);
+  const oldSessionDenied = async () => {
+    for (const path of new Set(paths)) await denied(regular, path, 401);
+    await denied(regular, unbound, 401);
+    await denied(regular, original, 401);
+  };
+  await oldSessionDenied();
+  await regular.reload();
+  await expect(regular.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(regular.locator('.gallery-preview img')).toHaveCount(0);
+  await setAccountActive(admin, reader, true);
+  await oldSessionDenied();
+
+  await login(regular, reader.username, secret);
+  const after = await get(regular, '/auth/me');
+  expect(after.id).toBe(reader.id);
+  expect(after.session_id).not.toBe(before.session_id);
+  expect(after.scope_id).not.toBe(before.scope_id);
+  for (const path of new Set(paths)) await denied(regular, path, 404);
+  const restoredPaths = await browse(regular, album, items);
+  await denied(regular, original, 404);
+
+  await link(admin, 'Groups').click();
+  await link(admin, 'Set up access').click();
+  await admin.getByLabel('Permission group').selectOption(group.id);
+  await admin.getByLabel('Active library').selectOption(library.id);
   await button(admin, 'Remove group library access').click();
   await submit(admin, 'Remove library grant', policy, 200, 'PUT');
-  for (const path of new Set(paths)) await denied(regular, path, 404);
+  for (const path of new Set(restoredPaths)) await denied(regular, path, 404);
   await denied(regular, unbound, 404);
   await regular.reload();
   await expect(
@@ -300,7 +346,7 @@ try {
   await logout(admin);
   expect(errors).toEqual([]);
   console.log(
-    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, grants and revocation`,
+    `PASS (${device}): setup, scan, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, account disable/reactivation, grants and revocation`,
   );
 } finally {
   await browser.close();
