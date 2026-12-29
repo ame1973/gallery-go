@@ -30,10 +30,13 @@ async function newPage() {
 }
 const link = (page, name) => page.getByRole('link', { name, exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-async function login(page, username, secret) {
+async function fillLogin(page, username, secret) {
   await page.goto('/login');
   await page.getByLabel('Username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(secret);
+}
+async function login(page, username, secret) {
+  await fillLogin(page, username, secret);
   await button(page, 'Sign in').click();
   await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
 }
@@ -289,6 +292,70 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
   console.log(
     `PASS (${device}): held tab checks, ${item.file_name} recovery and changed-login refusal`,
   );
+}
+
+async function checkLoginConflict(reader, secret, detail, item, display) {
+  const gallery = await newPage();
+  const context = gallery.context();
+  try {
+    await login(gallery, reader.username, secret);
+    await gallery.goto(detail);
+    const image = gallery.locator('.gallery-preview img');
+    const size = item.file_name === 'first.png' ? [480, 240] : [7, 12];
+    expect((await decoded(image, size)).href).toBe(origin + display);
+
+    const form = await context.newPage();
+    form.on('pageerror', (error) => errors.push(error.message));
+    await fillLogin(form, reader.username, secret);
+    const session = `${origin}/api/v2/auth/me`;
+    // Add only the invalid probe from check_proxy.py, after the server accepts
+    // the login. Both tabs must use real server responses for recovery.
+    await form.route(
+      session,
+      async (route) => {
+        await context.addCookies([
+          {
+            url: origin + '/',
+            name: `__Host-gallerygo_session-${'0'.repeat(32)}`,
+            value: 'probe',
+            secure: true,
+            httpOnly: true,
+            sameSite: 'Lax',
+          },
+        ]);
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const writes = [];
+    context.on('request', (request) => {
+      if (!['GET', 'HEAD'].includes(request.method())) writes.push(new URL(request.url()).pathname);
+    });
+    const check = async (page) => {
+      const result = await page.waitForResponse(session);
+      expect(result.status()).toBe(401);
+      expect(result.headers()['x-gallerygo-session-cookie']).toBe('conflict');
+      await expect(page.getByRole('heading', { name: 'Sign-in blocked' })).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
+      await expect(page.locator('form')).toHaveCount(0);
+    };
+    const [accepted] = await Promise.all([
+      form.waitForResponse(`${origin}/api/v2/auth/login`),
+      check(form),
+      check(gallery),
+      button(form, 'Sign in').click(),
+    ]);
+    expect(accepted.status()).toBe(200);
+    await expect(image).toHaveCount(0);
+    await expect(gallery.getByText(item.file_name, { exact: true })).toHaveCount(0);
+    await denied(gallery, display, 401);
+    await denied(gallery, display.split('?')[0], 401);
+    await Promise.all([check(form), link(form, 'Check current session').click()]);
+    expect(writes).toEqual(['/api/v2/auth/login']);
+    console.log(`PASS (${device}): sign-in conflict, gallery closure and protected display denial`);
+  } finally {
+    await context.close();
+  }
 }
 
 async function checkLoginReplacement(reader, readerPassword, ownerPassword, album, items) {
@@ -649,6 +716,7 @@ async function run() {
   }
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
   if (!mixed) {
+    await checkLoginConflict(reader, secret, regular.url(), items.at(-1), paths.at(-1));
     await browseChinese(regular, album, items, paths);
     await checkLoginReplacement(reader, secret, updated, album, items);
   }

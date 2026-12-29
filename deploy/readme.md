@@ -294,8 +294,18 @@ then replaces the administrator's login while a disable confirmation is open.
 The test advances the browser clock to the session poll without sending a tab
 hint. It checks that both views close without new private reads or writes,
 the reader's preview URL is denied under the administrator login and the
-reader remains active. This checks what
-happens after detection, not immediate detection or every cookie arrival order.
+reader remains active. This checks what happens after detection, not immediate
+detection or every cookie arrival order.
+
+The two-tab conflict check starts with a decoded display. The same reader signs
+in again in a second tab. Between the successful login and its confirmation,
+the fixture adds a synthetic invalid cookie to that isolated browser context.
+Both tabs must receive a real `401` conflict and show recovery instructions
+without a password form. The gallery removes the image and filename. GET, HEAD,
+Range and conditional reads of the display URL, with and without page identity
+parameters, must return `401` without `ETag` or `Content-Range`. An explicit
+session recheck must not repeat the login. This tests a known conflict, not the
+timing of two real cookie issuances.
 
 To repeat the browser check with mixed input, use `--browser-mixed` instead of
 `--browser`. A corrupt JPEG and an unsupported BigTIFF header must produce a
