@@ -225,6 +225,25 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
   const sessionURL = `${origin}/api/v2/auth/me`;
   const before = await get(page, '/auth/me');
   expect(before.id).toBe(reader.id);
+  // A real document reload must preserve the entry for the same login, not
+  // leave it permanently blocked or fall back to the original image.
+  const originals = [];
+  const trackOriginal = (request) => {
+    if (new URL(request.url()).pathname.endsWith('/original')) originals.push(request.method());
+  };
+  page.on('request', trackOriginal);
+  const [session, preview] = await Promise.all([
+    page.waitForResponse(sessionURL),
+    page.waitForResponse((response) => response.url() === origin + display),
+    page.reload(),
+  ]);
+  expect(session.status()).toBe(200);
+  expect((await session.json()).session_id).toBe(before.session_id);
+  expect(preview.status()).toBe(200);
+  expect(preview.headers()['content-type']).toBe('image/webp');
+  expect((await decoded(image, size)).href).toBe(origin + display);
+  page.off('request', trackOriginal);
+  expect(originals).toEqual([]);
   for (const replace of [false, true]) {
     // Headless tabs can remain visible. Simulate the events, not the server responses.
     await page.evaluate(() => {
@@ -289,7 +308,7 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
   await page.goto(detail);
   expect((await decoded(image, size)).href).toBe(origin + display);
   console.log(
-    `PASS (${device}): held tab checks, ${item.file_name} recovery and changed-login refusal`,
+    `PASS (${device}): same-login reload, held tab checks and ${item.file_name} recovery`,
   );
 }
 
@@ -381,12 +400,24 @@ async function checkLoginReplacement(reader, readerPassword, ownerPassword, albu
     const current = await response.json();
     expect(current.username).toBe('owner');
     expect(current.session_id).not.toBe(before.session_id);
-    await expect(page.getByRole('alert')).toContainText('The current account changed');
-    await expect(page.locator('main')).not.toContainText(privateLabel);
-    await expect(page.locator('.gallery-preview img')).toHaveCount(0);
-    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    const closed = async () => {
+      await expect(page.getByRole('alert')).toContainText('The current account changed');
+      await expect(page.locator('main')).not.toContainText(privateLabel);
+      await expect(page.locator('.gallery-preview img')).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      expect(unexpected).toEqual([]);
+    };
+    await closed();
+    // Recreate the document with a fresh query cache. Only the session read
+    // should run, even though the replacement can access the resource.
+    const [recheck] = await Promise.all([
+      page.waitForResponse(`${origin}/api/v2/auth/me`),
+      page.reload(),
+    ]);
+    expect(recheck.status()).toBe(200);
+    expect((await recheck.json()).session_id).toBe(current.session_id);
+    await closed();
     page.off('request', track);
-    expect(unexpected).toEqual([]);
     await link(page, 'Check current session').click();
     await expect(page.getByText('Signed in as owner')).toBeVisible();
   };
@@ -591,13 +622,23 @@ async function browsePages(page) {
     [7, 12],
   );
   expect(display.pathname).not.toBe(cover.pathname);
+  // Reload the nested route before following the saved album and list links.
+  await page.reload();
+  const reloaded = await decoded(
+    page.getByRole('img', { name: 'Preview of oriented.jpg' }),
+    [7, 12],
+  );
+  expect(reloaded.href).toBe(display.href);
   await link(page, 'Back to album').click();
+  expect((await decoded(card.locator('img'), [7, 12])).href).toBe(cover.href);
   await link(page, 'Back to albums').click();
   await expect(page).toHaveURL(lastPage.href);
   await expect(titles).toHaveText(['Album 31']);
+  expect((await decoded(last.locator('img'), [7, 12])).href).toBe(cover.href);
   await link(page, 'First page').click();
   await expect(page).toHaveURL(`${origin}/albums?sort=name_asc`);
   await expect(titles).toHaveText(first);
+  await decoded(png.locator('img'), [11, 7]);
   await logout(page);
   expect(await page.evaluate(async (url) => (await fetch(url)).status, response.url())).toBe(401);
   for (const url of [cover, display]) await denied(page, url.pathname + url.search, 401);

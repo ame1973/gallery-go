@@ -294,13 +294,16 @@ must fetch and decode the same protected display again. With a new login for
 the same reader, the page must stay closed until explicit recovery. This tests
 visibility events, not physical device suspension.
 
-The test also replaces the reader's login while a generated preview is visible,
-then replaces the administrator's login while a disable confirmation is open.
-The test advances the browser clock to the session poll without sending a tab
-hint. It checks that both views close without new private reads or writes,
-the reader's preview URL is denied under the administrator login and the
-reader remains active. This checks what happens after detection, not immediate
-detection or every cookie arrival order.
+Before simulating the tab switch, the check reloads the document with the
+same login and verifies a fresh response for the same protected WebP and its
+decoded dimensions. It also replaces the reader's login while a generated
+preview is visible, then replaces the administrator's login while a disable
+confirmation is open. After advancing the browser clock to the session poll
+without sending a tab hint, the check reloads each closed page. Only the
+session API may be called during detection and reload. The view must stay
+closed until explicit recovery, the old reader URL must be denied to the
+administrator and the reader must remain active. This tests retained history
+entries, not new links, discarded history state or every cookie arrival order.
 
 The two-tab conflict check starts with a decoded display. The same reader signs
 in again in a second tab. Between the successful login and its confirmation,
@@ -336,9 +339,10 @@ the temporary directory permissions and rescanning.
 Use `--browser-pages` for a separate pagination check with 31 one-image albums.
 Each browser scans its own disposable source and waits for 62 preview jobs.
 The administrator sorts by name, uses the keyboard to reach the last album,
-opens its oriented JPEG, and returns via the album to the same sorted page.
-The check also covers returning to the first page and denial of saved page and
-preview requests after logout. This is a functional check, not a load test.
+opens its oriented JPEG and reloads the detail page. The image must decode
+again at the same URL. Returning via the album must preserve the sort and
+cursor, with working previews on the last and first pages. Saved page and
+preview requests must fail after logout. This is a functional check, not a load test.
 
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
