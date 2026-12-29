@@ -672,21 +672,89 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             docker("volume", "rm", volume)
 
 
-def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False):
+def default_user_previews(image, directory, embedded):
+    # Use a fresh local volume, never a caller-supplied source or a host chown.
+    image = docker("image", "inspect", "--format", "{{.Id}}", image)
+    assert docker("image", "inspect", "--format", "{{.Config.User}}", image) == "65532:65532"
+    token = uuid.uuid4().hex
+    label = "org.gallerygo.preview-fixture"
+    volume = f"gallerygo-previews-{token}"
+
+    def verify():
+        info = json.loads(docker("volume", "inspect", volume))[0]
+        if (info["Name"] != volume or info["Driver"] != "local" or info["Options"] or
+                (info["Labels"] or {}).get(label) != token or docker("ps", "-aq", "--filter", f"volume={volume}")):
+            raise RuntimeError("Expected an unused, test-owned local source volume")
+
+    def offline(script, seed=None):
+        verify()
+        mount = f"type=volume,src={volume},dst=/data"
+        # Only the empty volume gets the image's /data ownership on first use.
+        extra = ["--mount", f"type=bind,src={seed},dst=/seed,readonly"] if seed else []
+        if not seed:
+            mount += ",readonly,volume-nocopy"
+        return docker("run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop", "ALL",
+                      "--security-opt", "no-new-privileges:true", "--pids-limit", "32", "--memory", "128m",
+                      "--cpus", "1", "--mount", mount, *extra, "--entrypoint", "/bin/sh", image, "-ec",
+                      "cd /data; " + script)
+
+    seed = directory / "seed"
+    seed.mkdir()
+    inputs = {"first.png": png(12, 7), "oriented.jpg": oriented_jpeg()}
+    for name, data in inputs.items():
+        (seed / name).write_bytes(data)
+        (seed / name).chmod(0o444)
+    seed.chmod(0o755)
+    snapshot = """
+        test "$(stat -c %u:%g:%a .gallerygo)" = 65532:65532:500
+        for dir in .gallerygo/tmp .gallerygo/variants; do
+            test "$(stat -c %u:%g:%a "$dir")" = 65532:65532:700
+        done
+        test -z "$(ls -A .gallerygo/tmp)"
+        stat -c '%n %i %u %g %a %h %s %y' . Album .mounted Album/*
+        sha256sum .mounted Album/*
+    """
+    docker("volume", "create", "--driver", "local", "--label", f"{label}={token}", volume)
+    try:
+        offline("""
+            test "$(id -u):$(id -g)" = 65532:65532
+            test -z "$(ls -A)"
+            umask 077
+            mkdir Album .gallerygo .gallerygo/tmp .gallerygo/variants
+            cp /seed/first.png /seed/oriented.jpg Album/
+            echo fixture > .mounted
+            chmod 0444 .mounted Album/*
+            chmod 0555 Album .
+            chmod 0500 .gallerygo
+        """, seed)
+        before = offline(snapshot)
+        served = run(image, directory, embedded, previews=True, browser=None, volume=volume, inputs=inputs)
+        assert offline(snapshot) == before, "Source metadata or original bytes changed"
+        files = offline("find . -not -type d -print").splitlines()
+        variants = [f for f in files if f.startswith("./.gallerygo/variants/") and f.endswith(".webp")]
+        assert len(variants) == 4 and set(files) - set(variants) == {
+            "./.mounted", "./Album/first.png", "./Album/oriented.jpg"}, files
+        hashes = offline("find .gallerygo/variants -type f -name '*.webp' -exec sha256sum {} +")
+        assert sorted(line.split()[0] for line in hashes.splitlines()) == served
+    finally:
+        verify()
+        docker("volume", "rm", volume)
+    mode = "embedded" if embedded else "standalone"
+    print(f"PASS ({mode}): default 65532:65532, read-only volume, four protected WebPs and unchanged originals")
+
+
+def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compose):
     pages = browser == "--browser-pages"
     mixed = browser == "--browser-mixed"
-    source = directory / "source"
     album = source if pages else source / "Album"
+    marker, gallery = source / ".mounted", source / ".gallerygo"
     album.mkdir(parents=True)
-    marker = source / ".mounted"
     marker.write_bytes(b"isolated container source marker")
     inputs = {"first.png": png(12, 7), "second.png": png(13, 7),
               "animation.gif": animated_gif(), "animation.apng": animated_png(), "animation.webp": animated_webp()}
-    uid, gid = (os.getuid(), os.getgid()) if previews else (65532, 65532)
-    mounts = []
-    gallery = source / ".gallerygo"
+    mounts = ["--mount", f"type=bind,src={source},dst=/source,readonly"]
     if previews:
-        if not uid or "," in str(directory):
+        if not os.getuid() or "," in str(source):
             raise SystemExit("preview check requires a non-root user and a local mount path without commas")
         if pages:
             inputs = {f"Album {i:02d}/photo.png": png(i + 10, 7) for i in range(1, 31)}
@@ -704,7 +772,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         if embedded and not browser and not compose:
             (gallery / "tmp").chmod(0o500)  # Restore only after observing failed jobs.
         gallery.chmod(0o500)
-        mounts = ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
+        mounts += ["--mount", f"type=bind,src={gallery},dst=/source/.gallerygo"]
     if compose:
         inputs = {"first.png": png(12, 7), "oriented.jpg": oriented_jpeg()}
     if upgrade_from:
@@ -725,6 +793,22 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
     marker.chmod(0o444)
     album.chmod(0o555)
     source.chmod(0o555)
+    return inputs, before, mounts, album, marker, gallery
+
+
+def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False,
+        volume=None, inputs=None):
+    source = directory / "source"
+    if volume:
+        uid, gid = 65532, 65532
+        user = []  # Exercise the shipping image's USER without an override.
+        mounts = ["--mount", f"type=volume,src={volume},dst=/source,readonly,volume-nocopy",
+                  "--mount", f"type=volume,src={volume},dst=/source/.gallerygo,volume-subpath=.gallerygo,volume-nocopy"]
+    else:
+        uid, gid = (os.getuid(), os.getgid()) if previews else (65532, 65532)
+        user = ["--user", f"{uid}:{gid}"]
+        inputs, before, mounts, album, marker, gallery = prepare_bind_source(
+            source, embedded, previews, browser, upgrade_from, compose)
     certificate, key = directory / "tls.pem", directory / "tls.key"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-keyout", str(key), "-out", str(certificate), "-days", "1",
@@ -773,20 +857,20 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             elif compose:
                 print("PASS: Compose bootstrap, embedded and standalone scans, retained session and media, logout")
             elif upgrade_from:
-                assert private.stat().st_ino == before["linked.png"].st_ino
+                assert (gallery / "variants" / "fixture.png").stat().st_ino == before["linked.png"].st_ino
                 print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan, hard-link denial, "
                       "legacy cookie replacement and logout")
             else:
                 print("PASS: named-volume restart, isolated offline restore, old-session denial and retained rating")
             return
         container = docker(
-            "run", "--detach", "--rm", "--pull=never", "--read-only", "--user", f"{uid}:{gid}",
+            "run", "--detach", "--rm", "--pull=never", "--read-only", *user,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
             "--pids-limit", "128", "--memory", "512m", "--cpus", "2",
             "--tmpfs", f"/data:uid={uid},gid={gid},mode=0700",
             "--tmpfs", f"/cache:uid={uid},gid={gid},mode=0700",
             "--tmpfs", "/tmp:noexec,nosuid,size=64m",
-            "--mount", f"type=bind,src={source},dst=/source,readonly", *mounts,
+            *mounts,
             "--mount", f"type=bind,src={config},dst=/app/config/integration.yaml,readonly",
             "--publish", "127.0.0.1::8080", "--entrypoint", "/bin/sh", image, "-ec",
             "gallerygo migrate --config /app/config/integration.yaml && "
@@ -799,6 +883,11 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         assert info["HostConfig"]["ReadonlyRootfs"] is True
         assert info["HostConfig"]["CapDrop"] == ["ALL"]
         assert any(mount["Destination"] == "/source" and mount["RW"] is False for mount in info["Mounts"])
+        if volume:
+            mounted = {m["Destination"]: m for m in info["Mounts"]}
+            for path in ("/source", "/source/.gallerygo"):
+                assert mounted[path]["Type"] == "volume" and mounted[path]["Name"] == volume
+            assert docker("exec", container, "/bin/sh", "-ec", 'echo "$(id -u):$(id -g)"') == "65532:65532"
         proxy.backend_port = int(info["NetworkSettings"]["Ports"]["8080/tcp"][0]["HostPort"])
         probe = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         live_deadline = time.monotonic() + 30
@@ -831,6 +920,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         docker("exec", "-i", container, "gallerygo", "bootstrap-admin", "--config",
                "/app/config/integration.yaml", "--username", "owner", "--password-stdin", input=secret + "\n")
         if browser:
+            pages = browser == "--browser-pages"
+            mixed = browser == "--browser-mixed"
             fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
                        "mixed": mixed, "pages": pages, "fixtureRoot": str(directory.resolve()),
                        "device": "Desktop Chrome" if embedded else "Pixel 7"}
@@ -852,7 +943,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         }, status=201)
         initial = api.scan(registration["id"])
         assert initial["attempts"] == 1 and initial["succeeded"] == 3 * len(inputs) and initial["total_known"] is True, initial
-        if previews and embedded:
+        if previews and embedded and not volume:
             deadline = time.monotonic() + 20
             while True:
                 failed, _ = api.request("GET", "/admin/jobs?status=failed")
@@ -871,6 +962,20 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         media, _ = api.request("GET", f"/albums/{album_id}/media")
         assert len(media["items"]) == len(inputs), media
         identities = {item["file_name"]: (item["id"], item["revision"]) for item in media["items"]}
+        if volume:
+            assert identities.keys() == inputs.keys()
+            doctor = json.loads(docker("exec", container, "gallerygo", "doctor", "--image-storage",
+                                       "--config", "/app/config/integration.yaml"))
+            assert doctor["image_storage"] == [{"root_name": "fixture", "state": "observed"}]
+            urls = check_previews(api, API(origin, certificate), identities, expected_count=4)
+            hashes = sorted(hashlib.sha256(api.request("GET", url, raw=True)[0]).hexdigest() for url in urls)
+            for name, (media_id, _) in identities.items():
+                assert api.request("GET", f"/media/{media_id}/original", raw=True)[0] == inputs[name]
+            api.request("POST", "/auth/logout", status=204)
+            for url in urls:
+                _, denied = api.request("GET", url, status=401, headers={"Range": "bytes=0-3"})
+                assert "ETag" not in denied and "Content-Range" not in denied
+            return hashes
         assert {item["width"] for item in media["items"]} == {1, 3, 12, 13}
         animation = next(item for item in media["items"] if item["file_name"] == "animation.gif")
         assert (animation["width"], animation["height"], animation["animated"], animation["frame_count"],
@@ -985,10 +1090,11 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         if container:
             # Only this run's ID is stopped; no Compose volume or existing data is used.
             docker("stop", "--time", "10", container)
-        for path in source.rglob("*"):
-            if path.is_dir():
-                path.chmod(0o755)
-        source.chmod(0o755)
+        if not volume:
+            for path in source.rglob("*"):
+                if path.is_dir():
+                    path.chmod(0o755)
+            source.chmod(0o755)
 
 
 def main():
@@ -996,9 +1102,10 @@ def main():
     options = sys.argv[2:]
     upgrade = options[1] if len(options) == 2 and options[0] == "--upgrade-from" else None
     browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-pages"])
-    modes = ([], ["--previews"], *browser_modes, ["--recovery"], ["--compose"], ["--compose-previews"])
+    modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
+             ["--compose"], ["--compose-previews"])
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
-        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --browser | --browser-mixed | "
+        raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
                          "--browser-pages | --compose | --compose-previews | --recovery | --upgrade-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
@@ -1009,6 +1116,11 @@ def main():
         return
     for embedded in (True, False):
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-ingest-") as temporary:
+            if options == ["--default-user-previews"]:
+                if "," in temporary or not __debug__:
+                    raise SystemExit("require an unambiguous mount path and enabled verification assertions")
+                default_user_previews(image, Path(temporary), embedded)
+                continue
             browser = options[0] if options in browser_modes else None
             if (options == ["--compose-previews"] or browser) and not __debug__:
                 raise SystemExit("require enabled verification assertions")

@@ -240,6 +240,21 @@ retries](../docs/workers.md#opt-in-image-previews). No cache fallback is used.
 To exercise both worker modes with ephemeral data and the invoking non-root UID
 instead of the default UID, run `python3 -I tests/integration/docker_ingest.py gallerygo:local --previews`.
 
+To check the image's default `65532:65532` without changing host ownership, run:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --default-user-previews
+```
+
+This requires a local Docker Engine with `volume-subpath` support. For each
+worker mode, the test seeds a new local named volume with a tiny JPEG and PNG,
+then mounts it read-only at `/source`. Only the same volume's `.gallerygo`
+subdirectory is mounted writable within the source. The test checks protected
+HTTPS reads and denial after logout. After stopping the server, it reopens the
+volume read-only, compares all four WebP hashes to the responses, checks the
+originals and removes its test volume. This does not verify ownership or mount
+behavior on your deployment's bind paths. Test those separately.
+
 For the browser check, install the repository's pinned Node dependencies and
 Playwright Chromium on the test host. With a local image and a non-root user
 who can run sandboxed Chromium, run:
