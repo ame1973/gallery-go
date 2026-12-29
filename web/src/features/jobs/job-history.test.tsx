@@ -181,6 +181,49 @@ describe('administrative job history', () => {
     },
   );
 
+  it('explains failed scans and links to localized diagnostics without exposing raw messages', async () => {
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
+      if (url.pathname.endsWith('/issues'))
+        return Response.json({
+          ...emptyPage,
+          items: [{ ...issue, error_code: 'CODEC_UNAVAILABLE', message: '/private/secret' }],
+        });
+      if (url.pathname.endsWith(job.id)) return Response.json({ ...job, status: 'failed' });
+      return history(url);
+    });
+    renderPage('/admin/jobs/job.with.dot/details');
+    const jump = await screen.findByRole('link', { name: 'View scan diagnostics' });
+    expect(jump).toHaveAttribute('href', '#issues-title');
+    expect(screen.getByText(/Some files may still have been indexed/)).toBeInTheDocument();
+    expect(screen.getByText(/This format is unsupported/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    expect(jump).toHaveTextContent('查看掃描診斷');
+    expect(screen.getByText(/部分檔案可能已建立索引/)).toBeInTheDocument();
+    expect(screen.getByText(/不支援此格式/)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    expect(jump).toHaveTextContent('查看扫描诊断');
+    expect(screen.getByText(/部分文件可能已建立索引/)).toBeInTheDocument();
+    expect(screen.getByText(/不支持此格式/)).toBeInTheDocument();
+    expect(screen.queryByText('/private/secret')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['scan', 'running', true],
+    ['scan', 'failed', false],
+    ['variant_still', 'failed', true],
+  ] as const)('omits the diagnostic jump for %s / %s / issues=%s', async (kind, status, issues) => {
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(admin);
+      if (url.pathname.endsWith(job.id)) return Response.json({ ...job, kind, status });
+      if (!issues && url.pathname.endsWith('/issues')) return Response.json(emptyPage);
+      return history(url);
+    });
+    renderPage('/admin/jobs/job.with.dot/details');
+    await screen.findByRole('heading', { name: 'Scan diagnostics' });
+    expect(screen.queryByRole('link', { name: 'View scan diagnostics' })).not.toBeInTheDocument();
+  });
+
   it('distinguishes failed image previews from scan results', async () => {
     const preview = { ...job, kind: 'variant_still', status: 'failed', error_code: 'IO_ERROR' };
     installFetch((url) =>

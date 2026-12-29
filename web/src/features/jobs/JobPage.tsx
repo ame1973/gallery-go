@@ -131,6 +131,19 @@ export function JobPage() {
               <Kind kind={query.data.job.kind} />{' '}
               <span className="job-id">{query.data.job.id}</span>
             </h2>
+            {query.data.job.kind === 'scan' && query.data.job.status === 'failed' && (
+              <p>
+                <FormattedMessage id="jobs.failedScan" />
+                {query.data.issues.items.length > 0 && (
+                  <>
+                    {' '}
+                    <a href="#issues-title">
+                      <FormattedMessage id="jobs.viewIssues" />
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
             {query.data.job.status === 'running' && query.data.job.cancel_requested && (
               <p role="status">
                 <FormattedMessage id="jobs.cancellationPending" />
@@ -236,7 +249,7 @@ export function JobPage() {
             />
           </section>
           <section className="job-section" aria-labelledby="issues-title">
-            <h2 id="issues-title">
+            <h2 id="issues-title" tabIndex={-1}>
               <FormattedMessage id="jobs.issues" />
             </h2>
             <p>

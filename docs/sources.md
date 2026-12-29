@@ -131,10 +131,11 @@ active request can refer to the same job. The worker still has to execute the jo
 and the result may fail. A source's last healthy observation is not a completed
 inventory.
 
-If a scan reports **Failed**, open its **Scan diagnostics** to inspect individual
-source-relative entries and safe error codes, such as `INVALID_MEDIA` for an invalid
-image. Successful entries may still have been indexed; a failed overall job must not
-be presented as an entirely successful scan. Diagnostics are administrator-only
+If a scan reports **Failed** and the job page lists issues, select **View scan
+diagnostics** to jump to the affected entries. `INVALID_MEDIA` means the input
+could not be validated. `CODEC_UNAVAILABLE` can mean an unsupported format (such
+as BigTIFF) or an unavailable decoder. Neither code means the file was deleted.
+Other images may still appear in **Albums**. Diagnostics are administrator-only
 historical records, not proof of current source health. Check any affected originals
 and backups before deciding how to proceed; GalleryGo does not modify or delete
 originals. Indexed image metadata does not mean that a preview was generated.

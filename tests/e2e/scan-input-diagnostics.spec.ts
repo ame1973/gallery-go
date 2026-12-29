@@ -38,21 +38,25 @@ function jpegWithOrientation(): Buffer {
 }
 
 diagnosticsTest(
-  'real scans expose corrupt JPEG diagnostics without modifying the source',
+  'real scans distinguish unsupported and corrupt inputs without modifying the source',
   async ({ account, administrator, isolatedServer, page, request }) => {
     diagnosticsTest.setTimeout(75_000);
     const pngPath = isolatedServer.scanSource;
     if (pngPath === null) throw new Error('Missing isolated scan source');
     const jpegPath = join(dirname(pngPath), 'oriented.jpg');
     const corruptPath = join(dirname(pngPath), 'broken.jpg');
-    const jpeg = jpegWithOrientation();
-    const corrupt = Buffer.from('not a valid JPEG');
-    await writeFile(jpegPath, jpeg, { flag: 'wx', mode: 0o400 });
-    await writeFile(corruptPath, corrupt, { flag: 'wx', mode: 0o400 });
-    const png = await readFile(pngPath);
-    const before = await Promise.all(
-      [pngPath, jpegPath, corruptPath].map((name) => stat(name, { bigint: true })),
-    );
+    const unsupportedPath = join(dirname(pngPath), 'unsupported.tiff');
+    // Little-endian BigTIFF header (version 43), not a classic TIFF.
+    const inputs = [
+      { path: pngPath, bytes: await readFile(pngPath) },
+      { path: jpegPath, bytes: jpegWithOrientation() },
+      { path: corruptPath, bytes: Buffer.from('not a valid JPEG') },
+      { path: unsupportedPath, bytes: Buffer.from('49492b00080000000000000000000000', 'hex') },
+    ];
+    for (const entry of inputs.slice(1)) {
+      await writeFile(entry.path, entry.bytes, { flag: 'wx', mode: 0o400 });
+    }
+    const before = await Promise.all(inputs.map(({ path }) => stat(path, { bigint: true })));
     const { api } = administrator;
 
     await page.goto('/login');
@@ -109,16 +113,25 @@ diagnosticsTest(
         { timeout: 25_000, intervals: [100, 250, 500] },
       )
       .toBe('failed');
-    expect(result.failed).toBeGreaterThan(0);
+    expect(result.failed).toBe(2);
+    expect(result.done).toBe(result.total);
     expect(result.total_known).toBe(true);
     await page.getByRole('link', { name: 'View scan job' }).click();
     await expect(page.getByText('Failed', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(/Some files may still have been indexed/)).toBeVisible();
+    const jump = page.getByRole('link', { name: 'View scan diagnostics' });
+    await jump.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Scan diagnostics' })).toBeFocused();
     const issues = page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'Scan diagnostics' }) });
-    await expect(issues.getByText('Album/broken.jpg')).toBeVisible();
-    await expect(issues.getByText('INVALID_MEDIA')).toBeVisible();
-    await expect(issues.getByText('The input media could not be validated.')).toBeVisible();
+    const broken = issues.getByRole('listitem').filter({ hasText: 'Album/broken.jpg' });
+    await expect(broken.getByText('INVALID_MEDIA')).toBeVisible();
+    await expect(broken.getByText('The input media could not be validated.')).toBeVisible();
+    const unsupported = issues.getByRole('listitem').filter({ hasText: 'Album/unsupported.tiff' });
+    await expect(unsupported.getByText('CODEC_UNAVAILABLE')).toBeVisible();
+    await expect(unsupported.getByText(/This format is unsupported/)).toBeVisible();
     await expect(issues).not.toContainText(dirname(dirname(pngPath)));
 
     const issuesPath = `/api/v2/admin/jobs/${job.id}/issues`;
@@ -161,12 +174,9 @@ diagnosticsTest(
     expect(variants.status()).toBe(200);
     expect(await variants.json()).toMatchObject({ items: [] });
 
-    for (const [index, entry] of [
-      { path: pngPath, bytes: png },
-      { path: jpegPath, bytes: jpeg },
-      { path: corruptPath, bytes: corrupt },
-    ].entries()) {
+    for (const [index, entry] of inputs.entries()) {
       const after = await stat(entry.path, { bigint: true });
+      expect(after.ino).toBe(before[index]!.ino);
       expect(after.mode).toBe(before[index]!.mode);
       expect(after.size).toBe(before[index]!.size);
       expect(after.mtimeNs).toBe(before[index]!.mtimeNs);
