@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { expect } from './fixtures';
+import { expect, reopenAdminPage } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
@@ -45,7 +45,8 @@ isolatedTest(
     );
     await page.getByRole('button', { name: 'Create account' }).click();
     await refresh;
-    await expect(page.getByLabel('Account password', { exact: true })).toBeVisible();
+    await reopenAdminPage(page);
+    await expect(page.getByLabel('Account password', { exact: true })).toHaveValue('');
     expect(writes).toHaveLength(0);
 
     await fill();

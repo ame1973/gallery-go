@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-type User = components['schemas']['User'];
+type User = components['schemas']['AuthenticatedUser'];
 type Job = components['schemas']['Job'];
 type Attempt = components['schemas']['JobAttempt'];
 type Issue = components['schemas']['JobIssue'];
@@ -17,6 +17,7 @@ const admin: User = {
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -509,20 +510,15 @@ describe('administrative job history', () => {
     await waitFor(() => expect(release).toBeDefined());
     current = other;
     act(() => client.setQueryData(['auth', 'me'], other));
-    expect(await screen.findByRole('link', { name: 'View job admin-b-job' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
     await act(async () => release!());
-    expect(screen.getByRole('link', { name: 'View job admin-b-job' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'View job admin-a-job' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /View job/ })).not.toBeInTheDocument();
     hold = false;
     current = admin;
-    act(() => client.setQueryData(['auth', 'me'], admin));
-    expect(await screen.findByRole('link', { name: 'View job admin-a-job' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'View job admin-b-job' })).not.toBeInTheDocument();
-    current = reader;
-    act(() => client.setQueryData(['auth', 'me'], reader));
-    expect(
-      await screen.findByText('Administrator access is required to view job history.'),
-    ).toBeInTheDocument();
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['auth', 'me'] });
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The current account changed');
     expect(screen.queryByRole('link', { name: /View job/ })).not.toBeInTheDocument();
   });
 

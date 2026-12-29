@@ -32,9 +32,12 @@ export function RequireSession({
   externalStatus: SessionHintStatus;
   retryExternal: () => void;
 }) {
-  const gallery = /^\/(albums|people|inspect)(\/|$)/i.test(useLocation().pathname);
+  const { pathname } = useLocation();
+  const gallery = /^\/(albums|people|inspect)(\/|$)/i.test(pathname);
+  // Account security is the explicit destination for inspecting the current login.
+  const pinLogin = !/^\/settings\/security\/*$/i.test(pathname);
   const [restore, setRestore] = useState<ReturnCheck | null>(null);
-  const [galleryLogin, setGalleryLogin] = useState<
+  const [pageLogin, setPageLogin] = useState<
     Pick<SessionActor, 'id' | 'session_id'> | 'changed' | null
   >(null);
   const masked = restore?.phase === 'hidden' || restore?.phase === 'checking';
@@ -119,14 +122,13 @@ export function RequireSession({
     );
   if (!data) return <Navigate to="/login" replace />;
   // Keep the first login across refreshes, including a hint that temporarily
-  // removes the outlet. A replacement must never mount its own gallery reads.
+  // removes the outlet. A replacement must never mount its own private reads.
   const changed =
-    gallery &&
+    pinLogin &&
     (!validSessionActor(data) ||
-      galleryLogin === 'changed' ||
-      (galleryLogin &&
-        (galleryLogin.id !== data.id || galleryLogin.session_id !== data.session_id)));
-  if (changed && galleryLogin !== 'changed') setGalleryLogin('changed');
+      pageLogin === 'changed' ||
+      (pageLogin && (pageLogin.id !== data.id || pageLogin.session_id !== data.session_id)));
+  if (changed && pageLogin !== 'changed') setPageLogin('changed');
   if (changed || (restore && !matches(restore.actor, data))) {
     return (
       <main>
@@ -140,11 +142,9 @@ export function RequireSession({
     );
   }
   if (restore?.phase === 'verify') setRestore(null);
-  if (!gallery) {
-    if (galleryLogin) setGalleryLogin(null);
-    return <Outlet context={data} />;
-  }
-  if (!galleryLogin) setGalleryLogin({ id: data.id, session_id: data.session_id });
+  if (!pinLogin && pageLogin) setPageLogin(null);
+  if (pinLogin && !pageLogin) setPageLogin({ id: data.id, session_id: data.session_id });
+  if (!gallery) return <Outlet context={data} />;
   // Keep in-memory rating recovery mounted, but inaccessible during verification.
   return (
     <>

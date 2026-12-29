@@ -377,6 +377,20 @@ describe('regular account status page', () => {
     expect(app.writes()).toHaveLength(1);
   });
 
+  it('closes a pending confirmation when the administrator login is replaced', async () => {
+    const app = setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+    await screen.findByRole('alertdialog');
+    const before = app.fetch.mock.calls.length;
+    act(() => app.client.setQueryData(['auth', 'me'], { ...admin, session_id: 'replacement' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(reader.username)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disable account' })).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls).toHaveLength(before);
+    expect(app.writes()).toHaveLength(0);
+  });
+
   it('ignores success from an old administrator session', async () => {
     const app = setup();
     await confirmDisable();

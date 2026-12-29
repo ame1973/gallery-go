@@ -89,6 +89,17 @@ export async function signIn(page: Page, account: Account, password = account.pa
   await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
 }
 
+export async function reopenAdminPage(page: Page) {
+  const previous = new URL(page.url());
+  expect(previous.pathname).toMatch(/^\/admin\//);
+  await expect(page.getByRole('alert')).toContainText('The current account changed');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('main').locator('form')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Check current session' }).click();
+  await expect(page.getByText('Signed in as e2e-owner')).toBeVisible();
+  await page.goto(previous.pathname + previous.search);
+}
+
 export function isSessionCookie({ name }: { name: string }) {
   return /^__Host-gallerygo_session(?:-[0-9a-f]{32})?$/.test(name);
 }

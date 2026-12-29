@@ -4,14 +4,15 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser, User } from '../auth/api';
 
-const admin: User = {
+const admin: AuthenticatedUser = {
   id: 'admin-a',
   username: 'owner',
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -32,7 +33,13 @@ const second: User = {
   version: 2,
   download_original: true,
 };
-const otherAdmin: User = { ...admin, id: 'admin-b', username: 'otheradmin', scope_id: 'scope-b' };
+const otherAdmin: AuthenticatedUser = {
+  ...admin,
+  id: 'admin-b',
+  username: 'otheradmin',
+  scope_id: 'scope-b',
+  session_id: 'session-b',
+};
 const emptyPage = { items: [], has_more: false, next_cursor: null };
 const expectedUser = 'X-GalleryGo-Expected-User';
 const expectedScope = 'X-GalleryGo-Expected-Scope';
@@ -268,11 +275,10 @@ describe('read-only administrative accounts', () => {
     await waitFor(() => expect(releaseOld).toBeDefined());
     current = otherAdmin;
     act(() => client.setQueryData(['auth', 'me'], current));
-    await waitFor(() => expect(releaseNew).toBeDefined());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
     await act(async () => releaseOld(bound({ ...emptyPage, items: [second] }, admin)));
     expect(screen.queryByText('second')).not.toBeInTheDocument();
-    await act(async () => releaseNew(bound(emptyPage, otherAdmin)));
-    expect(await screen.findByText('No accounts are available on this page.')).toBeInTheDocument();
+    expect(releaseNew).toBeUndefined();
   });
 
   it.each(['missing', 'wrong-account', 'wrong-scope'])(
@@ -315,7 +321,7 @@ describe('read-only administrative accounts', () => {
       if (status === 401)
         expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
       if (status === 403)
-        expect(await screen.findByText(/Administrator access is required/)).toBeInTheDocument();
+        expect(await screen.findByText(/The current account changed/)).toBeInTheDocument();
       if (status === 409) expect(current?.scope_id).toBe('new-scope');
     },
   );

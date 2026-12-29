@@ -197,7 +197,8 @@ describe('source reachability control', () => {
 
   it('does not offer a check without a complete authenticated session', async () => {
     const app = setup({ user: { ...admin, session_id: '' } });
-    expect(await screen.findByText(/A secure check is unavailable/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(app.fetch.mock.calls).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Check reachability' })).not.toBeInTheDocument();
     expect(app.writes()).toHaveLength(0);
   });
@@ -240,6 +241,18 @@ describe('source reachability control', () => {
     await app.finish(Response.json(checked, { headers: { ETag: checked.etag! } }));
     expect(await screen.findByText(/The account or source changed/)).toBeInTheDocument();
     expect(screen.queryByText(/Check recorded/)).not.toBeInTheDocument();
+  });
+
+  it('closes source details instead of reopening them for another administrator', async () => {
+    const app = setup();
+    await screen.findByRole('button', { name: 'Check reachability' });
+    const before = app.fetch.mock.calls.length;
+    app.setUser({ ...admin, id: 'other-admin', session_id: 'other-session' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByText(initial.root_name)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start full scan' })).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls).toHaveLength(before);
+    expect(app.writes()).toHaveLength(0);
   });
 
   it('does not apply an old completion after a session change', async () => {

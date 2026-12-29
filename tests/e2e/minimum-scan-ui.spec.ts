@@ -10,7 +10,7 @@ import {
   unlink,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { expect, signIn } from './fixtures';
+import { expect, reopenAdminPage, signIn } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
@@ -85,7 +85,8 @@ isolatedTest(
     await page.getByLabel('Library name').fill('Isolated real scan');
     await page.getByRole('button', { name: 'Create library', exact: true }).click();
     await librarySessionRefresh;
-    await expect(page.getByLabel('Library name')).toBeVisible();
+    await reopenAdminPage(page);
+    await expect(page.getByLabel('Library name')).toHaveValue('');
     expect(libraryWrites).toHaveLength(0);
 
     await page.getByLabel('Library name').fill('Isolated real scan');
@@ -128,6 +129,7 @@ isolatedTest(
     );
     await page.getByRole('button', { name: 'Register source', exact: true }).click();
     await sourceSessionRefresh;
+    await reopenAdminPage(page);
     await expect(page.getByLabel('Declared source')).toBeVisible();
     expect(sourceWrites).toHaveLength(0);
 
@@ -189,6 +191,7 @@ isolatedTest(
     );
     await page.getByRole('button', { name: 'Check reachability' }).click();
     await checkSessionRefresh;
+    await reopenAdminPage(page);
     await expect(page.getByRole('button', { name: 'Check reachability' })).toBeVisible();
     expect(checkWrites).toHaveLength(1);
 
@@ -232,6 +235,7 @@ isolatedTest(
     );
     await page.getByRole('button', { name: 'Start full scan' }).click();
     await sessionRefresh;
+    await reopenAdminPage(page);
     await expect(page.getByRole('button', { name: 'Start full scan' })).toBeVisible();
     expect(scanRequests).toHaveLength(0);
 

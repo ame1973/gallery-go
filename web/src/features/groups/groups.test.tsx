@@ -4,14 +4,15 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser, User } from '../auth/api';
 
-const admin: User = {
+const admin: AuthenticatedUser = {
   id: 'admin-a',
   username: 'owner',
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -278,6 +279,13 @@ describe('read-only administrative groups', () => {
       const client = renderPage(path);
       await waitFor(() => expect(releaseOld).toBeDefined());
       act(() => client.setQueryData(['auth', 'me'], next));
+      if (next.id !== admin.id) {
+        expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+        await act(async () => releaseOld(bound(body)));
+        expect(releaseNew).toBeUndefined();
+        expect(screen.queryByText(group.name)).not.toBeInTheDocument();
+        return;
+      }
       await waitFor(() => expect(releaseNew).toBeDefined());
       await act(async () => releaseOld(bound(body)));
       expect(screen.queryByText(group.name)).not.toBeInTheDocument();

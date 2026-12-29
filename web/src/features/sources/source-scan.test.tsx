@@ -301,7 +301,8 @@ describe('source scan controls', () => {
 
   it('requires a complete authenticated session before offering a scan', async () => {
     const app = setup(source, { ...admin, session_id: '' });
-    expect(await screen.findByText(/The account or source changed/)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(app.fetch.mock.calls).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Start full scan' })).not.toBeInTheDocument();
     expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(0);
   });

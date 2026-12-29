@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect } from './fixtures';
+import { expect, reopenAdminPage } from './fixtures';
 import { isolatedTest } from './isolated-fixtures';
 import type { components } from '../../web/src/lib/api/schema';
 
@@ -68,6 +68,7 @@ isolatedTest(
     );
     await dialog.getByRole('button', { name: 'Confirm disable' }).click();
     await sessionRefresh;
+    await reopenAdminPage(page);
     expect(writes).toHaveLength(0);
     await expect(disable).toBeEnabled();
     expect(await (await api.get(userPath)).json()).toMatchObject({ active: true });

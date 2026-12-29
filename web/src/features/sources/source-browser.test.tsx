@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-type User = components['schemas']['User'];
+type User = components['schemas']['AuthenticatedUser'];
 type Source = components['schemas']['Source'];
 
 const admin: User = {
@@ -15,6 +15,7 @@ const admin: User = {
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };
@@ -363,6 +364,12 @@ describe('administrative source browser', () => {
     ).toBeInTheDocument();
     current = next;
     act(() => client.setQueryData(['auth', 'me'], current));
+    if (next.id !== admin.id) {
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText('Family archive')).not.toBeInTheDocument();
+      expect(release).toBeUndefined();
+      return;
+    }
     await waitFor(() => expect(release).toBeDefined());
     expect(screen.queryByText('Family archive')).not.toBeInTheDocument();
     await act(async () => release(Response.json(emptyPage)));

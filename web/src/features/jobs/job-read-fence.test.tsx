@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-type User = components['schemas']['User'];
+type User = components['schemas']['AuthenticatedUser'];
 type Job = components['schemas']['Job'];
 
 const admin: User = {
@@ -15,6 +15,7 @@ const admin: User = {
   role: 'admin',
   active: true,
   scope_id: 'scope-a',
+  session_id: 'session-a',
   version: 1,
   download_original: false,
 };

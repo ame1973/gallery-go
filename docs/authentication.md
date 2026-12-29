@@ -164,10 +164,12 @@ keeps the old route closed. Select **Check current session** to load account
 security separately. A failed check offers a retry; a confirmed signed-out state
 returns to sign-in. Unsaved form entries in the removed view are not preserved.
 
-While browsing albums, people or media, the gallery remembers the account and
-session that opened it. If a session refresh observes a different login, even
-for the same account, the gallery closes instead of loading that login's data.
-Choose **Check current session** and reopen the gallery from account security.
+Gallery and administration pages remember the account and session that opened
+them. If a session refresh observes a different login, even for the same
+account, the page closes instead of loading that login's data. This discards
+unsaved input and open confirmations, but cannot undo an already submitted
+request. Choose **Check current session**, verify the account and reopen the
+page. Check for an existing result before repeating an action.
 Permission changes within a continuously visible, unchanged login still refresh
 scope-specific data. A switch is not detected until the browser observes it;
 the normal 60-second session poll is not a guarantee of immediate detection.
