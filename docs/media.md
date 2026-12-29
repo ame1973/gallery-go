@@ -233,9 +233,21 @@ file, but that file alone cannot authorize a read.
 
 New source-local records use `.gallerygo/` followed by the canonical variant
 key in the existing private storage column. Legacy keys beginning `variants/`
-remain cache-only. There is no lookup across roots, automatic conversion or
-schema change. Earlier readers reject the new keys. The public variant URL and
-response fields are unchanged.
+remain cache-only. There is no lookup across roots or automatic conversion.
+Earlier readers reject the new keys. The public variant URL and response fields
+are unchanged.
+
+**Upgrade through `0041`:** existing separate-cache image records are withheld
+from variant lists and content reads, including for administrators. Cached bytes
+and the original can each match their recorded hash without proving that one
+was generated from the other. A full rescan cannot supply that evidence. Saved
+URLs return 404 without validators. A withheld version cannot hide an eligible
+lower version of the same preset. The migration preserves files, rows, status
+and uniqueness constraints. A conflicting revision, preset and version can
+therefore still prevent source-local publication. Do not delete rows or files,
+clear the review flag or move an old cache into `.gallerygo/`. There is no
+automatic repair or release from review. Source-local records and non-image
+video variants retain their normal checks.
 
 Source-local content requires a healthy, configured source. The reader checks
 the indexed original and its digest, mount layout, private file identity and
@@ -774,7 +786,7 @@ Range request produces 206.
 ## Availability, cancellation, and deployment
 
 A source outage returns `503 SOURCE_UNAVAILABLE` for originals and
-`503 VARIANT_UNAVAILABLE` for both source-local and legacy cache previews. A
+`503 VARIANT_UNAVAILABLE` for both source-local and eligible legacy cache previews. A
 missing or inconsistent variant file also returns `503 VARIANT_UNAVAILABLE`.
 The index, READY metadata and files are retained. An entry withheld by the
 scan visibility rule instead returns 404, including for metadata. Restore the source and marker,

@@ -1795,7 +1795,7 @@ paths:
     get:
       operationId: listVariants
       summary: List latest ready presets for the current media revision
-      description: URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants and other revisions are not advertised. Unverified source entries return 404. For verified entries READY metadata can remain visible while content is unavailable; the list does not verify files. Offline downloads remain disabled.
+      description: URLs are canonical session-protected endpoints, not public or expiring bearer capabilities. Failed and retired variants, other revisions and separate-cache images withheld by migration 0041 are not advertised. Withheld images cannot displace eligible presets and remain hidden after rescans. Unverified source entries return 404. For verified entries READY metadata can remain visible while content is unavailable; the list does not verify files. Offline downloads remain disabled.
       tags: [Media]
       security: [{ sessionCookie: [] }]
       parameters:
@@ -1831,7 +1831,7 @@ paths:
     get:
       operationId: getVariantContent
       summary: Read an authorized ready variant from the current revision
-      description: Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. Legacy cache reads also require a healthy configured source, readable marker, and matching confined single-linked original up to 64 MiB. An unverifiable source or artifact returns 503 VARIANT_UNAVAILABLE without media validators. Preview access does not grant original download. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
+      description: Authentication, active-account/library checks, group grants, source consistency, and ready/current-revision ownership are checked before any byte or conditional response. Separate-cache images withheld by migration 0041 return 404 without validators, including after rescans. Other legacy cache reads also require a healthy configured source, readable marker, and matching confined single-linked original up to 64 MiB. An unverifiable source or artifact returns 503 VARIANT_UNAVAILABLE without media validators. Preview access does not grant original download. When provided, the complete account/scope/revision expectation is rechecked with current authorization before and after artifact verification. Clients omitting all expectations retain existing behavior; these comparisons cannot authorize access or prevent a proxy from removing all query parameters. Only one satisfiable bytes range is supported. Strong ETags are the validators; HTTP-date If-Range values result in a full 200 response because Last-Modified is omitted. No source/cache directory is publicly mounted.
       tags: [Media]
       security: [{ sessionCookie: [] }]
       parameters:
@@ -1851,7 +1851,7 @@ paths:
     head:
       operationId: headVariantContent
       summary: Inspect authorized current-variant headers without a body
-      description: Runs the same authorization and file validation as GET. Range is ignored for HEAD; full representation headers or a conditional status are returned without media bytes.
+      description: Runs the same authorization and file validation as GET. Separate-cache images withheld by migration 0041 return 404 without validators. Range is ignored for HEAD; full representation headers or a conditional status are returned without media bytes.
       tags: [Media]
       security: [{ sessionCookie: [] }]
       parameters:

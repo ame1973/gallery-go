@@ -89,6 +89,39 @@ func TestMediaHTTPLegacyPreviewRequiresSafeSource(t *testing.T) {
 	}
 }
 
+func TestLegacyPreviewPendingReviewHiddenFromHTTP(t *testing.T) {
+	f := protectedMedia(t)
+	w := mediaRequest(f.reader, "GET", f.variantURL, nil)
+	etag := w.Header().Get("ETag")
+	if w.Code != 200 || etag == "" {
+		t.Fatal("expected readable fixture", w.Code)
+	}
+	if _, err := f.db.Exec(`UPDATE media_variants SET cache_review_required=1 WHERE id='protected-variant'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range []adminClient{f.reader, f.admin} {
+		list := mediaRequest(client, "GET", "/api/v2/media/protected/variants", nil)
+		if list.Code != 200 || !strings.Contains(list.Body.String(), `"items":[]`) || strings.Contains(list.Body.String(), f.hash) {
+			t.Fatal("cache metadata visible", list.Code)
+		}
+		for _, method := range []string{"GET", "HEAD"} {
+			for _, headers := range []http.Header{nil, {"Range": {"bytes=0-3"}}, {"If-None-Match": {etag}}} {
+				w := mediaRequest(client, method, f.variantURL, headers)
+				expectCode(t, w, 404, "NOT_FOUND")
+				if w.Header().Get("ETag") != "" || w.Header().Get("Content-Range") != "" || w.Header().Get("Content-Disposition") != "" || strings.Contains(w.Body.String(), f.hash) {
+					t.Fatal("withheld preview disclosed headers or hash")
+				}
+			}
+		}
+	}
+	if w := mediaRequest(f.reader, "GET", f.originalURL, nil); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), f.data) {
+		t.Fatal("original access changed", w.Code)
+	}
+	if data, err := os.ReadFile(f.variant); err != nil || !bytes.Equal(data, f.data) {
+		t.Fatal("cache bytes changed", err)
+	}
+}
+
 func TestUnverifiedSourceMediaHiddenFromHTTP(t *testing.T) {
 	f := protectedMedia(t)
 	if _, err := f.db.Exec(`UPDATE source_entries SET source_verified=0; UPDATE albums SET cover_media_id='protected' WHERE id='media-album'`); err != nil {

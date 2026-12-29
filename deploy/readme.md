@@ -331,8 +331,8 @@ old-index protection and scan behavior are verified with the deployment mounts.
 
 To rehearse the verification upgrade with two **trusted local builds**, use a
 schema 0036 image with the legacy fixed-name session cookie and preview configuration
-support, and the current schema 0040 image with credential-specific cookies and
-login reservation checks.
+support, and the current schema 0041 image with credential-specific cookies,
+login reservation checks and legacy cache image restrictions.
 Supply the new image first:
 
 ```sh
@@ -528,7 +528,10 @@ infer storage or device compatibility from a successful health response.
 2. Stop the application before replacing a foundation build.
 3. Build the new image, run explicit `migrate`, and start it again. Migration
    `0040` adds private login reservation evidence. Browsers with a logout marker
-   must sign in again to replace a pre-upgrade session. Do not strip markers.
+   must sign in again to replace a pre-`0040` session. Do not strip markers.
+   Migration `0041` [withholds old separate-cache images](../docs/media.md#private-source-local-staging)
+   without deleting them. A rescan does not release them. Retain the old cache
+   privately; a reserved preset version can still prevent new publication.
 4. Check `doctor`, readiness, logs, and the browser connection page.
 
 Never edit an applied migration to make its checksum pass. A future or altered

@@ -23,8 +23,9 @@ open an issue asking for a private reporting channel without disclosing the flaw
 - Preview jobs are opt-in. Only the matching nested `.gallerygo/` bind may be
   writable, with writes restricted to `tmp` and `variants`. Source-local reads
   require the original source and never fall back to the separate cache.
-  Legacy ready variants still use that cache but require a verifiable live original
-  up to 64 MiB. Migrations `0037` and `0038` withhold unverified source-entry
+  Migration `0041` withholds pre-existing separate-cache images even after a
+  rescan. Eligible cache reads still require a verifiable live original up to
+  64 MiB. Migrations `0037` and `0038` withhold unverified source-entry
   media and historical path-derived labels until a safe rescan. This does not
   purge history or prove the provenance of cache files. See
   [protected media](docs/media.md) and [container deployment](deploy/readme.md).

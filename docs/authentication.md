@@ -52,9 +52,9 @@ Logout, current-session revocation and administrative self-revocation expire
 only the cookie presented by that request, after successful server-side action.
 
 **Upgrade:** the old `__Host-gallerygo_session` cookie still works on its own.
-Run migrations through `0040` before starting the new server. Existing sessions
+Run all pending migrations before starting the new server. Existing sessions
 without a logout marker retain their normal expiry. If a browser has a marker,
-its pre-upgrade session lacks reservation evidence and requires a fresh sign-in.
+a session from before `0040` lacks reservation evidence and requires a fresh sign-in.
 Update clients that extract a fixed name and proxies that filter or combine
 `Set-Cookie` fields **before** rollout.
 Use an HTTPS cookie jar; do not rename cookies or log their names or values.

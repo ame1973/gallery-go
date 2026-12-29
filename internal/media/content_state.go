@@ -46,7 +46,7 @@ func (s *Service) variantContentStateFor(ctx context.Context, current auth.Sessi
 	err = tx.QueryRowContext(ctx, `SELECT v.storage_path,v.sha256,v.mime,v.size_bytes,m.file_name,v.revision_id,v.preset_key,v.preset_version,m.version,r.version,v.width,v.height
 	 FROM media_variants v JOIN media_revisions r ON r.id=v.revision_id JOIN media m ON m.current_revision_id=r.id AND m.id=r.media_id
 	 JOIN albums a ON a.id=m.album_id JOIN libraries l ON l.id=a.library_id
-	 WHERE `+access.MediaVisible+` AND m.id=? AND v.id=? AND v.status='ready'`, viewer.ID, mediaID, variantID).Scan(&state.storage, &state.hash, &state.contentType, &state.size, &state.name, &state.revision, &state.preset, &state.presetVersion, &state.mediaVersion, &state.revisionVersion, &state.width, &state.height)
+	 WHERE `+access.MediaVisible+` AND m.id=? AND v.id=? AND v.status='ready' AND v.cache_review_required=0`, viewer.ID, mediaID, variantID).Scan(&state.storage, &state.hash, &state.contentType, &state.size, &state.name, &state.revision, &state.preset, &state.presetVersion, &state.mediaVersion, &state.revisionVersion, &state.width, &state.height)
 	if err != nil {
 		return variantContentState{}, err
 	}

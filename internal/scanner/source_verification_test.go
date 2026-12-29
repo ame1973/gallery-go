@@ -109,6 +109,59 @@ func testSourceLabelUpgrade(t *testing.T, override bool) {
 	}
 }
 
+func TestLegacyPreviewUpgradeKeepsCacheHiddenAfterRescan(t *testing.T) {
+	ctx := t.Context()
+	f := inventorySetupBefore(t, "0041_")
+	root := media.SourceRoot{Path: f.rootPath, Marker: ".mounted"}
+	data := publicationPNG(t, 12)
+	original := writeInput(t, root, "Album/safe.png", data)
+	f.publish(t, "full", ".")
+	var id, revision string
+	if err := f.db.QueryRow(`SELECT id,current_revision_id FROM media`).Scan(&id, &revision); err != nil {
+		t.Fatal(err)
+	}
+	// A verified original does not attest to the origin of an old cached image.
+	for _, row := range []struct {
+		id, key, mime, preset string
+		version               int
+	}{
+		{"a-cache", "variants/legacy.webp", "IMAGE/WEBP; test=1", "thumb_320", 2},
+		{"b-local", ".gallerygo/variants/local.webp", "image/webp", "thumb_320", 1},
+		{"c-video", "variants/video.mp4", "video/mp4", "movie", 1},
+	} {
+		if _, err := f.db.Exec(`INSERT INTO media_variants(id,revision_id,preset_key,preset_version,storage_path,mime,size_bytes,sha256,status,created_at)
+		 VALUES(?,?,?,?,?,?,1,?,'ready',0)`, row.id, revision, row.preset, row.version, row.key, row.mime, hashForTest()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := media.New(f.db, f.auth, t.TempDir(), map[string]media.SourceRoot{"fixture": root})
+	for pass := 0; pass < 2; pass++ {
+		if err := store.Migrate(ctx, f.db, migrations.Files); err != nil {
+			t.Fatal(err)
+		}
+		if pass == 1 {
+			f.publish(t, "full", ".")
+		}
+		items, err := service.Variants(ctx, f.owner, id, "", 1)
+		if err != nil || len(items) != 1 || items[0].ID != "b-local" || items[0].RevisionID != revision {
+			t.Fatal("old cache displaced the source-local preset", items, err)
+		}
+		items, err = service.Variants(ctx, f.owner, id, "b-local", 1)
+		if err != nil || len(items) != 1 || items[0].ID != "c-video" {
+			t.Fatal("unrelated video record changed", items, err)
+		}
+		_, err = service.OpenVariant(ctx, f.owner, id, "a-cache")
+		walkError(t, err, sql.ErrNoRows)
+	}
+	var retained int
+	if err := f.db.QueryRow(`SELECT count(*) FROM media_variants WHERE status='ready' AND revision_id=?`, revision).Scan(&retained); err != nil || retained != 3 {
+		t.Fatal("lost historical rows", retained, err)
+	}
+	if got, err := os.ReadFile(original); err != nil || !bytes.Equal(got, data) {
+		t.Fatal("original changed", err)
+	}
+}
+
 func TestSourceVerificationUpgradeAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	f := inventorySetupBefore(t, "0037_")

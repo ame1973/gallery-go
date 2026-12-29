@@ -146,8 +146,9 @@ func (s *Service) Variants(ctx context.Context, current auth.Session, mediaID, a
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT v.id,v.revision_id,v.preset_key,v.preset_version,v.mime,v.size_bytes,v.sha256,v.width,v.height,v.duration_ms
 	 FROM media_variants v JOIN media_revisions r ON r.id=v.revision_id JOIN media m ON m.current_revision_id=r.id AND m.id=r.media_id
-	 WHERE m.id=? AND v.status='ready' AND v.id>? AND NOT EXISTS (
-	 SELECT 1 FROM media_variants newer WHERE newer.revision_id=v.revision_id AND newer.preset_key=v.preset_key AND newer.status='ready' AND newer.preset_version>v.preset_version)
+	 WHERE m.id=? AND v.status='ready' AND v.cache_review_required=0 AND v.id>? AND NOT EXISTS (
+	 SELECT 1 FROM media_variants newer WHERE newer.revision_id=v.revision_id AND newer.preset_key=v.preset_key
+	 AND newer.status='ready' AND newer.cache_review_required=0 AND newer.preset_version>v.preset_version)
 	 ORDER BY v.id LIMIT ?`, mediaID, after, limit)
 	if err != nil {
 		return nil, err

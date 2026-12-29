@@ -61,8 +61,10 @@ recoverable `503 VARIANT_UNAVAILABLE` over disclosing those bytes or validators.
 Require a healthy, current source and recheck its marker, confined original and
 full revision hash within the same 64 MiB input budget as still previews. This
 also blocks larger legacy inputs and records without an indexed source entry.
-Require a single link on the cached representation too. Retain both the cache
-and the READY row so qualifying reads can resume when the source is restored.
+Require a single link on the cached representation too. Migration `0041`
+additionally [withholds pre-existing separate-cache images](media.md#private-source-local-staging)
+even after source recovery. Neither a single link nor a fresh source digest
+proves how a cached image was created. The files and READY rows are retained.
 No new download authority or cache conversion is involved.
 
 ## Limits

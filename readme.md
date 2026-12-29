@@ -47,15 +47,16 @@ reads. Original downloads, preview reads and static-image preparation reject sym
 into that tree and originals with a link count other than one. **Upgrade note:**
 after migrations `0037` and `0038`, run a full scan of every source. Old indexed
 albums, people and source-entry media, including READY listings, are hidden until
-verified. Legacy previews require a healthy source and a verifiable original up to
-64 MiB. Change records and prior client copies can remain. Review of historical
+verified. Migration `0041` [withholds old separate-cache images](docs/media.md#private-source-local-staging)
+even after rescanning. It does not remove the files or affect source-local WebPs.
+Change records and prior client copies can remain. Review of historical
 indexes remains a release blocker. See
 [source scanning](docs/sources.md).
 
 **Authentication upgrade:** Login and password changes issue a new cookie name
 per credential. Old fixed-name cookies are still accepted alone. Use a cookie jar
 and preserve separate `Set-Cookie` headers. A delayed logout cannot expire a newer
-login's cookie. Run migrations through `0040` before starting the new server.
+login's cookie. Run migrations through `0041` before starting the new server.
 Preserve the separate logout marker: it blocks logins reserved before logout,
 even if password verification finished later. A browser with a marker needs a
 fresh login after upgrading from `0039` or earlier. See [compatibility and conflict recovery](docs/authentication.md#decision-credential-specific-cookie-names).
