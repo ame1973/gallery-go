@@ -103,6 +103,26 @@ isolatedTest(
     expect(writes).toHaveLength(0);
     await expect(disable).toBeEnabled();
 
+    // A reload before the first poll must detect a new login even for the same administrator.
+    const replaced = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(replaced.status()).toBe(200);
+    const detailReads: string[] = [];
+    const track = (entry: { url(): string }) => {
+      if (new URL(entry.url()).pathname === userPath) detailReads.push(userPath);
+    };
+    page.on('request', track);
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(disable).toHaveCount(0);
+    page.off('request', track);
+    expect(detailReads).toEqual([]);
+    expect(writes).toEqual([]);
+    await reopenAdminPage(page);
+    await expect(disable).toBeEnabled();
+
     // A versioned change after confirmation opens must reject the stale action.
     await disable.click();
     dialog = page.getByRole('alertdialog', { name: 'Disable this account?' });

@@ -185,6 +185,20 @@ Permission changes within a continuously visible, unchanged login still refresh
 scope-specific data. A switch is not detected until the browser observes it;
 the normal 60-second session poll is not a guarantee of immediate detection.
 
+On these pages the browser also saves a randomly salted digest of the account
+and non-credential session IDs in the current history entry, not in the URL.
+It adds no raw IDs, cookies, CSRF tokens or media to that entry. A reload checks
+this marker against the login returned by `/auth/me` before opening the private
+view. A mismatch, malformed marker or failure to check or save it leaves the
+view closed. Use **Check current session** and reopen the page after verifying
+the account. The account security page itself remains the explicit check route.
+
+This marker can only block navigation; it never grants access. It can persist
+with browser history and is not a trusted record of identity. A new entry, an
+older page without a marker or a browser that discards history state has no
+previous login to compare. Normal permission changes within the same login
+still rely on fresh server authorization. This does not order cookie responses.
+
 For ordinary tab switches, gallery and administration views hide when the document
 reports that it is hidden. Open account and access confirmations close; review the
 target and open the confirmation again if needed. The page stays mounted but

@@ -5,6 +5,7 @@ import { FormattedMessage } from 'react-intl';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { APIError, currentUser, validSessionActor } from './api';
 import type { SessionActor } from './api';
+import { useHistoryLogin } from './history-login';
 import { SessionMasked } from './session-mask';
 import { requestSessionRevalidation } from './session-signal';
 import type { SessionHintStatus } from './use-session-hints';
@@ -51,6 +52,13 @@ export function RequireSession({
     refetchOnWindowFocus: !masked,
   });
   const { data, refetch } = user;
+  const replaced =
+    pinLogin &&
+    data &&
+    (!validSessionActor(data) ||
+      pageLogin === 'changed' ||
+      (pageLogin && (pageLogin.id !== data.id || pageLogin.session_id !== data.session_id)));
+  const entryMatches = useHistoryLogin(pinLogin && data && !replaced ? data : null);
   useLayoutEffect(() => {
     const actor = restore ? restore.actor : (data ?? null);
     const transition = (event: PageTransitionEvent) => {
@@ -125,11 +133,7 @@ export function RequireSession({
   if (!data) return <Navigate to="/login" replace />;
   // Keep the first login across refreshes, including a hint that temporarily
   // removes the outlet. A replacement must never mount its own private reads.
-  const changed =
-    pinLogin &&
-    (!validSessionActor(data) ||
-      pageLogin === 'changed' ||
-      (pageLogin && (pageLogin.id !== data.id || pageLogin.session_id !== data.session_id)));
+  const changed = replaced || entryMatches === false;
   if (changed && pageLogin !== 'changed') setPageLogin('changed');
   if (changed || (restore && !matches(restore.actor, data))) {
     return (
@@ -147,6 +151,7 @@ export function RequireSession({
   if (!pinLogin && pageLogin) setPageLogin(null);
   if (pinLogin && !pageLogin) setPageLogin({ id: data.id, session_id: data.session_id });
   if (!pinLogin) return <Outlet context={data} />;
+  if (entryMatches === null) return loading;
   // Preserve drafts and uncertain rating retries without exposing them during verification.
   return (
     <SessionMasked value={masked}>

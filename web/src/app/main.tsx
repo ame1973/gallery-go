@@ -9,6 +9,7 @@ import '../styles/app.css';
 import '../styles/auth.css';
 import '../styles/library.css';
 import '../styles/jobs.css';
+import { LoginHistory } from '../features/auth/history-login';
 import { App } from './App';
 
 // Radix's scroll-lock stylesheet uses the same response-specific CSP nonce.
@@ -27,7 +28,9 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <LoginHistory value={window.history}>
+          <App />
+        </LoginHistory>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

@@ -206,6 +206,14 @@ test('media detail uses current visibility, protected previews, and honest metad
     await expect(page.getByRole('alert')).toContainText('The current account changed');
     await expect(page.getByText('fixture.png')).toHaveCount(0);
     await expect(page.locator('.gallery-preview img')).toHaveCount(0);
+    // Reloading the old entry must not silently reopen it for the administrator.
+    const reloadStart = requests.length;
+    await page.reload();
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.getByText('fixture.png')).toHaveCount(0);
+    expect(
+      requests.slice(reloadStart).some((url) => new URL(url).pathname.startsWith(mediaAPI)),
+    ).toBe(false);
     await page.getByRole('link', { name: 'Check current session' }).click();
     await expect(page.getByText('Signed in as e2e-owner')).toBeVisible();
 
