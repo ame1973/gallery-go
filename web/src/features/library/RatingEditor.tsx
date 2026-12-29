@@ -230,7 +230,7 @@ export function RatingEditor({
             <FormattedMessage id="rating.reload" />
           </button>
         </div>
-      ) : rating.isPending || rating.isFetching ? (
+      ) : rating.isPending || (rating.isFetching && !rating.data) ? (
         <p role="status">
           <FormattedMessage id="rating.loading" />
         </p>
@@ -244,13 +244,23 @@ export function RatingEditor({
           </button>
         </div>
       ) : (
-        <RatingForm
-          key={rating.data.etag}
-          snapshot={rating.data}
-          disabled={busy}
-          onEdit={() => setStatus('ready')}
-          onSave={save}
-        />
+        <>
+          {rating.isFetching && (
+            <p role="status">
+              <FormattedMessage id="rating.loading" />
+            </p>
+          )}
+          {/* Preserve a draft only while its personal version still matches. */}
+          <div hidden={rating.isFetching}>
+            <RatingForm
+              key={rating.data.etag}
+              snapshot={rating.data}
+              disabled={busy || rating.isFetching}
+              onEdit={() => setStatus('ready')}
+              onSave={save}
+            />
+          </div>
+        </>
       )}
     </section>
   );
@@ -273,7 +283,7 @@ function RatingForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(value);
+        if (!disabled) onSave(value);
       }}
     >
       <fieldset className="rating-fieldset" disabled={disabled}>

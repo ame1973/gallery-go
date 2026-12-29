@@ -3,6 +3,7 @@ import { FormattedMessage } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { getPerson, listPersonAlbums, safeID } from './api';
 import {
   GalleryLoading,
@@ -27,10 +28,11 @@ export function PersonPage() {
   const validID = safeID(personId);
   const validSearch = validCursorSearch(search);
   const main = usePageFocus(cursor, personId);
+  const masked = useSessionMasked();
   const person = useQuery({
     queryKey: [user.id, user.scope_id, 'person', personId],
     queryFn: ({ signal }) => getPerson(user, personId, signal),
-    enabled: validID && validSearch,
+    enabled: !masked && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -40,7 +42,7 @@ export function PersonPage() {
   const albums = useQuery({
     queryKey: [user.id, user.scope_id, 'person-albums', personId, cursor],
     queryFn: ({ signal }) => listPersonAlbums(user, personId, cursor, signal),
-    enabled: validID && validSearch,
+    enabled: !masked && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,

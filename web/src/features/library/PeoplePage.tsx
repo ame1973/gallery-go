@@ -3,6 +3,7 @@ import { FormattedMessage } from 'react-intl';
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { listPeople } from './api';
 import {
   GalleryLoading,
@@ -22,10 +23,11 @@ export function PeoplePage() {
   const cursor = search.get('cursor');
   const valid = validCursorSearch(search);
   const main = usePageFocus(cursor);
+  const masked = useSessionMasked();
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'people', cursor],
     queryFn: ({ signal }) => listPeople(user, cursor, signal),
-    enabled: valid,
+    enabled: !masked && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,

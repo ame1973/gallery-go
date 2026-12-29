@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
+import { tabVisibility } from '../../test/tab-visibility';
 import { safeID } from './api';
 
 const user: components['schemas']['AuthenticatedUser'] = {
@@ -105,7 +106,10 @@ function value(label: string) {
   return screen.getByText(label).nextElementSibling;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('protected media detail', () => {
   it('offers an explicit account-bound original download without fetching it automatically', async () => {
@@ -228,6 +232,37 @@ describe('protected media detail', () => {
     expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
       '/api/v2/auth/me',
     ]);
+  });
+
+  it('waits for a same-session gallery return before reloading media and variants', async () => {
+    const visibility = tabVisibility();
+    let finish!: (response: Response) => void;
+    let checking = false;
+    const fetch = installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) {
+        if (!checking) return Response.json(user);
+        return new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
+      }
+      if (url.pathname.endsWith('/variants'))
+        return Response.json({ ...emptyPage, items: [variant] });
+      return Response.json(media);
+    });
+    renderPage('/inspect/media-one/details');
+    await screen.findByRole('img', { name: 'Preview of photo.png' });
+    const start = fetch.mock.calls.length;
+    const paths = () => fetch.mock.calls.slice(start).map(([req]) => new URL(req.url).pathname);
+    checking = true;
+    visibility('hidden');
+    visibility('visible');
+    await waitFor(() => expect(paths()).toContain('/api/v2/auth/me'));
+    expect(paths()).toEqual(['/api/v2/auth/me']);
+    expect(document.querySelector('.gallery-preview img')).toBeNull();
+    await act(async () => finish(Response.json(user)));
+    expect(await screen.findByRole('img', { name: 'Preview of photo.png' })).toBeVisible();
+    expect(paths()).toContain('/api/v2/media/media-one');
+    expect(paths()).toContain('/api/v2/media/media-one/variants');
   });
 
   it('shows actual media details and only a current same-origin ready preview', async () => {

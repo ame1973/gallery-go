@@ -3,6 +3,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { listAlbums } from './api';
 import type { AlbumSort } from './api';
 import {
@@ -41,10 +42,11 @@ export function AlbumsPage() {
     search.getAll('cursor').length <= 1 &&
     (cursor === null || (cursor.length > 0 && cursor.length <= 8192));
   const selected = sorts.find((option) => option.value === sort)?.value ?? '';
+  const masked = useSessionMasked();
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'albums', selected, cursor],
     queryFn: ({ signal }) => listAlbums(user, selected, cursor, signal),
-    enabled: valid,
+    enabled: !masked && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,

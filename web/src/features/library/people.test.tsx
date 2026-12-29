@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
+import { tabVisibility } from '../../test/tab-visibility';
 
 const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
@@ -113,10 +114,37 @@ const invalidPage =
 
 afterEach(() => {
   onlineManager.setOnline(true);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe('people browsing', () => {
+  it.each(['/people', '/people/person-one', '/albums'])(
+    'does not refresh %s or covers on a changed gallery return',
+    async (path) => {
+      const visibility = tabVisibility();
+      let actor = user;
+      const fetch = installFetch((url) => {
+        if (url.pathname.endsWith('/auth/me')) return Response.json(actor);
+        if (url.pathname.endsWith('/variants'))
+          return Response.json({ ...emptyPage, items: [variant] });
+        if (url.pathname.endsWith('/person-one')) return Response.json(person);
+        const item = url.pathname.endsWith('/people') ? person : album;
+        return Response.json({ ...emptyPage, items: [item] });
+      });
+      renderPage(path);
+      await waitFor(() => expect(document.querySelector('.gallery-preview img')).not.toBeNull());
+      const start = fetch.mock.calls.length;
+      visibility('hidden');
+      actor = { ...user, session_id: 'replacement' };
+      visibility('visible');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(fetch.mock.calls.slice(start).map(([req]) => new URL(req.url).pathname)).toEqual([
+        '/api/v2/auth/me',
+      ]);
+    },
+  );
+
   it.each(['/people', '/people/person-one'])('requires a session for %s', async (path) => {
     const fetch = installFetch(() => problem(401, 'UNAUTHENTICATED'));
     renderPage(path);

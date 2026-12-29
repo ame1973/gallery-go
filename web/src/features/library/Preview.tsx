@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage } from 'react-intl';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { previewURL } from './api';
 import type { PreviewPurpose } from './api';
 import { useRevalidateReadIdentity } from './common';
@@ -47,10 +48,11 @@ export function Preview({
     return () => observer.disconnect();
   }, []);
 
+  const masked = useSessionMasked();
   const preview = useQuery({
     queryKey: [user.id, user.scope_id, 'preview', mediaID, { revision, purpose }],
     queryFn: ({ signal }) => previewURL(user, mediaID!, signal, revision, purpose),
-    enabled: visible && mediaID !== null && revision !== null,
+    enabled: !masked && visible && mediaID !== null && revision !== null,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -72,7 +74,9 @@ export function Preview({
   useEffect(() => {
     if (denial) onAccessLost?.(denial);
   }, [onAccessLost, denial]);
-  const url = revision !== null && !preview.isError && !preview.isFetching ? preview.data : null;
+  // A variant lookup started before the tab was hidden may still complete.
+  const url =
+    !masked && revision !== null && !preview.isError && !preview.isFetching ? preview.data : null;
   const failed = preview.isError || (url != null && failedURL === url);
   const canRetry =
     onRetry &&

@@ -4,6 +4,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { getAlbum, getRating, listMedia } from './api';
 import {
   GalleryLoading,
@@ -42,7 +43,9 @@ export function AlbumPage() {
     [...search.keys()].every((key) => key === 'cursor') &&
     search.getAll('cursor').length <= 1 &&
     (cursor === null || (cursor.length > 0 && cursor.length <= 512));
+  const masked = useSessionMasked();
   const album = useQuery({
+    enabled: !masked,
     queryKey: [user.id, user.scope_id, 'album', albumId],
     queryFn: ({ signal }) => getAlbum(user, albumId, signal),
     staleTime: 0,
@@ -54,7 +57,7 @@ export function AlbumPage() {
   const media = useQuery({
     queryKey: [user.id, user.scope_id, 'album-media', albumId, cursor],
     queryFn: ({ signal }) => listMedia(user, albumId, cursor, signal),
-    enabled: valid,
+    enabled: !masked && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -64,7 +67,7 @@ export function AlbumPage() {
   const rating = useQuery({
     queryKey: [user.id, user.scope_id, 'album-rating', albumId],
     queryFn: ({ signal }) => getRating(user, albumId, signal),
-    enabled: album.isSuccess,
+    enabled: !masked && album.isSuccess,
     staleTime: 0,
     gcTime: 0,
     retry: false,

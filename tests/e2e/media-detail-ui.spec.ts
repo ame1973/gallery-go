@@ -239,12 +239,13 @@ test('media detail uses current visibility, protected previews, and honest metad
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
       document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
     });
-    await expect(page.locator('.gallery-preview img')).toBeHidden();
+    await expect(page.locator('.gallery-preview img')).toHaveCount(0);
     const readerLogin = await page.request.post('/api/v2/auth/login', {
       headers: { Origin: headers.Origin },
       data: { username: account.user.username, password: account.password },
     });
     expect(readerLogin.status()).toBe(200);
+    const returning = requests.length;
     const tabCheck = page.waitForResponse(
       (res) => new URL(res.url()).pathname === '/api/v2/auth/me',
     );
@@ -254,6 +255,9 @@ test('media detail uses current visibility, protected previews, and honest metad
     });
     expect((await tabCheck).status()).toBe(200);
     await expect(page.getByRole('alert')).toContainText('The current account changed');
+    expect(
+      requests.slice(returning).some((url) => new URL(url).pathname.startsWith(mediaAPI)),
+    ).toBe(false);
     await expect(page.getByText('fixture.png')).toHaveCount(0);
     await expect(page.locator('.gallery-preview img')).toHaveCount(0);
     await page.getByRole('link', { name: 'Check current session' }).click();

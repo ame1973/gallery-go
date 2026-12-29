@@ -338,6 +338,27 @@ describe('personal album rating', () => {
     expect(server.commands[1]).toEqual(server.commands[0]);
   });
 
+  it('keeps an unsaved rating selection on a same-session gallery return', async () => {
+    const server = setup();
+    const visibility = tabVisibility();
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    visibility('hidden');
+    visibility('visible');
+    expect(await screen.findByRole('radio', { name: '5 stars' })).toBeChecked();
+    expect(server.commands).toHaveLength(0);
+  });
+
+  it('discards a draft if the personal rating changed before gallery return', async () => {
+    const server = setup();
+    const visibility = tabVisibility();
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    visibility('hidden');
+    server.setVote(user.id, 2);
+    visibility('visible');
+    expect(await screen.findByRole('radio', { name: '2 stars' })).toBeChecked();
+    expect(server.commands).toHaveLength(0);
+  });
+
   it('hides a background album and preserves a same-session rating retry without auto-submitting', async () => {
     const server = setup();
     const visibility = tabVisibility();
@@ -362,10 +383,14 @@ describe('personal album rating', () => {
       const server = setup();
       const visibility = tabVisibility();
       await screen.findByRole('radio', { name: '5 stars' });
+      const before = server.requests.length;
       visibility('hidden');
       server.setBrowserActor(next);
       visibility('visible');
       expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(server.requests.slice(before).map((req) => new URL(req.url).pathname)).toEqual([
+        '/api/v2/auth/me',
+      ]);
       expect(screen.queryByText(album.title)).not.toBeInTheDocument();
       expect(screen.queryByRole('radio')).not.toBeInTheDocument();
       expect(server.commands).toHaveLength(0);

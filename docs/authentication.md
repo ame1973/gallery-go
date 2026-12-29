@@ -178,7 +178,9 @@ For ordinary tab switches, gallery and administration views hide when the docume
 reports that it is hidden. Open account and access confirmations close; review the
 target and open the confirmation again if needed. The page stays mounted but
 hidden while checking `/auth/me` on return so the same session can resume a draft
-or an uncertain rating without resubmitting it. This does not apply to the account
+or an uncertain rating without resubmitting it. Gallery queries wait for that
+check before refreshing on tab return. Preview images are removed while hidden;
+requests already sent may still complete. This does not apply to the account
 security page. A changed account, session or scope blocks the old view. A failed
 session check removes the view and its unsaved state; retry the check before
 continuing. Hidden content is not erased from browser memory. These checks cannot

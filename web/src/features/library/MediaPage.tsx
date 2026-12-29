@@ -5,6 +5,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { getMedia, safeID } from './api';
 import type { Media } from './api';
 import {
@@ -51,10 +52,11 @@ function MediaPageContent({ user, mediaId }: { user: User; mediaId: string }) {
   const failedPreview = useRef<string | null>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const main = usePageFocus(null, mediaId);
+  const masked = useSessionMasked();
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'media', mediaId],
     queryFn: ({ signal }) => getMedia(user, mediaId, signal),
-    enabled: validID && validSearch,
+    enabled: !masked && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,
