@@ -311,6 +311,10 @@ def save_reader_history(admin, reader, policy, album):
         admin.request("PUT", path, {"group_ids": [group["id"]]}, headers={"If-Match": headers["ETag"]})
     session, _ = reader.request("POST", "/auth/login", credentials)
     assert session["id"] == account["id"] and session["role"] == "user"
+    return save_album_history(reader, album)
+
+
+def save_album_history(reader, album):
     history = []
     for path, method, body, field, expected in (
         (f"/albums/{album}/rating", "PUT", {"rating": 2}, "rating", 2),
@@ -337,6 +341,62 @@ def check_reader_history(reader, history, visible):
             else:
                 assert value["code"] == "NOT_FOUND" and "ETag" not in response
                 assert not value.keys() & saved.keys()
+
+
+def check_hardlink_rescans(admin, reader, source, source_id, album, held, identities, held_history):
+    def check_hidden():
+        for viewer in (admin, reader):
+            for suffix in ("", "/media"):
+                result, headers = viewer.request("GET", f"/albums/{held}{suffix}", status=404)
+                assert result["code"] == "NOT_FOUND" and "ETag" not in headers
+        check_reader_history(reader, held_history, visible=False)
+
+    def rescan():
+        job = admin.scan(source_id, expected="failed")
+        issues, _ = admin.request("GET", f"/admin/jobs/{job['id']}/issues")
+        assert sorted((i["error_code"], i["relative_path"]) for i in issues["items"]) == [
+            ("UNSAFE_ENTRY", "Album/linked.png"), ("UNSAFE_ENTRY", "Held/only.png")]
+        for viewer in (admin, reader):
+            recovered, _ = viewer.request("GET", f"/albums/{album}/media")
+            assert [(i["id"], i["revision"]) for i in recovered["items"]] == [identities["first.png"]]
+            for name in ("linked.png", "only.png"):
+                hidden = "/media/" + identities[name][0]
+                viewer.request("GET", hidden, status=404)
+                viewer.request("GET", hidden + "/variants", status=404)
+                for method, fields in (("GET", {}), ("HEAD", {"Range": "bytes=0-3"}),
+                                       ("GET", {"Range": "bytes=0-3"}), ("GET", {"If-None-Match": "*"})):
+                    body, headers = viewer.request(method, hidden + "/original", status=404, headers=fields, raw=True)
+                    assert "ETag" not in headers and "Content-Range" not in headers
+                    if method == "HEAD":
+                        assert not body
+                    else:
+                        assert json.loads(body)["code"] == "NOT_FOUND"
+
+    check_hidden()
+    rescan()
+    check_hidden()
+    for viewer in (admin, reader):
+        assert [item["id"] for item in viewer.request("GET", "/albums")[0]["items"]] == [album]
+
+    # Simulate an external addition in this test's disposable folder. Never
+    # remove either link or change an indexed file to make the rescan pass.
+    added = source / "Held" / "independent.png"
+    data = png(15, 7)
+    with added.open("xb") as output:
+        output.write(data)
+    added.chmod(0o444)
+    before = added.stat()
+    rescan()
+    for viewer in (admin, reader):
+        detail, _ = viewer.request("GET", f"/albums/{held}")
+        media, _ = viewer.request("GET", f"/albums/{held}/media")
+        item, = media["items"]
+        assert item["file_name"] == added.name and item["id"] != identities["only.png"][0]
+        assert detail["id"] == held and detail["media_count"] == 1 and detail["cover_media_id"] == item["id"]
+    after = added.stat()
+    assert added.read_bytes() == data
+    for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns", "st_nlink"):
+        assert getattr(before, field) == getattr(after, field)
 
 
 def check_upgrade_diagnostics(admin, reader, anonymous, job_id, names):
@@ -456,7 +516,12 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
         }, status=201)
         initial = api.scan(registration["id"])
         albums, _ = api.request("GET", "/albums")
-        album = albums["items"][0]["id"]
+        if upgrade_from and not source_volume:
+            assert sorted(item["title"] for item in albums["items"]) == ["Album", "Held"]
+            album = next(item["id"] for item in albums["items"] if item["title"] == "Album")
+            held = next(item["id"] for item in albums["items"] if item["title"] == "Held")
+        else:
+            album = albums["items"][0]["id"]
         rating = f"/albums/{album}/rating"
         _, headers = api.request("GET", rating)
         saved, _ = api.request("PUT", rating, {"rating": 4}, headers={"If-Match": headers["ETag"]})
@@ -472,6 +537,12 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             history = save_reader_history(api, reader, policy, album)
             if source_volume:
                 previews = preview_snapshot(api, anonymous, identities)
+            else:
+                old_held, _ = api.request("GET", f"/albums/{held}/media")
+                only, = old_held["items"]
+                assert only["file_name"] == "only.png"
+                identities["only.png"] = (only["id"], only["revision"])
+                held_history = save_album_history(reader, held)
         stop()
         start(live, config, "ok")
         assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
@@ -506,17 +577,8 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
                 assert {item["file_name"]: (item["id"], item["revision"]) for item in recovered["items"]} == identities
                 assert preview_snapshot(api, anonymous, identities) == previews
             else:
-                # One unsafe entry fails the job, but the other image must recover.
-                job = api.scan(registration["id"], expected="failed")
-                issues, _ = api.request("GET", f"/admin/jobs/{job['id']}/issues")
-                assert [item["error_code"] for item in issues["items"]] == ["UNSAFE_ENTRY"]
-                recovered, _ = api.request("GET", media_path)
-                assert [(item["id"], item["revision"]) for item in recovered["items"]] == [identities["first.png"]]
-                hidden = "/media/" + identities["linked.png"][0]
-                api.request("GET", hidden, status=404)
-                api.request("GET", hidden + "/variants", status=404)
-                _, denied = api.request("HEAD", hidden + "/original", status=404, headers={"Range": "bytes=0-3"})
-                assert "ETag" not in denied and "Content-Range" not in denied
+                check_hardlink_rescans(api, reader, source, registration["id"], album, held, identities, held_history)
+                history.extend(held_history)
             assert api.request("GET", rating)[0] == saved
             check_reader_history(reader, history, visible=True)
             _, headers = api.request("GET", policy)
@@ -876,7 +938,7 @@ def default_user_previews(image, directory, embedded, upgrade_from=None):
 def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compose):
     pages = browser == "--browser-pages"
     mixed = browser == "--browser-mixed"
-    album = source if pages else source / "Album"
+    album = source if pages or upgrade_from else source / "Album"
     marker, gallery = source / ".mounted", source / ".gallerygo"
     album.mkdir(parents=True)
     marker.write_bytes(b"isolated container source marker")
@@ -906,7 +968,9 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
     if compose:
         inputs = {"first.png": png(12, 7), "oriented.jpg": oriented_jpeg()}
     if upgrade_from:
-        inputs = {"first.png": png(12, 7), "linked.png": png(13, 7)}
+        (source / "Album").mkdir()
+        (source / "Held").mkdir()
+        inputs = {"Album/first.png": png(12, 7), "Album/linked.png": png(13, 7), "Held/only.png": png(14, 7)}
     for name, data in inputs.items():
         if pages:
             (album / name).parent.mkdir()
@@ -915,10 +979,13 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
         if pages:
             (album / name).parent.chmod(0o555)
     if upgrade_from:
-        # Both names are disposable. The source remains read-only in both images.
-        private = gallery / "variants" / "fixture.png"
-        private.parent.mkdir(parents=True)
-        os.link(album / "linked.png", private)
+        # The host owns this disposable tree. Both servers mount it read-only.
+        private = gallery / "variants"
+        private.mkdir(parents=True)
+        os.link(source / "Album/linked.png", private / "fixture.png")
+        os.link(source / "Held/only.png", private / "held.png")
+        (source / "Album").chmod(0o555)
+        (source / "Held").chmod(0o755)  # The host adds one new fixture after the first rescan.
     before = {name: (album / name).stat() for name in inputs}
     marker.chmod(0o444)
     album.chmod(0o555)
@@ -1034,7 +1101,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             elif compose:
                 print("PASS: Compose bootstrap, embedded and standalone scans, retained session and media, logout")
             elif upgrade_from:
-                assert (gallery / "variants" / "fixture.png").stat().st_ino == before["linked.png"].st_ino
+                for private, original in (("fixture.png", "Album/linked.png"), ("held.png", "Held/only.png")):
+                    assert (gallery / "variants" / private).stat().st_ino == before[original].st_ino
                 print("PASS: isolated upgrade, hidden old index, retained rating, safe rescan, hard-link denial, "
                       "legacy cookie replacement and logout")
             else:

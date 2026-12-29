@@ -47,6 +47,13 @@ hidden, not deleted. Current administrative metadata and retries mask unverified
 cover IDs without clearing the stored choice. Metadata retries require current
 resource visibility before returning historical labels.
 
+An album still awaiting verification after upgrade stays hidden if its only
+image is multiply linked. A full scan that maps an independent, eligible image
+in the same folder can restore the album and its saved ratings, favorites and
+views. The linked item remains unavailable and the scan can still report
+`UNSAFE_ENTRY`. This is different from an already verified album whose visible
+media count later falls to zero. Do not remove links to force a scan to pass.
+
 Run a full scan per source. The private manifest now records single-link evidence,
 checked again during manifest verification. Only a committed scan can publish this
 evidence. A previously unverified entry cannot be adopted by a hash-only rename;

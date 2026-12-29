@@ -373,13 +373,21 @@ Supply the new image first:
 python3 -I tests/integration/docker_ingest.py gallerygo:local --upgrade-from gallerygo:previous
 ```
 
-The test creates its own local volumes and tiny read-only source. The older
-server scans two PNGs, one with a hard link in the private tree, and saves a
-rating over loopback HTTPS. After a restart and two stopped-volume copies, only
-the working copy is migrated. The test requires the old index to be hidden
-before a rescan. The rescan **must** report `UNSAFE_ENTRY` and a failed job,
-while restoring the safe media ID, revision and album rating. The same HTTPS
-cookie jar authenticates across the upgrade. Signing in again must replace the
+The test creates its own local volumes and mounts a tiny source read-only in
+both containers. The older server scans three PNGs across two albums. Each
+album has one file hard-linked into the private tree; only the first also has
+an independent file. After a restart and two stopped-volume copies, only the
+working copy is migrated. The old index must be hidden until a rescan.
+
+The first rescan restores the independent media ID and revision but leaves
+the second album and its personal history hidden, even for a granted reader.
+The host fixture adds a new independent PNG to that folder without changing
+any existing file. Another full scan restores the same album and reader history,
+with only the new image visible and selected as the cover. **Both scans must
+fail** with two `UNSAFE_ENTRY` diagnostics. Neither linked image becomes
+readable. See the [hard-link policy](../docs/source-hardlink-policy.md).
+
+The same HTTPS cookie jar authenticates across the upgrade. Signing in again must replace the
 legacy cookie, leave only the new session active and preserve the rating. Logout
 must remove that cookie and deny further access. The test checks the originals
 and the live and backup database hashes. The test does not accept a
