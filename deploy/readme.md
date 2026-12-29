@@ -281,6 +281,14 @@ Enter to navigate the album and open both images. It checks focus, horizontal
 overflow and the same protected preview URLs and decoded sizes as in English.
 The mobile Chinese checks use a 320 × 640 CSS pixel viewport.
 
+In another isolated browser context, `--browser` also replaces the reader's
+login while a generated preview is visible, then replaces the administrator's
+login while a disable confirmation is open. The test advances the browser
+clock to the session poll without sending a tab hint. It checks that both views
+close without new private reads or writes, the reader's preview URL is denied
+under the administrator login and the reader remains active. This checks what
+happens after detection, not immediate detection or every cookie arrival order.
+
 To repeat the browser check with mixed input, use `--browser-mixed` instead of
 `--browser`. A corrupt JPEG and an unsupported BigTIFF header must produce a
 failed scan with two diagnostics. Neither gets a preview. The valid JPEG and

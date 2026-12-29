@@ -175,6 +175,78 @@ async function retryMissingDisplay(page, item, path) {
   expect(digest()).toBe(display.sha256);
 }
 
+async function checkLoginReplacement(reader, readerPassword, ownerPassword, album, items) {
+  const page = await newPage();
+  await page.clock.install();
+  const replace = async (username, privateLabel) => {
+    expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+    const before = await get(page, '/auth/me');
+    expect(before.username).toBe(username);
+    await expect(page.locator('main')).toContainText(privateLabel);
+    // Sign in directly on this disposable origin so the open page receives no tab hint.
+    const status = await page.evaluate(
+      async ({ url, password }) => {
+        const response = await fetch(url, {
+          method: 'POST',
+          mode: 'same-origin',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: 'owner', password }),
+        });
+        return response.status;
+      },
+      { url: `${origin}/api/v2/auth/login`, password: ownerPassword },
+    );
+    expect(status).toBe(200);
+    const unexpected = [];
+    const track = (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v2/') && path !== '/api/v2/auth/me') {
+        unexpected.push([request.method(), path]);
+      }
+    };
+    page.on('request', track);
+    const poll = page.waitForResponse((res) => res.url() === `${origin}/api/v2/auth/me`);
+    await page.clock.fastForward(60_000);
+    const response = await poll;
+    expect(response.status()).toBe(200);
+    const current = await response.json();
+    expect(current.username).toBe('owner');
+    expect(current.session_id).not.toBe(before.session_id);
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.locator('main')).not.toContainText(privateLabel);
+    await expect(page.locator('.gallery-preview img')).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    page.off('request', track);
+    expect(unexpected).toEqual([]);
+    await link(page, 'Check current session').click();
+    await expect(page.getByText('Signed in as owner')).toBeVisible();
+  };
+
+  try {
+    await login(page, reader.username, readerPassword);
+    const display = (await browse(page, album, items)).at(-1);
+    await replace(reader.username, items.at(-1).file_name);
+    await denied(page, display, 404);
+    expect(
+      await page.evaluate(async (url) => (await fetch(url)).status, display.split('?')[0]),
+    ).toBe(200);
+
+    await link(page, 'Accounts').click();
+    await link(page, `View account ${reader.username}`).click();
+    await button(page, 'Disable account').click();
+    await expect(page.getByRole('alertdialog')).toContainText(reader.id);
+    await replace('owner', reader.id);
+    expect(await get(page, `/admin/users/${reader.id}`)).toMatchObject({ active: true });
+    await logout(page);
+    console.log(
+      `PASS (${device}): session replacement on a decoded image and an open confirmation`,
+    );
+  } finally {
+    await page.context().close();
+  }
+}
+
 async function setAccountActive(admin, reader, active) {
   const action = active ? 'Enable' : 'Disable';
   await button(admin, `${action} account`).click();
@@ -470,7 +542,10 @@ async function run() {
     expect(status).toBe(403);
   }
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
-  if (!mixed) await browseChinese(regular, album, items, paths);
+  if (!mixed) {
+    await browseChinese(regular, album, items, paths);
+    await checkLoginReplacement(reader, secret, updated, album, items);
+  }
   const original = `/api/v2/media/${items[0].id}/original`;
   await denied(regular, original, 404);
 
