@@ -4,7 +4,7 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-const { origin, certificate, device, password, fixtureRoot, mixed } = JSON.parse(
+const { origin, certificate, device, password, fixtureRoot, mixed, pages } = JSON.parse(
   readFileSync(0, 'utf8'),
 );
 if (
@@ -231,7 +231,65 @@ async function browse(page, album, items) {
   return paths;
 }
 
-try {
+async function browsePages(page) {
+  const titles = page.locator('.gallery-grid strong');
+  const first = Array.from({ length: 30 }, (_, i) => `Album ${String(i + 1).padStart(2, '0')}`);
+  const sort = page.getByRole('combobox', { name: 'Sort albums' });
+  await link(page, 'Albums').click();
+  await sort.selectOption('name_asc');
+  await expect(page).toHaveURL(`${origin}/albums?sort=name_asc`);
+  await expect(titles).toHaveText(first);
+  const png = page.locator('.gallery-grid').getByRole('link', { name: /Album 01/ });
+  await decoded(png.locator('img'), [11, 7]);
+
+  const next = link(page, 'Next page');
+  const nextPage = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v2/albums' && url.searchParams.has('cursor');
+  });
+  await next.focus();
+  await page.keyboard.press('Enter');
+  const response = await nextPage;
+  expect(response.status()).toBe(200);
+  const request = new URL(response.url());
+  expect(request.searchParams.get('limit')).toBe('30');
+  expect(request.searchParams.get('sort')).toBe('name_asc');
+  const result = await response.json();
+  expect(result).toMatchObject({ has_more: false, next_cursor: null });
+  expect(result.items.map((album) => album.title)).toEqual(['Album 31']);
+  await expect(titles).toHaveText(['Album 31']);
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(next).toHaveCount(0);
+  const lastPage = new URL(page.url());
+  expect(lastPage.searchParams.get('cursor')).toBe(request.searchParams.get('cursor'));
+  await expect(sort).toHaveValue('name_asc');
+  const last = page.locator('.gallery-grid').getByRole('link', { name: /Album 31/ });
+  const cover = await decoded(last.locator('img'), [7, 12]);
+  await last.click();
+  const card = link(page, 'View oriented.jpg details');
+  await card.scrollIntoViewIfNeeded();
+  expect((await decoded(card.locator('img'), [7, 12])).href).toBe(cover.href);
+  await card.click();
+  const display = await decoded(
+    page.getByRole('img', { name: 'Preview of oriented.jpg' }),
+    [7, 12],
+  );
+  expect(display.pathname).not.toBe(cover.pathname);
+  await link(page, 'Back to album').click();
+  await link(page, 'Back to albums').click();
+  await expect(page).toHaveURL(lastPage.href);
+  await expect(titles).toHaveText(['Album 31']);
+  await link(page, 'First page').click();
+  await expect(page).toHaveURL(`${origin}/albums?sort=name_asc`);
+  await expect(titles).toHaveText(first);
+  await logout(page);
+  expect(await page.evaluate(async (url) => (await fetch(url)).status, response.url())).toBe(401);
+  for (const url of [cover, display]) await denied(page, url.pathname + url.search, 401);
+  expect(errors).toEqual([]);
+  console.log(`PASS (${device}): 31 albums, sorted pages, JPEG return path and post-logout denial`);
+}
+
+async function run() {
   const admin = await newPage();
   await login(admin, 'owner', password);
   await link(admin, 'Libraries').click();
@@ -269,12 +327,13 @@ try {
   await expect
     .poll(
       async () => {
-        const jobs = await get(admin, '/admin/jobs');
+        const jobs = await get(admin, '/admin/jobs?limit=100');
         return jobs.items.filter((j) => j.kind === 'variant_still').map((j) => j.status);
       },
-      { timeout: 15000 },
+      { timeout: pages ? 45000 : 15000 },
     )
-    .toEqual(Array(4).fill('succeeded'));
+    .toEqual(Array(pages ? 62 : 4).fill('succeeded'));
+  if (pages) return browsePages(admin);
   const [album] = (await get(admin, '/albums')).items;
   const media = await get(admin, `/albums/${album.id}/media`);
   const expected = ['first.png', 'oriented.jpg'];
@@ -385,6 +444,10 @@ try {
   console.log(
     `PASS (${device}): setup, ${mixed ? 'mixed scan diagnostics' : 'clean scan'}, decoded cover/thumbnail/display, missing WebP recovery, password rotation, logout, account disable/reactivation, grants and revocation`,
   );
+}
+
+try {
+  await run();
 } finally {
   await browser.close();
 }

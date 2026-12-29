@@ -274,6 +274,13 @@ with the keyboard and verifies decoding without an original download. The UI
 does not regenerate a missing file. This check does not use Compose volumes or
 test other mount configurations or a physical phone.
 
+Use `--browser-pages` for a separate pagination check with 31 one-image albums.
+Each browser scans its own disposable source and waits for 62 preview jobs.
+The administrator sorts by name, uses the keyboard to reach the last album,
+opens its oriented JPEG, and returns via the album to the same sorted page.
+The check also covers returning to the first page and denial of saved page and
+preview requests after logout. This is a functional check, not a load test.
+
 New scans exclude `.gallerygo/` and confined symlinks into it; they reject nested
 mount crossings and fail closed when the required Linux `openat2` protection is
 unavailable. Direct old `.gallerygo/` album/media paths are hidden from normal
