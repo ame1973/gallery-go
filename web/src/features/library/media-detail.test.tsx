@@ -7,8 +7,9 @@ import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 import { safeID } from './api';
 
-const user: components['schemas']['User'] = {
+const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
+  session_id: 'session-a',
   username: 'reader',
   role: 'user',
   active: true,
@@ -739,7 +740,12 @@ describe('protected media detail', () => {
     expect(await screen.findByRole('heading', { name: 'photo.png' })).toBeInTheDocument();
     current = { ...user, ...next };
     act(() => client.setQueryData(['auth', 'me'], current));
-    expect(await screen.findByRole('heading', { name: 'new-account.png' })).toBeInTheDocument();
+    if (next.id === user.id) {
+      expect(await screen.findByRole('heading', { name: 'new-account.png' })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText('new-account.png')).not.toBeInTheDocument();
+    }
     expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
   });
 

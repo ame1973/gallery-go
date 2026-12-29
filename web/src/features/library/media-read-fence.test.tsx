@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-const user: components['schemas']['User'] = {
+const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
+  session_id: 'session-a',
   username: 'reader',
   role: 'user',
   active: true,

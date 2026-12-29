@@ -7,8 +7,9 @@ import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 import { choosePreview } from './api';
 
-const user: components['schemas']['User'] = {
+const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
+  session_id: 'session-a',
   username: 'reader',
   role: 'user',
   active: true,
@@ -282,7 +283,12 @@ describe('album browsing', () => {
     expect(await screen.findByRole('link', { name: /A family trip/ })).toBeInTheDocument();
     current = { ...user, ...next };
     act(() => client.setQueryData(['auth', 'me'], current));
-    expect(await screen.findByRole('link', { name: /Another account/ })).toBeInTheDocument();
+    if (next.id === user.id) {
+      expect(await screen.findByRole('link', { name: /Another account/ })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText('Another account')).not.toBeInTheDocument();
+    }
     expect(screen.queryByText('A family trip')).not.toBeInTheDocument();
   });
 

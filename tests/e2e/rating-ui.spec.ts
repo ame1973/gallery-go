@@ -74,6 +74,11 @@ test('album rating UI keeps personal revisions, recovery and shared averages cur
     );
     await page.getByRole('button', { name: 'Save rating' }).click();
     await identityRefresh;
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Check current session' }).click();
+    await expect(page.getByText(`Signed in as ${account.user.username}`)).toBeVisible();
+    await page.goto(`/albums/${albumID}`);
     await expect(page.getByRole('radio', { name: 'No rating' })).toBeChecked();
     expect(staleWrites).toHaveLength(0);
     expect(await (await context.request.get(ratingPath)).json()).toMatchObject({ rating: null });

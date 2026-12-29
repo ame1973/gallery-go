@@ -34,6 +34,9 @@ export function RequireSession({
 }) {
   const gallery = /^\/(albums|people|inspect)(\/|$)/i.test(useLocation().pathname);
   const [restore, setRestore] = useState<ReturnCheck | null>(null);
+  const [galleryLogin, setGalleryLogin] = useState<
+    Pick<SessionActor, 'id' | 'session_id'> | 'changed' | null
+  >(null);
   const masked = restore?.phase === 'hidden' || restore?.phase === 'checking';
   const user = useQuery({
     queryKey: ['auth', 'me'],
@@ -115,7 +118,16 @@ export function RequireSession({
       </main>
     );
   if (!data) return <Navigate to="/login" replace />;
-  if (restore && !matches(restore.actor, data)) {
+  // Keep the first login across refreshes, including a hint that temporarily
+  // removes the outlet. A replacement must never mount its own gallery reads.
+  const changed =
+    gallery &&
+    (!validSessionActor(data) ||
+      galleryLogin === 'changed' ||
+      (galleryLogin &&
+        (galleryLogin.id !== data.id || galleryLogin.session_id !== data.session_id)));
+  if (changed && galleryLogin !== 'changed') setGalleryLogin('changed');
+  if (changed || (restore && !matches(restore.actor, data))) {
     return (
       <main>
         <p role="alert">
@@ -128,7 +140,11 @@ export function RequireSession({
     );
   }
   if (restore?.phase === 'verify') setRestore(null);
-  if (!gallery) return <Outlet context={data} />;
+  if (!gallery) {
+    if (galleryLogin) setGalleryLogin(null);
+    return <Outlet context={data} />;
+  }
+  if (!galleryLogin) setGalleryLogin({ id: data.id, session_id: data.session_id });
   // Keep in-memory rating recovery mounted, but inaccessible during verification.
   return (
     <>

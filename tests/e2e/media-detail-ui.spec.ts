@@ -209,6 +209,29 @@ test('media detail uses current visibility, protected previews, and honest metad
     await page.getByRole('link', { name: 'Check current session' }).click();
     await expect(page.getByText('Signed in as e2e-owner')).toBeVisible();
 
+    // A foreground poll must not silently load this route under another authorized login.
+    await page.clock.install();
+    await page.goto(detailPath);
+    await expect(page.getByRole('img', { name: 'Preview of fixture.png' })).toBeVisible();
+    expect(await page.evaluate(() => document.visibilityState)).toBe('visible');
+    const foregroundLogin = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: headers.Origin },
+      data: { username: account.user.username, password: account.password },
+    });
+    expect(foregroundLogin.status()).toBe(200);
+    const start = requests.length;
+    const poll = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/v2/auth/me');
+    await page.clock.fastForward(60_000);
+    expect((await poll).status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.getByText('fixture.png')).toHaveCount(0);
+    await expect(page.locator('.gallery-preview img')).toHaveCount(0);
+    expect(requests.slice(start).some((url) => new URL(url).pathname.startsWith(mediaAPI))).toBe(
+      false,
+    );
+    await page.getByRole('link', { name: 'Check current session' }).click();
+    await expect(page.getByText(`Signed in as ${account.user.username}`)).toBeVisible();
+
     // A normal tab return must also recheck without a persisted history event or a hint.
     await page.goto(detailPath);
     await expect(page.getByRole('img', { name: 'Preview of fixture.png' })).toBeVisible();

@@ -555,13 +555,55 @@ describe('personal album rating', () => {
     expect(server.commands).toHaveLength(1);
   });
 
+  it.each([otherUser, { ...user, session_id: 'replacement' }])(
+    'keeps a visible gallery closed after a session refresh changes the login %#',
+    async (next) => {
+      const server = setup();
+      await screen.findByRole('radio', { name: '5 stars' });
+      const reads = () =>
+        server.requests.filter((r) => new URL(r.url).pathname.includes('/albums/')).length;
+      const before = reads();
+      server.setBrowserActor(next);
+      await act(async () => {
+        await server.client.invalidateQueries({ queryKey: ['auth', 'me'] });
+      });
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Check current session' })).toHaveAttribute(
+        'href',
+        '/settings/security',
+      );
+      expect(reads()).toBe(before);
+      server.setActive(user);
+      await act(async () => {
+        await server.client.invalidateQueries({ queryKey: ['auth', 'me'] });
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      expect(server.commands).toHaveLength(0);
+    },
+  );
+
+  it('retains a pending retry on a routine refresh of the same session', async () => {
+    const server = setup();
+    server.loseNextReply();
+    await userEvent.click(await screen.findByRole('radio', { name: '5 stars' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
+    await screen.findByRole('button', { name: 'Retry request' });
+    await act(async () => {
+      await server.client.invalidateQueries({ queryKey: ['auth', 'me'] });
+    });
+    expect(screen.getByRole('button', { name: 'Retry request' })).toBeEnabled();
+    expect(server.commands).toHaveLength(1);
+  });
+
   it('isolates personal state on an account and scope change', async () => {
     const server = setup({ rating: 5, version: 2 });
     server.setVote(otherUser.id, 2);
     expect(await screen.findByRole('radio', { name: '5 stars' })).toBeChecked();
     server.setActive(otherUser);
-    await waitFor(() => expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked());
-    expect(screen.getByRole('radio', { name: '5 stars' })).not.toBeChecked();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(server.commands).toHaveLength(0);
   });
 
@@ -615,8 +657,9 @@ describe('personal album rating', () => {
     await userEvent.click(screen.getByRole('radio', { name: '5 stars' }));
     expect(screen.getByRole('button', { name: 'Save rating' })).toBeEnabled();
     server.setActive({ ...user, session_id: 'session-next' });
-    await waitFor(() => expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked());
-    expect(screen.getByRole('button', { name: 'Save rating' })).toBeDisabled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save rating' })).not.toBeInTheDocument();
     expect(server.commands).toHaveLength(0);
   });
 
@@ -705,11 +748,12 @@ describe('personal album rating', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save rating' }));
     await waitFor(() => expect(server.commands).toHaveLength(1));
     server.setActive(otherUser);
-    await waitFor(() => expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
     await act(async () => {
       server.releaseReply();
     });
-    expect(screen.getByRole('radio', { name: '2 stars' })).toBeChecked();
+    expect(screen.getByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(
       screen.queryByText('Rating request completed. Current values are shown.'),
     ).not.toBeInTheDocument();

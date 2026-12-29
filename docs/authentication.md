@@ -164,6 +164,14 @@ keeps the old route closed. Select **Check current session** to load account
 security separately. A failed check offers a retry; a confirmed signed-out state
 returns to sign-in. Unsaved form entries in the removed view are not preserved.
 
+While browsing albums, people or media, the gallery remembers the account and
+session that opened it. If a session refresh observes a different login, even
+for the same account, the gallery closes instead of loading that login's data.
+Choose **Check current session** and reopen the gallery from account security.
+Permission changes within a continuously visible, unchanged login still refresh
+scope-specific data. A switch is not detected until the browser observes it;
+the normal 60-second session poll is not a guarantee of immediate detection.
+
 For ordinary tab switches, album, people and media views hide when the document
 reports that it is hidden. They keep the view mounted while checking `/auth/me`
 on return so that the same session can resume an uncertain rating without

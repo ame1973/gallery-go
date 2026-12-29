@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 
-const user: components['schemas']['User'] = {
+const user: components['schemas']['AuthenticatedUser'] = {
   id: 'account-a',
+  session_id: 'session-a',
   username: 'reader',
   role: 'user',
   active: true,
@@ -413,7 +414,12 @@ describe('people browsing', () => {
     expect(await screen.findByRole('link', { name: /Same name/ })).toBeInTheDocument();
     current = { ...user, ...next };
     act(() => client.setQueryData(['auth', 'me'], current));
-    expect(await screen.findByRole('link', { name: /New account/ })).toBeInTheDocument();
+    if (next.id === user.id) {
+      expect(await screen.findByRole('link', { name: /New account/ })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText('New account')).not.toBeInTheDocument();
+    }
     expect(screen.queryByText('Same name')).not.toBeInTheDocument();
   });
 
@@ -438,8 +444,16 @@ describe('people browsing', () => {
     expect(screen.getByRole('link', { name: /First album/ })).toBeInTheDocument();
     current = { ...user, ...next };
     act(() => client.setQueryData(['auth', 'me'], current));
-    expect(await screen.findByRole('heading', { name: 'New account person' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /New account album/ })).toBeInTheDocument();
+    if (next.id === user.id) {
+      expect(
+        await screen.findByRole('heading', { name: 'New account person' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /New account album/ })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText('New account person')).not.toBeInTheDocument();
+      expect(screen.queryByText('New account album')).not.toBeInTheDocument();
+    }
     expect(screen.queryByText('Same name')).not.toBeInTheDocument();
     expect(screen.queryByText('First album')).not.toBeInTheDocument();
   });
