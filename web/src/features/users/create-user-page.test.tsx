@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
+import { tabVisibility } from '../../test/tab-visibility';
 import type { AuthenticatedUser } from '../auth/api';
 
 const admin: AuthenticatedUser = {
@@ -28,6 +29,7 @@ const created = {
 const password = ' sample password long enough ';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -111,6 +113,28 @@ async function submit(fetch: ReturnType<typeof setup>['fetch']) {
 }
 
 describe('create regular account page', () => {
+  it('keeps a background admin draft hidden until the same login is confirmed', async () => {
+    const app = setup();
+    const visibility = tabVisibility();
+    const input = await screen.findByLabelText('Username');
+    await userEvent.type(input, 'draft');
+    visibility('hidden');
+    expect(input).not.toBeVisible();
+    let finish!: (response: Response) => void;
+    app.fetch.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    visibility('visible');
+    expect(input).not.toBeVisible();
+    await act(async () => finish(Response.json(admin)));
+    await waitFor(() => expect(input).toBeVisible());
+    expect(input).toHaveValue('draft');
+    expect(app.fetch.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+  });
+
   it('links from the bounded accounts directory', async () => {
     setup({ path: '/admin/users' });
     expect(await screen.findByRole('link', { name: 'Create account' })).toHaveAttribute(

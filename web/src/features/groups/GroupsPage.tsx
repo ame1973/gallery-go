@@ -4,6 +4,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { JobTime } from '../jobs/common';
 import { safeID } from '../library/api';
 import {
@@ -72,12 +73,13 @@ export function GroupsPage() {
   const [search] = useSearchParams();
   const cursor = search.get('cursor');
   const valid = validCursorSearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(cursor, 'groups');
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-groups', cursor],
     queryFn: ({ signal }) => listGroups(user, cursor, signal),
-    enabled: canRead && valid,
+    enabled: !masked && canRead && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -179,12 +181,13 @@ export function GroupPage() {
   const back = groupsBack((location.state as { from?: unknown } | null)?.from);
   const validID = safeID(groupId);
   const validSearch = [...search.keys()].length === 0;
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(null, groupId);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-group', groupId],
     queryFn: ({ signal }) => getGroup(user, groupId, signal),
-    enabled: canRead && validID && validSearch,
+    enabled: !masked && canRead && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,

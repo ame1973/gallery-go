@@ -4,6 +4,7 @@ import { Link, useLocation, useOutletContext, useSearchParams } from 'react-rout
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import {
   LibraryNavigation,
   PageNavigation,
@@ -21,12 +22,13 @@ export function JobsPage() {
   const cursor = search.get('cursor');
   const status = statuses.find((value) => value === search.get('status')) ?? '';
   const valid = validJobsSearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(cursor, status);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-jobs', status, cursor],
     queryFn: ({ signal }) => listJobs(user, status, cursor, signal),
-    enabled: canRead && valid,
+    enabled: !masked && canRead && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,

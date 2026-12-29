@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
+import { tabVisibility } from '../../test/tab-visibility';
 import type { AuthenticatedUser, User } from '../auth/api';
 
 const admin: AuthenticatedUser = {
@@ -35,6 +36,7 @@ const echo = {
 afterEach(() => {
   onlineManager.setOnline(true);
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
@@ -346,6 +348,20 @@ describe('regular account status page', () => {
     expect(screen.queryByText(/Account enabled/)).not.toBeInTheDocument();
   });
 
+  it('keeps a pending update through a same-session background admin check', async () => {
+    const app = setup();
+    const visibility = tabVisibility();
+    await confirmDisable();
+    await waitFor(() => expect(app.writes()).toHaveLength(1));
+    visibility('hidden');
+    expect(screen.getByText('Updating account settings…')).not.toBeVisible();
+    visibility('visible');
+    await waitFor(() => expect(screen.getByText('Updating account settings…')).toBeVisible());
+    expect(app.writes()).toHaveLength(1);
+    await app.finish(Response.json(disabled, { headers: { ETag: '"user:reader:4"' } }));
+    expect(await screen.findByText(/Account disabled/)).toBeInTheDocument();
+  });
+
   it('keeps manual and reconnect refreshes from hiding an in-flight request', async () => {
     const app = setup();
     await confirmDisable();
@@ -376,6 +392,28 @@ describe('regular account status page', () => {
     expect(await screen.findByText(/account changed. Refresh its details/)).toBeInTheDocument();
     expect(app.writes()).toHaveLength(1);
   });
+
+  it.each([{ session_id: 'replacement' }, { scope_id: 'different' }, { id: 'another' }])(
+    'closes a background admin confirmation and blocks a changed identity on return %#',
+    async (change) => {
+      const app = setup();
+      const visibility = tabVisibility();
+      await userEvent.click(await screen.findByRole('button', { name: 'Disable account' }));
+      await screen.findByRole('alertdialog');
+      visibility('hidden');
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      for (const item of screen.getAllByText(reader.username)) expect(item).not.toBeVisible();
+      const before = app.fetch.mock.calls.length;
+      app.fetch.mockResolvedValueOnce(Response.json({ ...admin, ...change }));
+      visibility('visible');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText(reader.username)).not.toBeInTheDocument();
+      expect(app.fetch.mock.calls.slice(before).map(([req]) => new URL(req.url).pathname)).toEqual([
+        '/api/v2/auth/me',
+      ]);
+      expect(app.writes()).toHaveLength(0);
+    },
+  );
 
   it('closes a pending confirmation when the administrator login is replaced', async () => {
     const app = setup();

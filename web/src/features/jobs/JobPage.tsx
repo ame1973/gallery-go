@@ -5,6 +5,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { safeID } from '../library/api';
 import { LibraryNavigation, usePageFocus, useRevalidateReadIdentity } from '../library/common';
 import { getJobHistory } from './api';
@@ -42,13 +43,14 @@ export function JobPage() {
   const back = jobsBack((location.state as { from?: unknown } | null)?.from);
   const validID = safeID(jobId);
   const validSearch = validHistorySearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(JSON.stringify([attempt, issue]), jobId);
   const intl = useIntl();
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-job', jobId, attempt, issue],
     queryFn: ({ signal }) => getJobHistory(user, jobId, attempt, issue, signal),
-    enabled: canRead && validID && validSearch,
+    enabled: !masked && canRead && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,

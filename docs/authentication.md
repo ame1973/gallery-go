@@ -174,10 +174,12 @@ Permission changes within a continuously visible, unchanged login still refresh
 scope-specific data. A switch is not detected until the browser observes it;
 the normal 60-second session poll is not a guarantee of immediate detection.
 
-For ordinary tab switches, album, people and media views hide when the document
-reports that it is hidden. They keep the view mounted while checking `/auth/me`
-on return so that the same session can resume an uncertain rating without
-resubmitting it. A changed account, session or scope blocks the old view. A failed
+For ordinary tab switches, gallery and administration views hide when the document
+reports that it is hidden. Open account and access confirmations close; review the
+target and open the confirmation again if needed. The page stays mounted but
+hidden while checking `/auth/me` on return so the same session can resume a draft
+or an uncertain rating without resubmitting it. This does not apply to the account
+security page. A changed account, session or scope blocks the old view. A failed
 session check removes the view and its unsaved state; retry the check before
 continuing. Hidden content is not erased from browser memory. These checks cannot
 cover missed browser events, later cookie changes or screenshots of previously

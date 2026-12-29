@@ -6,6 +6,7 @@ import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError, validSessionActor } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { sessionHintRevision } from '../auth/session-signal';
 import {
   LibraryNavigation,
@@ -205,12 +206,13 @@ export function LibrariesPage() {
   const [search] = useSearchParams();
   const cursor = search.get('cursor');
   const valid = validCursorSearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(cursor, 'admin-libraries');
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-libraries', cursor],
     queryFn: ({ signal }) => listAdminLibraries(user, cursor, signal),
-    enabled: canRead && valid,
+    enabled: !masked && canRead && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,

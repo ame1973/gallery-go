@@ -5,6 +5,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser, User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { safeID } from '../library/api';
 import {
   LibraryNavigation,
@@ -85,12 +86,13 @@ export function UsersPage() {
   const [search] = useSearchParams();
   const cursor = search.get('cursor');
   const valid = validCursorSearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(cursor, 'users');
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-users', cursor],
     queryFn: ({ signal }) => listUsers(user, cursor, signal),
-    enabled: canRead && valid,
+    enabled: !masked && canRead && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -211,13 +213,16 @@ export function UserPage() {
   const back = usersBack((location.state as { from?: unknown } | null)?.from);
   const validID = safeID(userId);
   const validSearch = [...search.keys()].length === 0;
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const [statusWritePending, setStatusWritePending] = useState(false);
   const main = usePageFocus(null, userId);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-user', userId],
     queryFn: ({ signal }) => getUser(user, userId, signal),
-    enabled: canRead && validID && validSearch,
+    // A pending write already suppresses focus/reconnect reads. Toggling enabled
+    // during that write would start a detail refresh and unmount the action.
+    enabled: (!masked || statusWritePending) && canRead && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,

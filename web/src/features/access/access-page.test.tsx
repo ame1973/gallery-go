@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
+import { tabVisibility } from '../../test/tab-visibility';
 import type { AuthenticatedUser } from '../auth/api';
 
 const admin: AuthenticatedUser = {
@@ -36,6 +37,7 @@ const library = {
 const echo = { 'X-GalleryGo-Expected-User': 'admin', 'X-GalleryGo-Expected-Scope': 'scope' };
 const page = (items: unknown[]) => ({ items, next_cursor: null, has_more: false });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -262,6 +264,23 @@ describe('access setup page', () => {
     );
     expect(screen.queryByText(/Change confirmed/)).not.toBeInTheDocument();
     expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(1);
+  });
+
+  it.each([
+    ['Remove account from group', selectRemoval],
+    ['Remove group library access', selectLibraryRemoval],
+  ] as const)('dismisses the background admin dialog for %s', async (name, select) => {
+    const app = setup({ libraryGroups: ['group'], memberGroups: ['group'] });
+    const visibility = tabVisibility();
+    await select();
+    await userEvent.click(screen.getByRole('button', { name }));
+    await screen.findByRole('alertdialog');
+    visibility('hidden');
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    visibility('visible');
+    expect(await screen.findByRole('button', { name })).toBeEnabled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'PUT')).toHaveLength(0);
   });
 
   it('confirms the exact library grant and restores focus on cancel', async () => {

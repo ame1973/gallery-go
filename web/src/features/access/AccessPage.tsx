@@ -7,6 +7,7 @@ import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError, validSessionActor } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
+import { useAdminConfirmation, useSessionMasked } from '../auth/session-mask';
 import { sessionHintRevision } from '../auth/session-signal';
 import { listGroups } from '../groups/api';
 import { LibraryNavigation, usePageFocus, useRevalidateReadIdentity } from '../library/common';
@@ -67,13 +68,14 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
   const [libraryID, setLibraryID] = useState('');
   const [name, setName] = useState('');
   const [status, setStatus] = useState<Status>('ready');
-  const [removal, setRemoval] = useState<Removal | null>(null);
-  const [libraryRemoval, setLibraryRemoval] = useState<LibraryRemoval | null>(null);
+  const [removal, setRemoval] = useAdminConfirmation<Removal>();
+  const [libraryRemoval, setLibraryRemoval] = useAdminConfirmation<LibraryRemoval>();
   const removalTrigger = useRef<HTMLButtonElement>(null);
   const libraryRemovalTrigger = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
+  const masked = useSessionMasked();
   const canRead =
     actor.role === 'admin' && actor.active && validReadActor(actor) && validSessionActor(actor);
   const groupKey = [actor.id, actor.scope_id, 'access-groups', groupCursor] as const;
@@ -85,31 +87,31 @@ function AccessFlow({ actor }: { actor: AuthenticatedUser }) {
   const groups = useQuery({
     queryKey: groupKey,
     queryFn: ({ signal }) => listGroups(actor, groupCursor, signal),
-    enabled: canRead,
+    enabled: !masked && canRead,
     ...options,
   });
   const users = useQuery({
     queryKey: userKey,
     queryFn: ({ signal }) => listUsers(actor, userCursor, signal),
-    enabled: canRead,
+    enabled: !masked && canRead,
     ...options,
   });
   const libraries = useQuery({
     queryKey: libraryKey,
     queryFn: ({ signal }) => listAdminLibraries(actor, libraryCursor, signal),
-    enabled: canRead,
+    enabled: !masked && canRead,
     ...options,
   });
   const membership = useQuery({
     queryKey: userSetKey,
     queryFn: ({ signal }) => getMembership(actor, userID, signal),
-    enabled: canRead && !!userID,
+    enabled: !masked && canRead && !!userID,
     ...options,
   });
   const policy = useQuery({
     queryKey: librarySetKey,
     queryFn: ({ signal }) => getLibraryGrant(actor, libraryID, signal),
-    enabled: canRead && !!libraryID,
+    enabled: !masked && canRead && !!libraryID,
     ...options,
   });
   useRevalidateReadIdentity(groups.error);

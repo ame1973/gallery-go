@@ -4,6 +4,7 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { FormattedMessage } from 'react-intl';
 import { APIError, validSessionActor } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
+import { useAdminConfirmation } from '../auth/session-mask';
 import { sessionHintRevision } from '../auth/session-signal';
 import type { UserDetail } from './api';
 import { setRegularAccountActive, setRegularOriginalDownloads } from './status-api';
@@ -34,7 +35,7 @@ export function UserStatusControl({
     download: boolean;
     version: number;
   } | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [confirmation, setConfirmation] = useAdminConfirmation<Confirmation>();
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);

@@ -5,6 +5,7 @@ import { FormattedMessage } from 'react-intl';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { currentUser, validSessionActor } from './api';
 import type { SessionActor } from './api';
+import { SessionMasked } from './session-mask';
 import { requestSessionRevalidation } from './session-signal';
 import type { SessionHintStatus } from './use-session-hints';
 
@@ -33,7 +34,6 @@ export function RequireSession({
   retryExternal: () => void;
 }) {
   const { pathname } = useLocation();
-  const gallery = /^\/(albums|people|inspect)(\/|$)/i.test(pathname);
   // Account security is the explicit destination for inspecting the current login.
   const pinLogin = !/^\/settings\/security\/*$/i.test(pathname);
   const [restore, setRestore] = useState<ReturnCheck | null>(null);
@@ -63,7 +63,7 @@ export function RequireSession({
       });
     };
     const visibility = () => {
-      if (!masked && (!gallery || restore || !actor)) return;
+      if (!masked && (!pinLogin || restore || !actor)) return;
       if (document.visibilityState === 'hidden') {
         flushSync(() => setRestore({ phase: 'hidden', actor }));
       } else if (restore?.phase === 'hidden') {
@@ -85,7 +85,7 @@ export function RequireSession({
       window.removeEventListener('pagehide', transition);
       window.removeEventListener('pageshow', transition);
     };
-  }, [data, gallery, masked, refetch, restore]);
+  }, [data, pinLogin, masked, refetch, restore]);
   const loading = (
     <main>
       <p role="status">
@@ -94,7 +94,7 @@ export function RequireSession({
     </main>
   );
   if (
-    (masked && !gallery) ||
+    (masked && !pinLogin) ||
     restore?.phase === 'suspended' ||
     externalStatus === 'refreshing' ||
     (externalStatus === 'idle' &&
@@ -144,14 +144,14 @@ export function RequireSession({
   if (restore?.phase === 'verify') setRestore(null);
   if (!pinLogin && pageLogin) setPageLogin(null);
   if (pinLogin && !pageLogin) setPageLogin({ id: data.id, session_id: data.session_id });
-  if (!gallery) return <Outlet context={data} />;
-  // Keep in-memory rating recovery mounted, but inaccessible during verification.
+  if (!pinLogin) return <Outlet context={data} />;
+  // Preserve drafts and uncertain rating retries without exposing them during verification.
   return (
-    <>
+    <SessionMasked value={masked}>
       {masked && loading}
       <div hidden={masked} className={masked ? undefined : 'contents'}>
         <Outlet context={data} />
       </div>
-    </>
+    </SessionMasked>
   );
 }

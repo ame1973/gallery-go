@@ -6,6 +6,7 @@ import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError, validSessionActor } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { sessionHintRevision } from '../auth/session-signal';
 import { LibraryNavigation, usePageFocus, useRevalidateReadIdentity } from '../library/common';
 import { listAdminLibraries } from './library-admin-api';
@@ -30,13 +31,14 @@ function CreateSourceFlow({ actor }: { actor: AuthenticatedUser }) {
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
+  const masked = useSessionMasked();
   const canRead = actor.role === 'admin' && actor.active && validReadActor(actor);
   const rootKey = [actor.id, actor.scope_id, 'source-create-roots', rootCursor] as const;
   const libraryKey = [actor.id, actor.scope_id, 'source-create-libraries', libraryCursor] as const;
   const roots = useQuery({
     queryKey: rootKey,
     queryFn: ({ signal }) => listSourceRoots(actor, rootCursor, signal),
-    enabled: canRead,
+    enabled: !masked && canRead,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -46,7 +48,7 @@ function CreateSourceFlow({ actor }: { actor: AuthenticatedUser }) {
   const libraries = useQuery({
     queryKey: libraryKey,
     queryFn: ({ signal }) => listAdminLibraries(actor, libraryCursor, signal),
-    enabled: canRead,
+    enabled: !masked && canRead,
     staleTime: 0,
     gcTime: 0,
     retry: false,

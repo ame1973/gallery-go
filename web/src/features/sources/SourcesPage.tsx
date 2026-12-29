@@ -6,6 +6,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { validReadActor } from '../../lib/api/read-identity';
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser, User } from '../auth/api';
+import { useSessionMasked } from '../auth/session-mask';
 import { Diagnostic, JobTime } from '../jobs/common';
 import { safeID } from '../library/api';
 import {
@@ -102,12 +103,13 @@ export function SourcesPage() {
   const [search] = useSearchParams();
   const cursor = search.get('cursor');
   const valid = validCursorSearch(search);
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(cursor, 'sources');
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-sources', cursor],
     queryFn: ({ signal }) => listSources(user, cursor, signal),
-    enabled: canRead && valid,
+    enabled: !masked && canRead && valid,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -241,12 +243,13 @@ export function SourcePage() {
   const back = sourceBack((location.state as { from?: unknown } | null)?.from);
   const validID = safeID(sourceId);
   const validSearch = [...search.keys()].length === 0;
+  const masked = useSessionMasked();
   const canRead = user.role === 'admin' && user.active && validReadActor(user);
   const main = usePageFocus(null, sourceId);
   const query = useQuery({
     queryKey: [user.id, user.scope_id, 'admin-source', sourceId],
     queryFn: ({ signal }) => getSource(user, sourceId, signal),
-    enabled: canRead && validID && validSearch,
+    enabled: !masked && canRead && validID && validSearch,
     staleTime: 0,
     gcTime: 0,
     retry: false,

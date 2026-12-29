@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
+import { tabVisibility } from '../../test/tab-visibility';
 
 type User = components['schemas']['AuthenticatedUser'];
 type Vote = { rating: number | null; version: number };
@@ -336,16 +337,6 @@ describe('personal album rating', () => {
     expect(server.commands).toHaveLength(2);
     expect(server.commands[1]).toEqual(server.commands[0]);
   });
-
-  function tabVisibility() {
-    const state = vi.spyOn(document, 'visibilityState', 'get');
-    return (value: 'hidden' | 'visible') => {
-      state.mockReturnValue(value);
-      act(() => {
-        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-      });
-    };
-  }
 
   it('hides a background album and preserves a same-session rating retry without auto-submitting', async () => {
     const server = setup();

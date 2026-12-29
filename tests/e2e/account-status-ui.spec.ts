@@ -73,6 +73,36 @@ isolatedTest(
     await expect(disable).toBeEnabled();
     expect(await (await api.get(userPath)).json()).toMatchObject({ active: true });
 
+    // Simulate a tab switch without a hint. The confirmation portal must close
+    // immediately, before the new login or a periodic session poll.
+    await disable.click();
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect(page.locator('[role="alertdialog"]')).toHaveCount(0);
+    await expect(page.getByText(account.user.username, { exact: true })).toBeHidden();
+    const whileHidden = await page.request.post('/api/v2/auth/login', {
+      headers: { Origin: isolatedServer.origin },
+      data: { username: 'e2e-owner', password: isolatedServer.password },
+    });
+    expect(whileHidden.status()).toBe(200);
+    const tabCheck = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/v2/auth/me',
+      { timeout: 8_000 },
+    );
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState');
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    expect((await tabCheck).status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.getByText(account.user.username, { exact: true })).toHaveCount(0);
+    await reopenAdminPage(page);
+    expect(writes).toHaveLength(0);
+    await expect(disable).toBeEnabled();
+
     // A versioned change after confirmation opens must reject the stale action.
     await disable.click();
     dialog = page.getByRole('alertdialog', { name: 'Disable this account?' });
