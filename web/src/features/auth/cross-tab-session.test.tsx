@@ -132,6 +132,80 @@ function setup(path = '/settings/security') {
   };
 }
 
+function transition(type: 'pagehide' | 'pageshow', persisted = true) {
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent(type, { persisted }));
+  });
+}
+
+describe('restoring protected pages', () => {
+  it('removes private content before suspension and waits for a fresh read on restore', async () => {
+    const app = setup();
+    await screen.findByText('Signed in as first');
+    app.client.setQueryData(marker, 'old private data');
+    app.hold();
+    transition('pageshow', false);
+    expect(screen.getByText('Signed in as first')).toBeInTheDocument();
+    transition('pagehide');
+    expect(screen.queryByText('Signed in as first')).not.toBeInTheDocument();
+    expect(app.pendingReads).toHaveLength(0);
+    transition('pageshow');
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    expect(screen.getByText('Loading your account…')).toBeInTheDocument();
+    expect(app.client.getQueryData(marker)).toBeUndefined();
+    await app.finishRead(0, Response.json(first));
+    expect(await screen.findByText('Signed in as first')).toBeInTheDocument();
+  });
+
+  it.each([second, anotherSession, { ...first, scope_id: 'new-scope' }])(
+    'does not reopen a restored page under a different identity %#',
+    async (next) => {
+      const app = setup();
+      await screen.findByText('Signed in as first');
+      transition('pagehide');
+      app.setServer(next);
+      transition('pageshow');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Check current session' })).toHaveAttribute(
+        'href',
+        '/settings/security',
+      );
+    },
+  );
+
+  it('retains the original identity when a hint completes during suspension', async () => {
+    const app = setup();
+    await screen.findByText('Signed in as first');
+    transition('pagehide');
+    app.setServer(second);
+    app.hint();
+    await waitFor(() => expect(app.client.getQueryData(['auth', 'me'])).toEqual(second));
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    app.hold();
+    transition('pageshow');
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    await app.finishRead(0, Response.json(second));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+  });
+
+  it('keeps restored content hidden after a failed read and retries against the server', async () => {
+    const app = setup();
+    await screen.findByText('Signed in as first');
+    app.hold();
+    transition('pageshow');
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    await app.finishRead(0, new Response(null, { status: 503 }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server could not be reached');
+    expect(screen.queryByText('Signed in as first')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(app.pendingReads).toHaveLength(2));
+    await app.finishRead(1, new Response(null, { status: 401 }));
+    expect(await screen.findByRole('heading', { name: /^Sign in$/ })).toBeInTheDocument();
+  });
+});
+
 describe('cross-tab session revalidation', () => {
   it.each([
     ['another account', second],

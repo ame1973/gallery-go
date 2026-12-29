@@ -175,6 +175,15 @@ test('media detail uses current visibility, protected previews, and honest metad
     // administrator who can read this image cannot use the reader's page URL.
     const ownerPassword = process.env.GALLERYGO_TEST_PASSWORD;
     if (!ownerPassword) throw new Error('Missing generated test bootstrap password');
+    // Simulate the persisted lifecycle; the browser may elect not to cache this page.
+    const cleared = await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      return (
+        !document.querySelector('.gallery-preview img') &&
+        !document.body.textContent?.includes('fixture.png')
+      );
+    });
+    expect(cleared).toBe(true);
     const switched = await page.request.post('/api/v2/auth/login', {
       headers: { Origin: headers.Origin },
       data: { username: 'e2e-owner', password: ownerPassword },
@@ -189,6 +198,16 @@ test('media detail uses current visibility, protected previews, and honest metad
         expect(denied.headers()['content-range']).toBeUndefined();
       }
     }
+    const check = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/v2/auth/me');
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+    );
+    expect((await check).status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('The current account changed');
+    await expect(page.getByText('fixture.png')).toHaveCount(0);
+    await expect(page.locator('.gallery-preview img')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Check current session' }).click();
+    await expect(page.getByText('Signed in as e2e-owner')).toBeVisible();
     await signIn(page, account);
     await page.goto(detailPath);
     await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();

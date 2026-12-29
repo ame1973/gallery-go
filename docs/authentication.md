@@ -157,6 +157,15 @@ guaranteed: unsupported, suspended, partitioned, or non-cooperating clients can
 miss them. They do not prevent delayed cookie responses or solve browser-wide
 session ordering.
 
+On protected routes, a persisted `pagehide` removes the private view before the
+browser can suspend the document. A persisted `pageshow` triggers a fresh session
+check, even if no cross-tab hint arrived. A changed account, session or scope
+keeps the old route closed. Select **Check current session** to load account
+security separately. A failed check offers a retry; a confirmed signed-out state
+returns to sign-in. Unsaved form entries in the removed view are not preserved.
+This handles back/forward cache events, not ordinary tab switches, missed browser
+events or screenshots of previously displayed content.
+
 The login page captures its known `/auth/me` query and successful-update count when
 submitting credentials, then observes query-cache changes until that attempt settles.
 Before applying the result, and again after cancelling previous queries, it rejects
