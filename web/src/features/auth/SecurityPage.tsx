@@ -20,6 +20,7 @@ import {
 } from './api';
 import type { AuthenticatedUser, Session, SessionActor } from './api';
 import type { components } from '../../lib/api/schema';
+import { useSessionMasked } from './session-mask';
 import { listSessions } from './session-read';
 import { passwordSchema } from './forms';
 import { refreshAfterStaleCompletion } from './session-completion';
@@ -269,13 +270,14 @@ function SessionList({ user }: { user: AuthenticatedUser }) {
   const queryClient = useQueryClient();
   const heading = useRef<HTMLHeadingElement | null>(null);
   const queryKey = [user.id, user.scope_id, user.session_id, 'auth', 'sessions'];
+  const masked = useSessionMasked();
   const canRead = user.active && validReadActor(user);
   const sessions = useInfiniteQuery({
     queryKey,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listSessions(user, pageParam, signal),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
-    enabled: canRead,
+    enabled: canRead && !masked,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -290,6 +292,8 @@ function SessionList({ user }: { user: AuthenticatedUser }) {
     },
   });
   useRevalidateReadIdentity(revoke.error);
+  // Unmount the rows and their dialog portal, but keep a pending revocation tracked.
+  if (masked) return null;
   const identityError =
     sessions.error instanceof APIError &&
     ['VERSION_CONFLICT', 'READ_CONTEXT_MISMATCH', 'FORBIDDEN'].includes(sessions.error.code);

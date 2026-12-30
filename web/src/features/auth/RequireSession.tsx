@@ -71,7 +71,7 @@ export function RequireSession({
       });
     };
     const visibility = () => {
-      if (!masked && (!pinLogin || restore || !actor)) return;
+      if (!masked && (restore || !actor)) return;
       if (document.visibilityState === 'hidden') {
         flushSync(() => setRestore({ phase: 'hidden', actor }));
       } else if (restore?.phase === 'hidden') {
@@ -93,7 +93,7 @@ export function RequireSession({
       window.removeEventListener('pagehide', transition);
       window.removeEventListener('pageshow', transition);
     };
-  }, [data, pinLogin, masked, refetch, restore]);
+  }, [data, masked, refetch, restore]);
   if (user.error instanceof APIError && user.error.code === 'SESSION_COOKIE_CONFLICT')
     return <Navigate to="/login/conflict" replace />;
   const loading = (
@@ -104,7 +104,6 @@ export function RequireSession({
     </main>
   );
   if (
-    (masked && !pinLogin) ||
     restore?.phase === 'suspended' ||
     externalStatus === 'refreshing' ||
     (externalStatus === 'idle' &&
@@ -150,9 +149,8 @@ export function RequireSession({
   if (restore?.phase === 'verify') setRestore(null);
   if (!pinLogin && pageLogin) setPageLogin(null);
   if (pinLogin && !pageLogin) setPageLogin({ id: data.id, session_id: data.session_id });
-  if (!pinLogin) return <Outlet context={data} />;
   if (entryMatches === null) return loading;
-  // Preserve drafts and uncertain rating retries without exposing them during verification.
+  // Preserve drafts and pending actions without exposing them during verification.
   return (
     <SessionMasked value={masked}>
       {masked && loading}

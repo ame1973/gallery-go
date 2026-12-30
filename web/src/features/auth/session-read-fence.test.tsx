@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
+import { tabVisibility } from '../../test/tab-visibility';
 
 type User = components['schemas']['AuthenticatedUser'];
 type Session = components['schemas']['Session'];
@@ -91,6 +92,37 @@ describe('session list read identity', () => {
       .find((item) => new URL(item.url).pathname === '/api/v2/auth/sessions');
     expect(request?.headers.get(userHeader)).toBe(admin.id);
     expect(request?.headers.get(scopeHeader)).toBe(admin.scope_id);
+  });
+
+  it('closes revocation on hide and waits for the return check before refreshing sessions', async () => {
+    const visibility = tabVisibility();
+    let hold = false;
+    let release!: (value: Response) => void;
+    const fetch = installHandler((url) => {
+      if (!url.pathname.endsWith('/auth/me')) return response('valid');
+      if (!hold) return Response.json(admin);
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke session' }));
+    expect(await screen.findByRole('alertdialog')).toBeVisible();
+    fetch.mockClear();
+    hold = true;
+    visibility('hidden');
+    expect(screen.queryByRole('alertdialog', { hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByText('B private browser')).not.toBeInTheDocument();
+    expect(screen.getByText('Signed in as owner')).not.toBeVisible();
+    visibility('visible');
+    const requests = () => fetch.mock.calls.map(([r]) => `${r.method} ${new URL(r.url).pathname}`);
+    await waitFor(() => expect(requests()).toEqual(['GET /api/v2/auth/me']));
+    expect(screen.getByText('Loading your account…')).toBeVisible();
+    expect(screen.queryByText('B private browser')).not.toBeInTheDocument();
+    await act(async () => release(Response.json(admin)));
+    expect(await screen.findByText('B private browser')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(requests()).toEqual(['GET /api/v2/auth/me', 'GET /api/v2/auth/sessions']);
   });
 
   it('hides stale rows and revocation dialog while refreshing', async () => {

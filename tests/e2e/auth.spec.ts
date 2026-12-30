@@ -388,6 +388,66 @@ test('cooperating tabs revalidate after login, password change, and logout', asy
   }
 });
 
+test('account security waits for a tab return check before reading sessions', async ({
+  page,
+  context,
+  account,
+  secondAccount,
+}) => {
+  await login(page, account);
+  await expect(page.getByText('This session', { exact: true })).toBeVisible();
+  const current = page.getByLabel('Current password', { exact: true });
+  await current.fill('unsaved draft');
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v2/')) requests.push(`${request.method()} ${path}`);
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  });
+  await expect(current).toBeHidden();
+  await expect(page.getByText('This session', { exact: true })).toHaveCount(0);
+  const changed = await context.request.post('/api/v2/auth/login', {
+    headers: { Origin: 'https://127.0.0.1:4318' },
+    data: { username: secondAccount.user.username, password: secondAccount.password },
+  });
+  expect(changed.status()).toBe(200);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/api/v2/auth/me',
+    async (route) => {
+      await hold;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState');
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect.poll(() => requests).toEqual(['GET /api/v2/auth/me']);
+    await expect(page.getByText('Loading your account…')).toBeVisible();
+    await expect(page.getByText(/Signed in as/)).toBeHidden();
+    await expect(current).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert')).toContainText('The current account changed');
+  await expect(current).toHaveCount(0);
+  expect(requests).toEqual(['GET /api/v2/auth/me']);
+  await page.getByRole('link', { name: 'Check current session' }).click();
+  await expect(page.getByText(`Signed in as ${secondAccount.user.username}`)).toBeVisible();
+  await expect(current).toHaveValue('');
+  await expect(page.getByText('This session', { exact: true })).toBeVisible();
+  expect(requests.every((request) => request.startsWith('GET '))).toBe(true);
+});
+
 test('a stale security page cannot sign out a newer session of the same account', async ({
   page,
   context,

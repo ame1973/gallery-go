@@ -199,18 +199,22 @@ older page without a marker or a browser that discards history state has no
 previous login to compare. Normal permission changes within the same login
 still rely on fresh server authorization. This does not order cookie responses.
 
-For ordinary tab switches, gallery and administration views hide when the document
-reports that it is hidden. Open account and access confirmations close; review the
-target and open the confirmation again if needed. The page stays mounted but
-hidden while checking `/auth/me` on return so the same session can resume a draft
-or an uncertain rating without resubmitting it. Gallery queries wait for that
-check before refreshing on tab return. Preview images are removed while hidden;
-requests already sent may still complete. This does not apply to the account
-security page. A changed account, session or scope blocks the old view. A failed
-session check removes the view and its unsaved state; retry the check before
-continuing. Hidden content is not erased from browser memory. These checks cannot
-cover missed browser events, later cookie changes or screenshots of previously
-displayed content.
+For ordinary tab switches, gallery, administration and account security views
+hide when the document reports that it is hidden. They stay hidden while the
+browser checks `/auth/me` on return, even if no other tab reported a change.
+A matching login and scope can resume a draft or an uncertain rating without
+resubmitting it. Gallery queries and the active session list wait for that
+check before refreshing. Preview images and session rows are removed while
+hidden. Open account, access and session revocation confirmations close; review
+the target and open the confirmation again if needed.
+
+A changed account, session or scope blocks the old view, including the old
+account security form. Select **Check current session** to open account
+security afresh. A failed session check removes the view and its unsaved
+state; retry the check before continuing. Requests already sent may still
+complete. Hiding a page does not erase its contents from browser memory.
+These checks cannot cover missed browser events, later cookie changes or
+screenshots of previously displayed content.
 
 The login page captures its known `/auth/me` query and successful-update count when
 submitting credentials, then observes query-cache changes until that attempt settles.

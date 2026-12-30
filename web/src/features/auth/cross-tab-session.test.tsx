@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
+import { tabVisibility } from '../../test/tab-visibility';
 
 type User = components['schemas']['AuthenticatedUser'];
 const first: User = {
@@ -137,6 +138,77 @@ function transition(type: 'pagehide' | 'pageshow', persisted = true) {
     window.dispatchEvent(new PageTransitionEvent(type, { persisted }));
   });
 }
+
+describe('returning to account security', () => {
+  it.each([second, anotherSession, { ...first, scope_id: 'new-scope' }])(
+    'blocks a different identity without loading its sessions or submitting a draft %#',
+    async (next) => {
+      const visibility = tabVisibility();
+      const app = setup();
+      await screen.findByText(/No active sessions/);
+      await userEvent.type(screen.getByLabelText('Current password'), 'draft');
+      app.fetch.mockClear();
+      visibility('hidden');
+      app.setServer(next);
+      visibility('visible');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The current account changed');
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Check current session' })).toHaveAttribute(
+        'href',
+        '/settings/security',
+      );
+      expect(app.fetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual([
+        '/api/v2/auth/me',
+      ]);
+    },
+  );
+
+  it('keeps a pending sign-out disabled across a same-login return', async () => {
+    const visibility = tabVisibility();
+    const app = setup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    const writes = () => app.fetch.mock.calls.filter(([r]) => r.method === 'POST');
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    app.hold();
+    visibility('hidden');
+    visibility('visible');
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    await app.finishRead(0, Response.json(first));
+    expect(await screen.findByRole('button', { name: 'Signing out…' })).toBeDisabled();
+    await app.finishWrite(new Response(null, { status: 204 }));
+    await waitFor(() => expect(app.pendingReads).toHaveLength(2));
+    await app.finishRead(
+      1,
+      Response.json(
+        { code: 'UNAUTHENTICATED' },
+        {
+          status: 401,
+          headers: { 'X-GalleryGo-Session-Cookie': 'absent' },
+        },
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('retries a failed return check without opening the page first', async () => {
+    const visibility = tabVisibility();
+    const app = setup();
+    await screen.findByText(/No active sessions/);
+    app.hold();
+    visibility('hidden');
+    visibility('visible');
+    await waitFor(() => expect(app.pendingReads).toHaveLength(1));
+    await app.finishRead(0, new Response(null, { status: 503 }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server could not be reached');
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(app.pendingReads).toHaveLength(2));
+    expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    await app.finishRead(1, Response.json(first));
+    expect(await screen.findByText('Signed in as first')).toBeVisible();
+  });
+});
 
 describe('restoring protected pages', () => {
   it('removes private content before suspension and waits for a fresh read on restore', async () => {
