@@ -1090,8 +1090,9 @@ def default_user_previews(image, directory, embedded, upgrade_from=None, gallery
 def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compose, collections):
     pages = browser == "--browser-pages"
     mixed = browser == "--browser-mixed"
+    scans = browser == "--browser-scans"
     folder = "Summer 旅行 %_&+" if collections else "Album"
-    album = source if pages or upgrade_from else source / folder
+    album = source if pages or scans or upgrade_from else source / folder
     marker, gallery = source / ".mounted", source / ".gallerygo"
     album.mkdir(parents=True)
     marker.write_bytes(b"isolated container source marker")
@@ -1101,7 +1102,9 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
     if previews:
         if not os.getuid() or "," in str(source):
             raise SystemExit("preview check requires a non-root user and a local mount path without commas")
-        if pages:
+        if scans:
+            inputs = {"Album/first.png": png(12, 7), "Sibling/oriented.jpg": oriented_jpeg()}
+        elif pages:
             inputs = {f"Album {i:02d}/photo.png": png(i + 10, 7) for i in range(1, 31)}
             inputs["Album 31/oriented.jpg"] = oriented_jpeg()
         else:
@@ -1125,7 +1128,7 @@ def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compo
         (source / "Held").mkdir()
         inputs = {"Album/first.png": png(12, 7), "Album/linked.png": png(13, 7), "Held/only.png": png(14, 7)}
     for name, data in inputs.items():
-        if pages:
+        if pages or scans:
             (album / name).parent.mkdir()
         (album / name).write_bytes(data)
         (album / name).chmod(0o444)
@@ -1338,15 +1341,32 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
                        "mixed": mixed, "pages": pages, "storageFailure": browser == "--browser-storage",
                        "fixtureRoot": str(directory.resolve()),
                        "device": "Desktop Chrome" if embedded else "Pixel 7"}
-            subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
-                           input=json.dumps(fixture), text=True, timeout=100, check=True)
+            def drive_browser(**phase):
+                subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
+                               input=json.dumps({**fixture, **phase}), text=True, timeout=100, check=True)
+
+            if browser == "--browser-scans":
+                drive_browser(scanPhase="full")
+                assert len(list((gallery / "variants").rglob("*.webp"))) == 4
+                # Only the host adds files to these two disposable folders. The bind stays read-only.
+                for name, width in (("Album/inside.png", 17), ("Sibling/outside.png", 23)):
+                    path = source / name
+                    inputs[name] = png(width, 9)
+                    with path.open("xb") as file:
+                        file.write(inputs[name])
+                    path.chmod(0o444)
+                    before[name] = path.stat()
+                drive_browser(scanPhase="update")
+            else:
+                drive_browser()
             if omit_confirmation:
                 assert not proxy.omit_logout_confirmation, "Expected the proxy to omit one logout confirmation"
             assert not list((gallery / "tmp").iterdir())
             if browser == "--browser-storage":
                 assert not list((gallery / "variants").iterdir())
             else:
-                assert len(list((gallery / "variants").rglob("*.webp"))) == (62 if pages else 4)
+                expected_count = 4 if mixed else 2 * len(inputs)
+                assert len(list((gallery / "variants").rglob("*.webp"))) == expected_count
             for name, expected in inputs.items():
                 after = (album / name).stat()
                 for field in ("st_ino", "st_mode", "st_size", "st_mtime_ns"):
@@ -1521,13 +1541,14 @@ def main():
     options = sys.argv[2:]
     upgrades = ("--upgrade-from", "--upgrade-previews-from", "--upgrade-gallery-from")
     upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
-    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-storage"], ["--browser-pages"], ["--browser-nginx"])
+    browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-storage"], ["--browser-pages"],
+                     ["--browser-scans"], ["--browser-nginx"])
     compose_modes = (["--compose-previews"], ["--compose-collections"])
     modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
              ["--compose"], *compose_modes)
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
-                         "--browser-storage | --browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | "
+                         "--browser-storage | --browser-pages | --browser-scans | --browser-nginx | --compose | --compose-previews | --recovery | "
                          "--compose-collections | --upgrade-from old-image | "
                          "--upgrade-previews-from old-image | --upgrade-gallery-from milestone-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:

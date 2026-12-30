@@ -13,6 +13,7 @@ const {
   collections,
   albumID,
   fixtureRoot,
+  scanPhase,
   mixed,
   pages,
   storageFailure,
@@ -958,9 +959,131 @@ async function startFirstScan(admin) {
   return { library, scan };
 }
 
+async function waitForPreviewJobs(page, count) {
+  await expect
+    .poll(
+      async () => {
+        const jobs = await get(page, '/admin/jobs?limit=100');
+        return jobs.items.filter((j) => j.kind === 'variant_still').map((j) => j.status);
+      },
+      { timeout: pages ? 45000 : 15000 },
+    )
+    .toEqual(Array(count).fill(storageFailure ? 'failed' : 'succeeded'));
+}
+
+async function checkScanUpdates(page) {
+  let originals = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/original')) originals++;
+  });
+  const [source] = (await get(page, '/search/sources')).items;
+  const sourcePath = `/admin/sources/${source.id}`;
+  const initial = await get(page, sourcePath);
+  expect(initial.scan_generation).toBe(1);
+  expect(initial.last_full_scan_at).toBeTruthy();
+  const albums = (await get(page, '/albums')).items;
+  expect(albums.map((a) => a.title).sort()).toEqual(['Album', 'Sibling']);
+  const target = albums.find((a) => a.title === 'Album');
+  const sibling = albums.find((a) => a.title === 'Sibling');
+  const media = async (album) => (await get(page, `/albums/${album.id}/media`)).items;
+  const first = await media(target);
+  const other = await media(sibling);
+  expect(first.map((m) => m.file_name)).toEqual(['first.png']);
+  expect(other.map((m) => m.file_name)).toEqual(['oriented.jpg']);
+
+  const scan = async (label, kind, id, generation) => {
+    const reply = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && res.url() === `${origin}/api/v2/admin/scans`,
+    );
+    await button(page, label).press('Enter');
+    const response = await reply;
+    expect(response.status()).toBe(202);
+    expect(response.request().postDataJSON()).toEqual({ mode: 'incremental', [`${kind}_id`]: id });
+    const job = await response.json();
+    expect(job.resource_key).toBe(`${kind}:${id}`);
+    await expect(link(page, 'View scan job')).toHaveAttribute(
+      'href',
+      `/admin/jobs/${job.id}/details`,
+    );
+    await expect
+      .poll(async () => (await get(page, `/admin/jobs/${job.id}`)).status, { timeout: 15000 })
+      .toBe('succeeded');
+    await waitForPreviewJobs(page, 2 * (generation + 1));
+    expect(await get(page, sourcePath)).toMatchObject({
+      scan_generation: generation,
+      last_full_scan_at: initial.last_full_scan_at,
+    });
+  };
+  const preview = async (album, item, size) => {
+    await page.goto(`/albums/${album.id}`);
+    const card = link(page, galleryLabels.en.open(item.file_name));
+    await card.scrollIntoViewIfNeeded();
+    const thumb = await decoded(card.locator('img'), size);
+    await fitsViewport(page);
+    await card.press('Enter');
+    const display = await decoded(
+      page.getByRole('img', { name: galleryLabels.en.preview(item.file_name) }),
+      size,
+    );
+    const variants = (await get(page, `/media/${item.id}/variants`)).items;
+    for (const [url, preset] of [
+      [thumb, 'thumb_320'],
+      [display, 'display_1920'],
+    ]) {
+      expect(url.origin).toBe(origin);
+      expect(url.searchParams.get('expected_revision_id')).toBe(item.revision);
+      expect(variants.find((v) => v.preset_key === preset)).toMatchObject({
+        revision_id: item.revision,
+        content_url: url.pathname,
+        mime: 'image/webp',
+      });
+    }
+    await checkDisplayHeaders(page, display.href);
+    return display.href;
+  };
+
+  await page.goto(`/albums/${target.id}`);
+  await scan('Scan this album', 'album', target.id, 2);
+  const updated = await media(target);
+  expect(updated).toHaveLength(2);
+  expect(updated).toContainEqual(first[0]);
+  expect(await media(sibling)).toEqual(other);
+  expect((await get(page, '/media?filename_contains=outside.png')).items).toEqual([]);
+  const inside = await preview(
+    target,
+    updated.find((m) => m.file_name === 'inside.png'),
+    [17, 9],
+  );
+
+  await page.goto(`${sourcePath}/details`);
+  const mode = page.getByRole('combobox', { name: 'Scan mode' });
+  await expect(mode).toHaveValue('full');
+  await mode.selectOption('incremental');
+  await scan('Start incremental scan', 'source', source.id, 3);
+  const expanded = await media(sibling);
+  expect(expanded).toHaveLength(2);
+  expect(expanded).toContainEqual(other[0]);
+  expect(await media(target)).toEqual(updated);
+  const outside = await preview(
+    sibling,
+    expanded.find((m) => m.file_name === 'outside.png'),
+    [23, 9],
+  );
+  await checkDisplayHeaders(page, inside);
+  await logout(page);
+  await denied(page, inside, 401);
+  await denied(page, outside, 401);
+  expect(originals).toBe(0);
+  expect(errors).toEqual([]);
+  console.log(
+    `PASS (${device}): full, album-only and incremental scans, sibling isolation and protected previews`,
+  );
+}
+
 async function run() {
   let admin = await newPage();
   await login(admin, 'owner', password);
+  if (scanPhase === 'update') return checkScanUpdates(admin);
   const { library, scan } = await startFirstScan(admin);
   await expect
     .poll(async () => (await get(admin, `/admin/jobs/${scan.id}`)).status, { timeout: 15000 })
@@ -983,15 +1106,12 @@ async function run() {
       'CODEC_UNAVAILABLE',
     );
   }
-  await expect
-    .poll(
-      async () => {
-        const jobs = await get(admin, '/admin/jobs?limit=100');
-        return jobs.items.filter((j) => j.kind === 'variant_still').map((j) => j.status);
-      },
-      { timeout: pages ? 45000 : 15000 },
-    )
-    .toEqual(Array(pages ? 62 : 4).fill(storageFailure ? 'failed' : 'succeeded'));
+  await waitForPreviewJobs(admin, pages ? 62 : 4);
+  if (scanPhase === 'full') {
+    await logout(admin);
+    expect(errors).toEqual([]);
+    return;
+  }
   if (storageFailure) return checkStorageFailure(admin);
   if (pages) return browsePages(admin);
   const [album] = (await get(admin, '/albums')).items;

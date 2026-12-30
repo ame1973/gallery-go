@@ -402,6 +402,16 @@ opens an **Image preview** job, checks the `IO_ERROR` guidance and follows
 files should exist. The separate `--previews` check tests recovery after fixing
 the temporary directory permissions and rescanning.
 
+Use `--browser-scans` to compare [album and source scans](../docs/sources.md#scan-an-album)
+with real previews. After a full scan of two sibling folders, the test host adds
+one small PNG to each disposable folder. The container's source bind stays
+read-only. In a fresh browser, **Scan this album** must index only the selected
+folder's new image. An incremental source scan then picks up the other image.
+Both scans must preserve the earlier media and the last full-scan timestamp.
+The check decodes both new thumbnails and displays, verifies denial after logout,
+and checks all four originals and the eight generated WebP files. This tests
+which updates are published, not how much of the source the worker walks.
+
 Use `--browser-pages` for a separate pagination check with 31 one-image albums.
 Each browser scans its own disposable source and waits for 62 preview jobs.
 The administrator sorts by name, uses the keyboard to reach the last album,
