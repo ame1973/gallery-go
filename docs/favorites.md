@@ -38,7 +38,15 @@ Choose **Collections** in the gallery or open `/collections`. The list shows
 only your top-level folders, up to 30 per page in ID order. On the first page,
 enter a unique name and choose **Create collection**. This creates an empty
 folder without moving albums or changing access. Unfiled favorites are not a
-folder. Nested destinations, renaming and deletion still use the API.
+folder. Nested destinations and deletion still use the API.
+
+To rename a top-level folder, open its album list and choose **Rename collection**.
+Enter a different unique name and choose **Save name**. The folder keeps its ID,
+favorites and children. If the name is already taken, choose another. If someone
+changed the folder first, reload it before editing. A missing or invalid version
+tag leaves the folder read-only. **Retry rename** repeats an uncertain request
+with the same version, name and key for up to 15 minutes while the editor stays
+open. **Reload collection** reads the current name without repeating the change.
 
 Open a folder name to browse visible albums assigned directly to it. **Unfiled
 favorites** excludes both cleared favorites and albums in folders. **All favorites**

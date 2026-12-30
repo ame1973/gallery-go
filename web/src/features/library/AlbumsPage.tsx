@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
-import type { User } from '../auth/api';
+import type { AuthenticatedUser } from '../auth/api';
+import { RenameCollection } from './RenameCollection';
 import { useSessionMasked } from '../auth/session-mask';
 import { getCollection, listAlbums } from './api';
 import { albumSelection, sorts } from './album-selection';
@@ -17,13 +19,17 @@ import {
 import { Preview } from './Preview';
 
 export function AlbumsPage() {
-  const user = useOutletContext<User>();
+  const user = useOutletContext<AuthenticatedUser>();
   const intl = useIntl();
   const location = useLocation();
   const [search, setSearch] = useSearchParams();
   const { selected, status, collectionID, filters, cursor, valid } = albumSelection(search);
   const main = usePageFocus(cursor);
   const masked = useSessionMasked();
+  const identity = JSON.stringify([user.id, user.scope_id, user.session_id, collectionID]);
+  const [denial, setDenial] = useState<{ identity: string; error: APIError } | null>(null);
+  const accessLost = denial?.identity === identity ? denial.error : null;
+  useRevalidateReadIdentity(accessLost);
   const collection = useQuery({
     queryKey: [user.id, user.scope_id, 'favorite-collection', collectionID],
     queryFn: ({ signal }) => (collectionID ? getCollection(user, collectionID, signal) : null),
@@ -69,6 +75,26 @@ export function AlbumsPage() {
   const nextParams = new URLSearchParams(firstParams);
   if (query.data?.next_cursor) nextParams.set('cursor', query.data.next_cursor);
   const next = query.data?.has_more && query.data.next_cursor ? `/albums?${nextParams}` : null;
+  if (accessLost)
+    return (
+      <main className="gallery-main" ref={main} tabIndex={-1}>
+        <LibraryNavigation />
+        <h1>
+          <FormattedMessage id="collections.title" />
+        </h1>
+        <PageError
+          error={accessLost}
+          first="/collections"
+          notFoundMessage="collections.missing"
+          notFoundLabel="collections.back"
+          onRetry={() => {
+            setDenial(null);
+            void collection.refetch();
+            void query.refetch();
+          }}
+        />
+      </main>
+    );
   return (
     <main className="gallery-main" ref={main} tabIndex={-1} aria-labelledby="gallery-page-title">
       <LibraryNavigation />
@@ -129,6 +155,24 @@ export function AlbumsPage() {
           </label>
         </div>
       </div>
+      {valid &&
+        collectionID &&
+        collection.isSuccess &&
+        collection.data?.parent_id === null &&
+        collection.data.etag &&
+        !query.isError && (
+          <div hidden={collection.isFetching || query.isFetching || masked}>
+            <RenameCollection
+              key={JSON.stringify([identity, collection.data.etag])}
+              user={user}
+              id={collectionID}
+              name={collection.data.name}
+              etag={collection.data.etag}
+              refresh={async () => (await collection.refetch()).isSuccess}
+              onAccessLost={(error) => setDenial({ identity, error })}
+            />
+          </div>
+        )}
       {!valid ? (
         <PageError error={new APIError('INVALID_CURSOR')} onRetry={() => {}} first="/albums" />
       ) : collectionID && collection.isError ? (

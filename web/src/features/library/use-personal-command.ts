@@ -32,8 +32,8 @@ export function usePersonalCommand<C>(
   write: (actor: AuthenticatedUser, command: C, signal: AbortSignal) => Promise<void>,
   refresh: () => Promise<boolean>,
   onAccessLost: (error: APIError) => void,
-  conflictCode = 'VERSION_CONFLICT',
 ) {
+  const [conflictCode, setConflictCode] = useState<string>();
   const masked = useSessionMasked();
   const client = useQueryClient();
   const [status, setStatus] = useState<Status>('ready');
@@ -118,8 +118,12 @@ export function usePersonalCommand<C>(
           onAccessLost(
             error.code === 'CSRF_REJECTED' ? new APIError('WRITE_CONTEXT_MISMATCH') : error,
           );
-        } else if (error instanceof APIError && error.code === conflictCode) {
+        } else if (
+          error instanceof APIError &&
+          ['VERSION_CONFLICT', 'COLLECTION_NAME_TAKEN'].includes(error.code)
+        ) {
           setPending(null);
+          setConflictCode(error.code);
           setStatus('conflict');
         } else if (error instanceof APIError && error.code === 'IDEMPOTENCY_CONFLICT') {
           setPending(null);
@@ -160,5 +164,14 @@ export function usePersonalCommand<C>(
     status,
   );
   const retry = status === 'uncertain' && pending ? () => void execute(pending) : null;
-  return { status, busy, blocked, submit, reload, retry, reset: () => setStatus('ready') };
+  return {
+    status,
+    conflictCode,
+    busy,
+    blocked,
+    submit,
+    reload,
+    retry,
+    reset: () => setStatus('ready'),
+  };
 }

@@ -462,9 +462,51 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
       await destination.selectOption({ label: 'Unfiled' });
       await page.getByRole('button', { name: 'Cancel move' }).click();
       await expect(destination).toHaveCount(0);
-      expect(await (await context.request.get(favoritePath)).json()).toEqual(
-        await concurrent.json(),
-      );
+      const assignment = await concurrent.json();
+      expect(await (await context.request.get(favoritePath)).json()).toEqual(assignment);
+
+      await page.getByRole('link', { name: 'Collections', exact: true }).click();
+      await openFolder('旅行 & Family');
+      const rename = page.getByRole('button', { name: 'Rename collection' });
+      const saveName = page.getByRole('button', { name: 'Save name' });
+      await rename.click();
+      await name.fill('Cancelled');
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await rename.click();
+      await expect(name).toHaveValue('旅行 & Family');
+      await name.fill('Weekend');
+      await saveName.click();
+      await expect(page.getByText(/already have a collection/)).toBeVisible();
+      await name.fill('Stale name');
+      const folderPath = `${path}/${secondRoot!.id}`;
+      const before = await context.request.get(folderPath);
+      const otherEdit = await context.request.patch(folderPath, {
+        headers: {
+          ...ownHeaders,
+          'If-Match': before.headers().etag!,
+          'Idempotency-Key': randomUUID(),
+        },
+        data: { name: 'Second tab' },
+      });
+      expect(otherEdit.status()).toBe(200);
+      await saveName.click();
+      await expect(page.getByText(/collection changed elsewhere/)).toBeVisible();
+      await page.getByRole('button', { name: 'Reload collection', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Second tab' })).toBeVisible();
+      await rename.click();
+      await name.fill('  旅行 2026  ');
+      await name.press('Enter');
+      await expect(page.getByRole('heading', { name: '旅行 2026' })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole('heading', { name: '旅行 2026' })).toBeVisible();
+      await expect(card).toBeVisible();
+      expect(await (await context.request.get(folderPath)).json()).toMatchObject({
+        id: secondRoot!.id,
+        name: '旅行 2026',
+        version: 3,
+      });
+      expect(await (await context.request.get(favoritePath)).json()).toEqual(assignment);
+      expect((await api.get(folderPath)).status()).toBe(404);
     } finally {
       const current = await api.get(`/api/v2/admin/groups/${replacement.id}`);
       if (current.status() !== 404) {

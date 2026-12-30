@@ -15,6 +15,7 @@ import {
   useRevalidateReadIdentity,
   validCursorSearch,
 } from './common';
+import { collectionName } from './collection-name';
 import { usePersonalCommand } from './use-personal-command';
 
 export function CollectionsPage() {
@@ -69,7 +70,7 @@ function CollectionContent({ user, cursor }: { user: AuthenticatedUser; cursor: 
   const [denial, setDenial] = useState<APIError | null>(null);
   const [name, setName] = useState('');
   useRevalidateReadIdentity(denial);
-  const { status, submit, reset, busy, blocked, reload, retry } = usePersonalCommand(
+  const { status, conflictCode, submit, reset, busy, blocked, reload, retry } = usePersonalCommand(
     user,
     createRootCollection,
     async () => (await query.refetch()).isSuccess,
@@ -77,7 +78,6 @@ function CollectionContent({ user, cursor }: { user: AuthenticatedUser; cursor: 
       setName('');
       setDenial(error);
     },
-    'COLLECTION_NAME_TAKEN',
   );
   const error = denial ?? query.error;
   if (error)
@@ -94,9 +94,8 @@ function CollectionContent({ user, cursor }: { user: AuthenticatedUser; cursor: 
     );
   if (!query.data || query.isFetching) return <GalleryLoading message="collections.loading" />;
   const input = status === 'saved' ? '' : name;
-  const trimmed = input.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
-  const invalid = !trimmed || [...trimmed].length > 100 || /[\p{Cc}\p{Cs}]/u.test(trimmed);
-  const taken = status === 'conflict';
+  const { trimmed, invalid } = collectionName(input);
+  const taken = status === 'conflict' && conflictCode === 'COLLECTION_NAME_TAKEN';
   const locked = busy || (blocked && !taken);
   return (
     <>

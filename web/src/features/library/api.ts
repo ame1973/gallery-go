@@ -169,7 +169,34 @@ export async function getCollection(actor: ReadActor, id: string, signal: AbortS
   if (result.data.id !== id || typeof result.data.name !== 'string' || !result.data.name.trim()) {
     throw new APIError('INVALID_COLLECTION_RESPONSE');
   }
-  return result.data;
+  const tag = result.response.headers.get('ETag');
+  // A missing validator must not turn an otherwise readable folder into an editable one.
+  return { ...result.data, etag: tag && /^"[!#-~]+"$/.test(tag) ? tag : null };
+}
+
+export async function renameCollection(
+  actor: SessionActor,
+  command: { id: string; name: string; etag: string; key: string },
+  signal: AbortSignal,
+) {
+  const header = {
+    ...(await sessionSecurityHeaders(actor, signal)),
+    'If-Match': command.etag,
+    'Idempotency-Key': command.key,
+  };
+  const result = await api.PATCH('/favorite-collections/{collection_id}', {
+    signal,
+    params: { path: { collection_id: command.id }, header },
+    body: { name: command.name },
+  });
+  if (!result.data) return failure(result);
+  if (
+    result.response.status !== 200 ||
+    result.data.id !== command.id ||
+    result.data.name !== command.name ||
+    result.data.parent_id !== null
+  )
+    throw new APIError('INVALID_COLLECTION_RESPONSE');
 }
 
 export async function getFavorite(

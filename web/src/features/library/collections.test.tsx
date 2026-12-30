@@ -56,6 +56,72 @@ function setup(
 }
 afterEach(() => vi.unstubAllGlobals());
 
+describe('rename a personal collection', () => {
+  const path = '/albums?favorite_collection_id=one';
+  const detail = '/api/v2/favorite-collections/one';
+  const read = (etag: string, name = folder.name) =>
+    Response.json({ ...folder, name }, { headers: { ...echo, ETag: etag } });
+  it.each(['W/"weak"', '"a", "b"', ''])(
+    'does not offer a write without a single strong tag: %s',
+    async (etag) => {
+      setup(
+        (_, url) =>
+          url.pathname === detail ? read(etag) : Response.json(empty, { headers: echo }),
+        path,
+      );
+      await screen.findByRole('heading', { name: folder.name });
+      expect(screen.queryByRole('button', { name: 'Rename collection' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('retries the displayed version and name, then shows the current read instead of the receipt', async () => {
+    let writes = 0;
+    const requests = setup((req, url) => {
+      if (url.pathname !== detail) return Response.json(empty, { headers: echo });
+      if (req.method === 'GET') return writes ? read('"third"', 'Latest') : read('"first"');
+      if (++writes === 1) throw new Error('Lost response');
+      return Response.json({ ...folder, name: 'New name', version: 2 });
+    }, path);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename collection' }));
+    const input = screen.getByRole('textbox', { name: 'Collection name' });
+    expect(input).toHaveValue(folder.name);
+    const save = screen.getByRole('button', { name: 'Save name' });
+    expect(save).toBeDisabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, '  New name  ');
+    await userEvent.click(save);
+    const retry = await screen.findByRole('button', { name: 'Retry rename' });
+    expect(writes).toBe(1);
+    await userEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Latest' });
+    const commands = requests.filter((req) => req.method === 'PATCH');
+    expect(commands).toHaveLength(2);
+    const key = commands[0]!.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    for (const req of commands) {
+      expect(new URL(req.url).pathname).toBe(detail);
+      expect(req.headers.get('If-Match')).toBe('"first"');
+      expect(req.headers.get('Idempotency-Key')).toBe(key);
+      expect(await req.json()).toEqual({ name: 'New name' });
+    }
+  });
+  it('hides the folder and withholds the rename if CSRF belongs to another login', async () => {
+    const calls = setup(
+      (_, url) =>
+        url.pathname === detail ? read('"personal"') : Response.json(empty, { headers: echo }),
+      path,
+      'other',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename collection' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Collection name' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('heading', { name: folder.name })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(calls.every((req) => req.method === 'GET')).toBe(true);
+  });
+});
+
 describe('personal collections', () => {
   it('lists only bounded roots with account and scope expectations, including the next page', async () => {
     const calls = setup((_, url) =>
