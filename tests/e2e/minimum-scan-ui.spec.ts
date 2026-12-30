@@ -59,8 +59,17 @@ isolatedTest(
     await page.getByLabel('Password', { exact: true }).fill(isolatedServer.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
-    await page.getByRole('link', { name: 'Libraries', exact: true }).click();
+    const guide = page.locator('details').filter({ hasText: 'Set up your first album' });
+    await guide.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(guide.getByRole('link', { name: 'Create a library' })).toBeFocused();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      .toBe(true);
+    await page.keyboard.press('Enter');
     await expect(page.getByText('No libraries are available on this page.')).toBeVisible();
+    await expect(page.getByRole('main')).toBeFocused();
     const libraryWrites: string[] = [];
     page.on('request', (entry) => {
       if (
@@ -429,7 +438,9 @@ isolatedTest(
     page.on('request', (entry) => {
       if (new URL(entry.url()).pathname === originalPath) originalRequests.push(entry.url());
     });
-    await page.goto('/albums');
+    await expect(page.locator('a[href^="/admin/"]')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Open my albums' }).press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
     await page.locator('.gallery-grid').getByRole('link', { name: /Album/ }).click();
     await expect(page.getByRole('heading', { name: 'Album', exact: true })).toBeVisible();
     const ratingPath = `/api/v2/albums/${albums.items[0]!.id}/rating`;

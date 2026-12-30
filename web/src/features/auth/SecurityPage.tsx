@@ -6,7 +6,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { useNavigate, useOutletContext } from 'react-router';
+import { Link, useNavigate, useOutletContext } from 'react-router';
 import { LibraryNavigation, useRevalidateReadIdentity } from '../library/common';
 import { Field } from '../../components/ui/field';
 import { validReadActor } from '../../lib/api/read-identity';
@@ -91,9 +91,47 @@ export function SecurityPage() {
           {intl.formatMessage({ id: errorMessage(logout.error) })}
         </p>
       )}
-      <p className="development-notice">
-        <FormattedMessage id="auth.galleryPending" />
-      </p>
+      {user.role === 'admin' ? (
+        <details className="gallery-guide">
+          <summary>
+            <FormattedMessage id="auth.setupAlbum" />
+          </summary>
+          <ol>
+            <li>
+              <Link to="/admin/libraries">
+                <FormattedMessage id="source.createLibraryTitle" />
+              </Link>
+            </li>
+            <li>
+              <Link to="/admin/sources/new">
+                <FormattedMessage id="auth.setupRegister" />
+              </Link>
+            </li>
+            <li>
+              <Link to="/admin/sources">
+                <FormattedMessage id="auth.setupScan" />
+              </Link>
+            </li>
+            <li>
+              <Link to="/admin/jobs">
+                <FormattedMessage id="auth.setupJobs" />
+              </Link>
+            </li>
+          </ol>
+          <p>
+            <FormattedMessage id="auth.setupNote" />
+          </p>
+        </details>
+      ) : (
+        <div className="gallery-guide">
+          <Link to="/albums">
+            <FormattedMessage id="auth.openAlbums" />
+          </Link>
+          <p>
+            <FormattedMessage id="auth.albumAccess" />
+          </p>
+        </div>
+      )}
       <div className="security-layout">
         <PasswordPanel key={JSON.stringify(['password', user.id, user.session_id])} user={user} />
         <SessionList

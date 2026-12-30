@@ -69,12 +69,31 @@
 .page-heading .intro {
   margin-bottom: 1.5rem;
 }
-.development-notice {
+.gallery-guide {
   border-left: 3px solid var(--accent);
   padding: 0.5rem 1rem;
-  margin: 0 0 2.5rem;
+  margin: 0 0 2rem;
   color: var(--muted);
   max-width: 75ch;
+}
+.gallery-guide summary,
+.gallery-guide a {
+  color: var(--accent);
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.gallery-guide ol {
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+  margin: 0.75rem 0;
+}
+.gallery-guide li + li {
+  margin-top: 0.5rem;
+}
+.gallery-guide p {
+  margin: 0.5rem 0 0;
 }
 .security-layout {
   display: grid;

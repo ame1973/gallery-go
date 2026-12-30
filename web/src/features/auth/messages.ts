@@ -74,8 +74,14 @@ const en = {
   'auth.requestFailed': 'The request could not be completed. Try again.',
   'auth.notFound': 'This page does not exist.',
   'auth.backToAccount': 'Go to your account',
-  'auth.galleryPending':
-    'Album browsing is available. The full media viewer and offline downloads are still under development.',
+  'auth.setupAlbum': 'Set up your first album',
+  'auth.setupRegister': 'Register a source in that library',
+  'auth.setupScan': 'Open the source and start a full scan',
+  'auth.setupJobs': 'Check scan and image preview jobs',
+  'auth.setupNote':
+    'A completed scan does not mean previews are ready. Check the image jobs before opening Albums.',
+  'auth.openAlbums': 'Open my albums',
+  'auth.albumAccess': 'Missing an album? Ask your administrator to check your access.',
 };
 
 type Messages = Record<keyof typeof en, string>;
@@ -149,7 +155,13 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.requestFailed': '無法完成請求，請再試一次。',
     'auth.notFound': '此頁面不存在。',
     'auth.backToAccount': '前往帳號頁面',
-    'auth.galleryPending': '已提供相簿瀏覽。完整媒體檢視器及離線下載仍在開發中。',
+    'auth.setupAlbum': '設定第一本相簿',
+    'auth.setupRegister': '在圖庫中註冊來源',
+    'auth.setupScan': '開啟來源並開始完整掃描',
+    'auth.setupJobs': '查看掃描與圖片預覽任務',
+    'auth.setupNote': '掃描完成不代表預覽圖已產生。開啟相簿前，請先查看圖片預覽任務。',
+    'auth.openAlbums': '開啟我的相簿',
+    'auth.albumAccess': '找不到相簿嗎？請管理員確認你的存取權限。',
   },
   'zh-CN': {
     'auth.signIn': '登录',
@@ -218,6 +230,12 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'auth.requestFailed': '无法完成请求，请重试。',
     'auth.notFound': '此页面不存在。',
     'auth.backToAccount': '前往账号页面',
-    'auth.galleryPending': '已提供相册浏览。完整媒体查看器及离线下载仍在开发中。',
+    'auth.setupAlbum': '设置第一个相册',
+    'auth.setupRegister': '在图库中注册来源',
+    'auth.setupScan': '打开来源并开始完整扫描',
+    'auth.setupJobs': '查看扫描和图片预览任务',
+    'auth.setupNote': '扫描完成不代表预览图已生成。打开相册前，请先查看图片预览任务。',
+    'auth.openAlbums': '打开我的相册',
+    'auth.albumAccess': '找不到相册？请管理员确认你的访问权限。',
   },
 };

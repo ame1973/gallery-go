@@ -68,6 +68,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('gallery guidance after sign-in', () => {
+  it.each([
+    ['en', 'Set up your first album', 'Open my albums'],
+    ['zh-TW', '設定第一本相簿', '開啟我的相簿'],
+    ['zh-CN', '设置第一个相册', '打开我的相册'],
+  ])('shows setup links only to the administrator in %s', async (locale, setup, albums) => {
+    localStorage.setItem('gallerygo:locale', locale);
+    let actor = admin;
+    const fetch = installHandler((url) =>
+      url.pathname.endsWith('/auth/me') ? Response.json(actor) : response('valid', actor),
+    );
+    const client = renderPage();
+    await screen.findByText('B private browser');
+    const summary = screen.getByText(setup);
+    await userEvent.click(summary);
+    const guide = within(summary.closest('details')!);
+    expect(guide.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/admin/libraries',
+      '/admin/sources/new',
+      '/admin/sources',
+      '/admin/jobs',
+    ]);
+    expect(fetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual([
+      '/api/v2/auth/me',
+      '/api/v2/auth/sessions',
+    ]);
+    actor = { ...admin, role: 'user', scope_id: 'reader-scope' };
+    act(() => {
+      client.setQueryData(['auth', 'me'], actor);
+    });
+    expect(await screen.findByRole('link', { name: albums })).toHaveAttribute('href', '/albums');
+    expect(screen.queryByText(setup)).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="/admin/"]')).toBeNull();
+  });
+});
+
 describe('session list read identity', () => {
   it.each(['missing', 'wrong-user', 'wrong-scope'] as const)(
     'hides session rows when the response echo is %s',
