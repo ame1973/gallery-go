@@ -1,11 +1,16 @@
 import { expect, isSessionCookie, signIn as login, test } from './fixtures';
-import type { Page } from '@playwright/test';
+import type { Account } from './fixtures';
+import type { BrowserContext, Page } from '@playwright/test';
 
-async function updatePassword(page: Page, current: string, next: string) {
+async function submitPassword(page: Page, current: string, next: string) {
   await page.getByLabel('Current password', { exact: true }).fill(current);
   await page.getByLabel('New password', { exact: true }).fill(next);
   await page.getByLabel('Confirm new password', { exact: true }).fill(next);
   await page.getByRole('button', { name: 'Change password', exact: true }).click();
+}
+
+async function updatePassword(page: Page, current: string, next: string) {
+  await submitPassword(page, current, next);
   await expect(
     page.getByText('Password changed. Other sessions have been signed out.'),
   ).toBeVisible();
@@ -271,10 +276,7 @@ test('password rotation checks the effective cookie before showing success', asy
     await route.fulfill({ response: await context.request.get('/api/v2/auth/me') });
   });
   const next = account.password + '-changed';
-  await page.getByLabel('Current password', { exact: true }).fill(account.password);
-  await page.getByLabel('New password', { exact: true }).fill(next);
-  await page.getByLabel('Confirm new password', { exact: true }).fill(next);
-  await page.getByRole('button', { name: 'Change password', exact: true }).click();
+  await submitPassword(page, account.password, next);
   await expect(page.getByRole('alert')).toContainText('could not confirm the current session');
   expect(switched).toBe(true);
   await expect(page.getByText(/Signed in as|Password changed\./)).toHaveCount(0);
@@ -482,6 +484,77 @@ test('a stale security page cannot sign out a newer session of the same account'
   expect(await current.json()).toMatchObject(newerIdentity);
 });
 
+async function signInAndOutWithoutHint(context: BrowserContext, account: Account) {
+  const Origin = 'https://127.0.0.1:4318';
+  const newer = await context.request.post('/api/v2/auth/login', {
+    headers: { Origin },
+    data: { username: account.user.username, password: account.password },
+  });
+  expect(newer.status()).toBe(200);
+  const csrf = await (await context.request.get('/api/v2/auth/csrf')).json();
+  expect(csrf.user_id).toBe(account.user.id);
+  const logout = await context.request.post('/api/v2/auth/logout', {
+    headers: { Origin, 'X-CSRF-Token': csrf.token },
+  });
+  expect(logout.status()).toBe(204);
+  const result = await context.request.get('/api/v2/auth/me');
+  expect(result.status()).toBe(401);
+  expect(result.headers()['x-gallerygo-session-cookie']).toBe('absent');
+}
+
+test('a delayed password change cannot restore access after a later logout', async ({
+  page,
+  context,
+  request,
+  account,
+  secondAccount,
+}) => {
+  await login(page, account);
+  const next = account.password + '-changed';
+  const path = '**/api/v2/auth/password';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let committed = false;
+  let writes = 0;
+  await page.route(path, async (route) => {
+    writes++;
+    // Delay delivery, not the server transaction. The browser still has its old cookie.
+    const headers = await route.request().allHeaders();
+    const upstream = await request.fetch(route.request(), { headers });
+    expect(upstream.status()).toBe(200);
+    committed = true;
+    await held;
+    await route.fulfill({ response: upstream });
+  });
+  try {
+    const arrived = page.waitForResponse(path);
+    await submitPassword(page, account.password, next);
+    await expect.poll(() => committed).toBe(true);
+    expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
+    await signInAndOutWithoutHint(context, secondAccount);
+    release();
+    expect((await arrived).status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('could not confirm the current session');
+    await expect(page.getByText(/Signed in as|Password changed\./)).toHaveCount(0);
+    await expect(page.locator('form')).toHaveCount(0);
+    const cookies = await context.cookies();
+    expect(cookies.filter(isSessionCookie).length).toBe(1);
+    expect(cookies.some(({ name }) => name.startsWith('__Host-gallerygo_logout-'))).toBe(true);
+    for (const resource of ['auth/me', 'auth/csrf', 'auth/sessions', 'albums']) {
+      expect((await context.request.get(`/api/v2/${resource}`)).status()).toBe(401);
+    }
+    await page.getByRole('link', { name: 'Check current session' }).click();
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    expect(writes).toBe(1);
+    await login(page, account, next);
+    await expect(page.getByText(`Signed in as ${account.user.username}`)).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
 test('a delayed login cannot restore access after a later logout', async ({
   page,
   context,
@@ -512,21 +585,7 @@ test('a delayed login cannot restore access after a later logout', async ({
     const arrived = page.waitForResponse('**/api/v2/auth/login');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect.poll(() => ready).toBe(true);
-    const Origin = 'https://127.0.0.1:4318';
-    const newer = await context.request.post('/api/v2/auth/login', {
-      headers: { Origin },
-      data: { username: secondAccount.user.username, password: secondAccount.password },
-    });
-    expect(newer.status()).toBe(200);
-    const csrf = await (await context.request.get('/api/v2/auth/csrf')).json();
-    expect(csrf.user_id).toBe(secondAccount.user.id);
-    const logout = await context.request.post('/api/v2/auth/logout', {
-      headers: { Origin, 'X-CSRF-Token': csrf.token },
-    });
-    expect(logout.status()).toBe(204);
-    expect(
-      (await context.request.get('/api/v2/auth/me')).headers()['x-gallerygo-session-cookie'],
-    ).toBe('absent');
+    await signInAndOutWithoutHint(context, secondAccount);
     release();
     expect((await arrived).status()).toBe(200);
     expect((await context.cookies()).filter(isSessionCookie).length).toBe(1);

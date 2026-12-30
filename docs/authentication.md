@@ -111,6 +111,13 @@ identify the requesting browser at issuance: the login can still create a
 session, but a protected request carrying the marker cannot use it or refresh
 its idle time. The comparison uses journal order, not wall time.
 
+Password changes rotate the credential without changing the session's original
+login reservation. If a password change commits, another account signs in and
+out in the same browser, and the password response arrives last, the retained
+logout marker still blocks the rotated credential. The password change itself
+is not undone. Use **Check current session**; if signed out, sign in explicitly
+with the new password rather than submitting the change again.
+
 Overlapping logout responses use different names; the next
 logout expires markers already seen. At most eight are checked. Unknown markers
 (for example after restoring an older database) block protected requests and
