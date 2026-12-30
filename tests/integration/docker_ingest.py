@@ -327,18 +327,22 @@ def create_reader(admin, policy):
     return credentials, account["id"]
 
 
-def save_reader_history(admin, reader, policy, album):
+def save_reader_history(admin, reader, policy, album, *, filed=False):
     credentials, account_id = create_reader(admin, policy)
     session, _ = reader.request("POST", "/auth/login", credentials)
     assert session["id"] == account_id and session["role"] == "user"
-    return save_album_history(reader, album)
+    favorite = {}
+    if filed:
+        folder, _ = reader.request("POST", "/favorite-collections", {"name": "旅行 & Family"}, status=201)
+        favorite["collection_id"] = folder["id"]
+    return save_album_history(reader, album, favorite)
 
 
-def save_album_history(reader, album):
+def save_album_history(reader, album, favorite=None):
     history = []
     for path, method, body, field, expected in (
         (f"/albums/{album}/rating", "PUT", {"rating": 2}, "rating", 2),
-        (f"/favorites/{album}", "PUT", {}, "favorited", True),
+        (f"/favorites/{album}", "PUT", favorite or {}, "favorited", True),
         (f"/albums/{album}/views", "POST", None, "view_count", 1),
     ):
         headers = {"Idempotency-Key": str(uuid.uuid4())}
@@ -435,7 +439,45 @@ def check_upgrade_diagnostics(admin, reader, anonymous, job_id, names):
         assert all(name not in snapshot for name in (*names, ".gallerygo/", "/source/"))
 
 
-def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None, source_volume=None):
+def gallery_snapshot(admin, reader, source_id, album):
+    # Compare the two installations before any new writes or scan requests.
+    source, _ = admin.request("GET", f"/admin/sources/{source_id}")
+    assert source["scan_generation"] == 1
+    (folder,) = reader.request("GET", "/favorite-collections?root=true")[0]["items"]
+    path = f"/favorite-collections/{folder['id']}"
+    value, headers = reader.request("GET", path)
+    assert folder == value and folder["name"] == "旅行 & Family" and headers["ETag"]
+    admin.request("GET", path, status=404)
+    favorite, _ = reader.request("GET", f"/favorites/{album}")
+    assert favorite["collection_id"] == folder["id"]
+    card, _ = reader.request("GET", f"/albums/{album}")
+    assert card["rating_avg"] == 3 and card["view_count"] == 1
+    return reader.request("GET", "/auth/me")[0], card, folder, headers["ETag"]
+
+
+def check_gallery_search(reader, anonymous, source_id, album, media, previews, visible):
+    queries = {
+        "/search/sources": [source_id],
+        f"/albums?title_contains=ALBUM&source_id={source_id}": [album],
+        f"/media?filename_contains=FIRST&kind=image&source_id={source_id}": [media["first.png"][0]],
+    }
+    for path, ids in queries.items():
+        anonymous.request("GET", path, status=401)
+        page, _ = reader.request("GET", path)
+        assert [item["id"] for item in page["items"]] == (ids if visible else [])
+        assert not page["has_more"] and page["next_cursor"] is None
+    if visible:
+        for path, expected in previews.items():
+            data, headers = reader.request("GET", path, raw=True)
+            assert (headers["ETag"], hashlib.sha256(data).hexdigest()) == expected
+        for media_id, _ in media.values():
+            reader.request("GET", f"/media/{media_id}/original", status=404)
+    else:
+        check_hidden_previews(reader, previews)
+
+
+def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from=None, source_volume=None,
+                   gallery_upgrade=False):
     # Never take an existing volume name, database path or credentials as input.
     target = docker("image", "inspect", "--format", "{{.Id}}", image)
     image = target
@@ -555,10 +597,15 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             old_media, _ = api.request("GET", media_path)
             identities = {item["file_name"]: (item["id"], item["revision"]) for item in old_media["items"]}
             expected = {"first.png", "oriented.jpg" if source_volume else "linked.png"}
-            assert set(identities) == expected, "Expected a pre-verification scan"
+            assert set(identities) == expected, "Unexpected baseline scan"
             policy = f"/admin/libraries/{library['id']}/access"
             reader, anonymous = API(origin, certificate), API(origin, certificate)
-            history = save_reader_history(api, reader, policy, album)
+            history = save_reader_history(api, reader, policy, album, filed=gallery_upgrade)
+            if gallery_upgrade:
+                assert source_volume
+                reader.request("GET", "/search/sources", status=404)
+                previous_gallery = gallery_snapshot(api, reader, registration["id"], album)
+                check_reader_history(reader, history, visible=True)
             if source_volume:
                 previews = preview_snapshot(api, anonymous, identities)
             else:
@@ -592,6 +639,23 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             assert json.loads(offline(restored, retained, "doctor"))["schema"] == "ok"
             start(restored, retained, "ok")
             assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
+            if gallery_upgrade:
+                # The baseline already has verified mappings and source-local artifacts.
+                # Unlike the legacy upgrade, no rescan or cookie replacement is needed.
+                assert gallery_snapshot(api, reader, registration["id"], album) == previous_gallery
+                assert api.request("GET", rating)[0] == saved
+                assert api.request("GET", media_path)[0] == old_media
+                assert preview_snapshot(api, anonymous, identities) == previews
+                check_upgrade_diagnostics(api, reader, anonymous, initial["id"], identities)
+                check_reader_history(reader, history, visible=True)
+                check_gallery_search(reader, anonymous, registration["id"], album, identities, previews, True)
+                _, headers = api.request("GET", policy)
+                api.request("PUT", policy, {"group_ids": []}, headers={"If-Match": headers["ETag"]})
+                check_reader_history(reader, history, visible=False)
+                check_gallery_search(reader, anonymous, registration["id"], album, identities, previews, False)
+                stop()
+                assert snapshot(live) == snapshot(backup) == digest
+                return sorted(value[1] for value in previews.values())
             assert api.request("GET", "/albums")[0]["items"] == []
             api.request("GET", f"/albums/{album}", status=404)
             for media_id, _ in identities.values():
@@ -942,7 +1006,7 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             docker("volume", "rm", volume)
 
 
-def default_user_previews(image, directory, embedded, upgrade_from=None):
+def default_user_previews(image, directory, embedded, upgrade_from=None, gallery_upgrade=False):
     # Use a fresh local volume, never a caller-supplied source or a host chown.
     image = docker("image", "inspect", "--format", "{{.Id}}", image)
     assert docker("image", "inspect", "--format", "{{.Config.User}}", image) == "65532:65532"
@@ -1008,7 +1072,7 @@ def default_user_previews(image, directory, embedded, upgrade_from=None):
         """, seed)
         before = offline(snapshot)
         served = run(image, directory, embedded, previews=True, browser=None, volume=volume,
-                     inputs=inputs, upgrade_from=upgrade_from)
+                     inputs=inputs, upgrade_from=upgrade_from, gallery_upgrade=gallery_upgrade)
         assert offline(snapshot) == before, "Source metadata or original bytes changed"
         files = offline("find . -not -type d -print").splitlines()
         variants = [f for f in files if f.startswith("./.gallerygo/variants/") and f.endswith(".webp")]
@@ -1125,7 +1189,7 @@ def nginx_browser(image, directory, embedded):
 
 
 def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False,
-        volume=None, inputs=None, nginx=None, collections=False):
+        volume=None, inputs=None, nginx=None, collections=False, gallery_upgrade=False):
     source = directory / "source"
     if volume:
         uid, gid = 65532, 65532
@@ -1176,7 +1240,8 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
             if compose:
                 compose_drill(image, source, config, proxy, origin, certificate, previews, embedded, collections)
             else:
-                result = recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from, volume)
+                result = recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from, volume,
+                                        gallery_upgrade=gallery_upgrade)
                 if volume:
                     return result  # The volume owner verifies stored hashes and original metadata offline.
             for name, expected in inputs.items():
@@ -1454,7 +1519,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
 def main():
     image = sys.argv[1] if len(sys.argv) > 1 else "gallerygo:local"
     options = sys.argv[2:]
-    upgrades = ("--upgrade-from", "--upgrade-previews-from")
+    upgrades = ("--upgrade-from", "--upgrade-previews-from", "--upgrade-gallery-from")
     upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
     browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-storage"], ["--browser-pages"], ["--browser-nginx"])
     compose_modes = (["--compose-previews"], ["--compose-collections"])
@@ -1464,11 +1529,16 @@ def main():
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
                          "--browser-storage | --browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | "
                          "--compose-collections | --upgrade-from old-image | "
-                         "--upgrade-previews-from old-image]]")
+                         "--upgrade-previews-from old-image | --upgrade-gallery-from milestone-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
             if "," in temporary or not __debug__:
                 raise SystemExit("require an unambiguous mount path and enabled verification assertions")
+            if options[0] == "--upgrade-gallery-from":
+                default_user_previews(image, Path(temporary), embedded=True, upgrade_from=upgrade, gallery_upgrade=True)
+                print("PASS: gallery upgrade retained private collections, history and previews without rescanning; "
+                      "search and preview access followed grant revocation")
+                return
             if options[0] == "--upgrade-previews-from":
                 default_user_previews(image, Path(temporary), embedded=True, upgrade_from=upgrade)
                 print("PASS: upgrade withheld old preview URLs until full rescan, unchanged WebPs and rating")

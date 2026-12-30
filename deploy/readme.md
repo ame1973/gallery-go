@@ -486,6 +486,29 @@ the drill checks those responses for the fixture filenames and source paths.
 This does not inspect or sanitize all retained history. Protect the database
 and every backup as private data.
 
+### Upgrade a verified gallery without rescanning
+
+Use two distinct trusted local images: a pre-search 1.0 milestone build with
+schema 0041 and a search-enabled 1.1 candidate with the same schema. This is
+separate from the legacy 0036 drills above. It needs Docker `volume-subpath`
+support and uses only disposable data, not an existing installation.
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --upgrade-gallery-from gallerygo:milestone
+```
+
+The baseline scans two images, publishes four WebPs and saves an administrator
+rating plus a reader's rating, filed favorite and view. After stopping the old
+service, the drill copies its metadata twice and runs the new image's migration
+command twice on the working copy only. Both source mounts are read-only on the
+new service. The drill checks the original scan generation, media and revisions,
+sessions, private collection, personal records and their ETags, shared average
+and preview hashes. It searches the retained index by title and filename, then
+removes the reader's grant on the working copy and checks that searches return
+no results and preview reads are denied. The baseline and backup database file
+hashes and original files must remain unchanged. This is an HTTPS API check,
+not an in-place production upgrade or a substitute for a backup.
+
 ## Custom configuration
 
 Copy `deploy/config.container.yaml` to an ignored local configuration, edit it,
