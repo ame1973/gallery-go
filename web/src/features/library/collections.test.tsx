@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { tabVisibility } from '../../test/tab-visibility';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ const folder = {
 };
 const empty = { items: [], has_more: false, next_cursor: null };
 function setup(
-  reply: (request: Request, url: URL) => Response,
+  reply: (request: Request, url: URL) => Response | Promise<Response>,
   path = '/collections',
   session = user.session_id,
 ) {
@@ -54,7 +55,126 @@ function setup(
   );
   return requests;
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('delete a personal collection', () => {
+  const path = '/albums?favorite_collection_id=one';
+  const detail = '/api/v2/favorite-collections/one';
+  const preview = {
+    action: 'move_to_default',
+    includes_descendants: true,
+    hidden_items_may_be_affected: true,
+    confirmation_token: 'a'.repeat(64),
+  };
+  function prepare(result: unknown = preview, session = user.session_id) {
+    return setup(
+      (req, url) => {
+        if (req.method === 'DELETE') throw new Error('Lost response');
+        if (url.pathname === detail)
+          return Response.json(folder, { headers: { ...echo, ETag: '"displayed"' } });
+        if (url.pathname === `${detail}/deletion-preview`)
+          return Promise.resolve(result).then((value) => Response.json(value, { headers: echo }));
+        return Response.json(empty, { headers: echo });
+      },
+      path,
+      session,
+    );
+  }
+  async function review() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete collection' }));
+    const reviewButton = screen.getByRole('button', { name: 'Review deletion' });
+    expect(reviewButton).toBeDisabled();
+    await userEvent.click(screen.getByRole('radio', { name: 'Keep favorites as unfiled' }));
+    await userEvent.click(reviewButton);
+  }
+  it.each([
+    { action: 'remove_favorites' },
+    { includes_descendants: false },
+    { hidden_items_may_be_affected: false },
+    { confirmation_token: 'invalid' },
+  ])('blocks an invalid preview %#', async (fields) => {
+    const requests = prepare({ ...preview, ...fields });
+    await review();
+    expect(await screen.findByText(/Could not prepare deletion/)).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Delete and keep favorites' }),
+    ).not.toBeInTheDocument();
+    expect(requests.every((req) => req.method === 'GET')).toBe(true);
+  });
+  it('confirms the exact assignment choice once and does not retry an uncertain deletion', async () => {
+    const requests = prepare();
+    await review();
+    const confirm = await screen.findByRole('button', { name: 'Delete and keep favorites' });
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/all subcollections/);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/no longer see/);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(folder.name);
+    expect(document.body.textContent).not.toContain(preview.confirmation_token);
+    expect(requests.every((req) => req.method === 'GET')).toBe(true);
+    await userEvent.click(confirm);
+    await screen.findByText(/Could not confirm deletion/);
+    const writes = requests.filter((req) => req.method === 'DELETE');
+    expect(writes).toHaveLength(1);
+    const req = writes[0]!;
+    expect(new URL(req.url).pathname).toBe(detail);
+    expect(req.headers.get('If-Match')).toBe('"displayed"');
+    expect(req.headers.get('Idempotency-Key')).toBeTruthy();
+    expect(await req.json()).toEqual({
+      action: preview.action,
+      confirmation_token: preview.confirmation_token,
+    });
+    expect(
+      screen.queryByRole('button', { name: 'Delete and keep favorites' }),
+    ).not.toBeInTheDocument();
+  });
+  it('discards the confirmation when the tab is hidden, even for the same login', async () => {
+    const visibility = tabVisibility();
+    const requests = prepare();
+    await review();
+    await screen.findByRole('button', { name: 'Delete and keep favorites' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    visibility('hidden');
+    expect(screen.queryByRole('alertdialog', { hidden: true })).not.toBeInTheDocument();
+    visibility('visible');
+    await review();
+    await screen.findByRole('button', { name: 'Delete and keep favorites' });
+    expect(
+      requests.filter((req) => new URL(req.url).pathname.endsWith('/deletion-preview')),
+    ).toHaveLength(2);
+    expect(requests.every((req) => req.method === 'GET')).toBe(true);
+  });
+  it('ignores a late preview after cancel and reopening the dialog', async () => {
+    let finish!: (result: typeof preview) => void;
+    const pending = new Promise<typeof preview>((resolve) => {
+      finish = resolve;
+    });
+    const requests = prepare(pending);
+    await review();
+    const held = requests.find((req) => new URL(req.url).pathname.endsWith('/deletion-preview'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(held?.signal.aborted).toBe(true);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete collection' }));
+    await act(async () => {
+      finish(preview);
+    });
+    expect(screen.getByRole('button', { name: 'Review deletion' })).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Delete and keep favorites' }),
+    ).not.toBeInTheDocument();
+    expect(requests.every((req) => req.method === 'GET')).toBe(true);
+  });
+  it('does not delete after the login changes between preview and confirmation', async () => {
+    const requests = prepare(preview, 'another');
+    await review();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete and keep favorites' }));
+    await screen.findByRole('alert');
+    expect(requests.every((req) => req.method === 'GET')).toBe(true);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(folder.name)).not.toBeInTheDocument();
+  });
+});
 
 describe('rename a personal collection', () => {
   const path = '/albums?favorite_collection_id=one';

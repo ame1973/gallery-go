@@ -38,7 +38,18 @@ Choose **Collections** in the gallery or open `/collections`. The list shows
 only your top-level folders, up to 30 per page in ID order. On the first page,
 enter a unique name and choose **Create collection**. This creates an empty
 folder without moving albums or changing access. Unfiled favorites are not a
-folder. Nested destinations and deletion still use the API.
+folder. Moving favorites into nested destinations still requires the API.
+
+To delete a top-level collection, open it and choose **Delete collection**.
+This permanently deletes **all its subcollections too**, even though they are
+not listed here. Choose **Keep favorites as unfiled** or **Remove favorites**.
+The choice applies even to favorites for albums you can no longer see. Neither
+option deletes albums or original files. Select **Review deletion**, then check
+the folder name and choice before confirming. Cancel to change your choice.
+
+If the contents change after review, reload and start again. The browser never
+retries a deletion automatically. If the result is uncertain, check your folders
+and favorites before doing anything else. See [confirmation details](#confirm-and-delete-a-collection-subtree).
 
 To rename a top-level folder, open its album list and choose **Rename collection**.
 Enter a different unique name and choose **Save name**. The folder keeps its ID,

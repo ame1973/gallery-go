@@ -507,6 +507,81 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
       });
       expect(await (await context.request.get(favoritePath)).json()).toEqual(assignment);
       expect((await api.get(folderPath)).status()).toBe(404);
+
+      const startDelete = page.getByRole('button', { name: 'Delete collection', exact: true });
+      const dialog = page.getByRole('alertdialog');
+      const review = async (keep: boolean) => {
+        await startDelete.click();
+        const check = dialog.getByRole('button', { name: 'Review deletion' });
+        await expect(check).toBeDisabled();
+        await expect(dialog).toContainText('all subcollections');
+        await expect(dialog).toContainText('no longer see');
+        await dialog
+          .getByRole('radio', { name: keep ? 'Keep favorites as unfiled' : 'Remove favorites' })
+          .check();
+        await check.click();
+        const confirm = dialog.getByRole('button', {
+          name: keep ? 'Delete and keep favorites' : 'Delete and remove favorites',
+        });
+        await expect(confirm).toBeVisible();
+        return confirm;
+      };
+      await review(false);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      expect(await (await context.request.get(favoritePath)).json()).toEqual(assignment);
+
+      const staleDelete = await review(false);
+      const currentTag = (await context.request.get(favoritePath)).headers().etag!;
+      const changed = await context.request.put(favoritePath, {
+        headers: { ...ownHeaders, 'If-Match': currentTag, 'Idempotency-Key': randomUUID() },
+        data: { collection_id: null },
+      });
+      expect(changed.status()).toBe(200);
+      await staleDelete.click();
+      await expect(dialog.getByText(/collection or its contents changed/)).toBeVisible();
+      expect((await context.request.get(folderPath)).status()).toBe(200);
+      const reassigned = await context.request.put(favoritePath, {
+        headers: {
+          ...ownHeaders,
+          'If-Match': changed.headers().etag!,
+          'Idempotency-Key': randomUUID(),
+        },
+        data: { collection_id: secondRoot!.id },
+      });
+      expect(reassigned.status()).toBe(200);
+      await page.reload();
+      const keep = await review(true);
+      await keep.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
+      expect((await context.request.get(folderPath)).status()).toBe(404);
+      const unfiled = await context.request.get(favoritePath);
+      expect(await unfiled.json()).toMatchObject({ favorited: true, collection_id: null });
+      const weekend = (
+        (await (await context.request.get(`${path}?root=true`)).json()) as Page
+      ).items.find((item) => item.name === 'Weekend')!;
+      const lastMove = await context.request.put(favoritePath, {
+        headers: {
+          ...ownHeaders,
+          'If-Match': unfiled.headers().etag!,
+          'Idempotency-Key': randomUUID(),
+        },
+        data: { collection_id: weekend.id },
+      });
+      expect(lastMove.status()).toBe(200);
+      await openFolder('Weekend');
+      await expect(card).toBeVisible();
+      const clear = await review(false);
+      await clear.click();
+      await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
+      expect((await context.request.get(`${path}/${weekend.id}`)).status()).toBe(404);
+      expect(await (await context.request.get(favoritePath)).json()).toMatchObject({
+        favorited: false,
+        collection_id: null,
+      });
+      expect(await (await context.request.get(`/api/v2/albums/${album}`)).json()).toEqual(
+        albumBefore,
+      );
     } finally {
       const current = await api.get(`/api/v2/admin/groups/${replacement.id}`);
       if (current.status() !== 404) {

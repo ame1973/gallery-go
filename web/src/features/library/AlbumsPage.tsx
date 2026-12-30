@@ -5,6 +5,7 @@ import { Link, useLocation, useOutletContext, useSearchParams } from 'react-rout
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { RenameCollection } from './RenameCollection';
+import { DeleteCollection } from './DeleteCollection';
 import { useSessionMasked } from '../auth/session-mask';
 import { getCollection, listAlbums } from './api';
 import { albumSelection, sorts } from './album-selection';
@@ -161,7 +162,12 @@ export function AlbumsPage() {
         collection.data?.parent_id === null &&
         collection.data.etag &&
         !query.isError && (
-          <div hidden={collection.isFetching || query.isFetching || masked}>
+          <div
+            className={
+              collection.isFetching || query.isFetching || masked ? undefined : 'gallery-controls'
+            }
+            hidden={collection.isFetching || query.isFetching || masked}
+          >
             <RenameCollection
               key={JSON.stringify([identity, collection.data.etag])}
               user={user}
@@ -171,6 +177,16 @@ export function AlbumsPage() {
               refresh={async () => (await collection.refetch()).isSuccess}
               onAccessLost={(error) => setDenial({ identity, error })}
             />
+            {!masked && !collection.isFetching && !query.isFetching && (
+              <DeleteCollection
+                key={JSON.stringify([identity, collection.data.etag, location.key])}
+                user={user}
+                id={collectionID}
+                name={collection.data.name}
+                etag={collection.data.etag}
+                onAccessLost={(error) => setDenial({ identity, error })}
+              />
+            )}
           </div>
         )}
       {!valid ? (

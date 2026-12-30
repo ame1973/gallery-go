@@ -174,6 +174,56 @@ export async function getCollection(actor: ReadActor, id: string, signal: AbortS
   return { ...result.data, etag: tag && /^"[!#-~]+"$/.test(tag) ? tag : null };
 }
 
+export type DeleteChoice = components['schemas']['FavoriteCollectionDeleteAction'];
+export type DeletePreview = components['schemas']['FavoriteCollectionDeleteRequest'];
+
+export async function previewCollectionDeletion(
+  actor: ReadActor,
+  id: string,
+  action: DeleteChoice,
+  signal: AbortSignal,
+): Promise<DeletePreview> {
+  const result = await api.GET('/favorite-collections/{collection_id}/deletion-preview', {
+    signal,
+    headers: identityHeaders(actor),
+    params: { path: { collection_id: id }, query: { action } },
+  });
+  if (!result.data) return failure(result);
+  checkReadEcho(result.response, actor);
+  const data = result.data;
+  if (
+    result.response.status !== 200 ||
+    data.action !== action ||
+    data.includes_descendants !== true ||
+    data.hidden_items_may_be_affected !== true ||
+    typeof data.confirmation_token !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(data.confirmation_token)
+  )
+    throw new APIError('INVALID_DELETE_PREVIEW');
+  return { action, confirmation_token: data.confirmation_token };
+}
+
+export async function deleteCollection(
+  actor: SessionActor,
+  id: string,
+  etag: string,
+  preview: DeletePreview,
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  const headers = await sessionSecurityHeaders(actor, signal);
+  if (signal.aborted || !isCurrent()) throw new APIError('WRITE_CONTEXT_MISMATCH');
+  const result = await api.DELETE('/favorite-collections/{collection_id}', {
+    signal,
+    params: {
+      path: { collection_id: id },
+      header: { ...headers, 'If-Match': etag, 'Idempotency-Key': crypto.randomUUID() },
+    },
+    body: preview,
+  });
+  if (result.response.status !== 204) return failure(result);
+}
+
 export async function renameCollection(
   actor: SessionActor,
   command: { id: string; name: string; etag: string; key: string },

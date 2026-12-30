@@ -158,6 +158,9 @@ previews. Choose **Add to favorites** to save an unfiled favorite, or **Remove
 from favorites** to clear it and any collection assignment for your account.
 Choose [**Collections**](docs/favorites.md#your-collections) to list or create
 personal top-level folders. Open a folder to see its albums or choose **Rename collection**.
+**Delete collection** also removes all its subfolders. Review whether to keep their
+favorites unfiled or remove them, including favorites for albums no longer visible.
+Neither choice deletes original files.
 To browse across folders, choose **All favorites**; to see favorites outside folders,
 choose **Unfiled favorites**. On a favorited album, choose **Move favorite**,
 select a folder or **Unfiled**, then choose **Save move**.
@@ -178,8 +181,7 @@ or open `/people` to browse visible indexed people and their authorized same-sou
 albums, with separate bounded pages and retained back links. Equal names do not merge
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
 Opening a detail page does not yet record a view. Full-screen viewing, playback,
-deleting collections in the browser, home recommendations,
-search, and offline downloads remain under development. A [versioned shared search text profile](docs/search-normalization.md)
+home recommendations, search, and offline downloads remain under development. A [versioned shared search text profile](docs/search-normalization.md)
 is available to future index implementations; it does not provide search access.
 
 Run bootstrap only once on a fresh installation. Subsequent launches need only
