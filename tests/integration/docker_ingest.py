@@ -103,6 +103,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             fault = getattr(self.server, "check_fault", None)
             if fault == "marker" and headers.get("Cookie", "").startswith("__Host-gallerygo_logout-"):
                 del headers["Cookie"]
+            if fault == "conflict-request" and headers.get("Cookie") == "__Host-gallerygo_session-conflict=1":
+                del headers["Cookie"]
             if fault == "origin" and "Origin" in headers:
                 headers["Origin"] = f"https://127.0.0.1:{self.server.server_port}"
             connection.request(self.command, self.path, body=body, headers=headers)
@@ -118,6 +120,13 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             if not bodyless:
                 excluded.add("content-length")
             for name, value in response.getheaders():
+                if name.lower() == "set-cookie" and value.startswith("__Host-gallerygo_session-conflict="):
+                    if fault == "conflict-response":
+                        continue
+                    if fault == "conflict-duplicate":
+                        self.send_header(name, value)
+                    if fault == "conflict-path":
+                        value = value.replace("Path=/", "Path=/api")
                 if name.lower() not in excluded:
                     self.send_header(name, value)
             if not bodyless:
@@ -642,7 +651,11 @@ def check_proxy_cli(proxy, origin, certificate):
         return
     try:
         for fault, message in (("hsts", "HSTS"), ("cache", "Cache-Control"),
-                               ("marker", "Logout marker"), ("origin", "Opaque Origin")):
+                               ("marker", "Logout marker"), ("origin", "Opaque Origin"),
+                               ("conflict-request", "Conflict marker request"),
+                               ("conflict-response", "Conflict marker response"),
+                               ("conflict-duplicate", "Conflict marker response"),
+                               ("conflict-path", "Conflict marker response")):
             proxy.check_fault = fault
             run(origin, str(certificate), failure=message)
     finally:

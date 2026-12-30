@@ -26,7 +26,10 @@ def parse_origin(origin):
         raise invalid from None
 
 
-def check_headers(headers):
+CONFLICT_MARKER = "__Host-gallerygo_session-conflict=1"
+
+
+def check_headers(headers, expect_marker):
     hsts = headers.get_all("Strict-Transport-Security", [])
     directives = [value.strip().lower() for value in hsts[0].split(";")] if len(hsts) == 1 else []
     extras = {"includesubdomains", "preload"}
@@ -37,7 +40,14 @@ def check_headers(headers):
     cache = [item.strip().lower() for line in headers.get_all("Cache-Control", []) for item in line.split(",")]
     if sorted(cache) != ["no-store", "private"]:
         raise CheckFailed("Expected Cache-Control: private, no-store.")
-    if "Set-Cookie" in headers:
+    cookies = headers.get_all("Set-Cookie", [])
+    if expect_marker:
+        # Accept only the server's fixed denial marker. Never replay a received cookie.
+        fields = [part.strip() for part in cookies[0].split(";")] if len(cookies) == 1 else []
+        required = ["httponly", "max-age=2592000", "path=/", "samesite=lax", "secure"]
+        if not fields or fields[0] != CONFLICT_MARKER or sorted(part.lower() for part in fields[1:]) != required:
+            raise CheckFailed("Conflict marker response: expected one unchanged, host-only Set-Cookie on 401.")
+    elif cookies:
         raise CheckFailed("Unexpected cookie on an anonymous error response.")
 
 
@@ -45,7 +55,7 @@ def check(origin, cafile):
     url = parse_origin(origin)
     context = ssl.create_default_context(cafile=cafile)
 
-    def probe(label, expected, code, *, cookie=None, observation=None, request_origin=None):
+    def probe(label, expected, code, *, cookie=None, observation=None, request_origin=None, expect_marker=False):
         # No redirects, ambient proxy, cookie jar or retries. Never echo a response.
         connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=5, context=context)
         try:
@@ -58,7 +68,7 @@ def check(origin, cafile):
             with connection.getresponse() as response:
                 if response.status != expected:
                     raise CheckFailed(f"{label}: expected HTTP {expected}, received {response.status}.")
-                check_headers(response.headers)
+                check_headers(response.headers, expect_marker)
                 if observation and response.headers.get_all("X-GalleryGo-Session-Cookie") != [observation]:
                     raise CheckFailed(f"{label}: check Cookie and X-GalleryGo-Session-Cookie forwarding.")
                 data = response.read(8193)
@@ -72,8 +82,11 @@ def check(origin, cafile):
 
     probe("Anonymous session", 401, "UNAUTHENTICATED", observation="absent")
     # Each invalid test cookie must reach the server independently and fail closed.
-    probe("Session cookie", 401, "UNAUTHENTICATED", observation="conflict",
-          cookie="__Host-gallerygo_session-" + "0" * 32 + "=probe")
+    invalid_session = "__Host-gallerygo_session-" + "0" * 32 + "=probe"
+    probe("Session cookie", 401, "UNAUTHENTICATED", observation="conflict", cookie=invalid_session)
+    probe("Conflict marker request", 401, "UNAUTHENTICATED", observation="conflict", cookie=CONFLICT_MARKER)
+    probe("Conflict marker response", 401, "UNAUTHENTICATED", observation="conflict", expect_marker=True,
+          cookie=invalid_session + "; __Host-gallerygo_session-" + "1" * 32 + "=probe")
     probe("Logout marker", 401, "UNAUTHENTICATED", observation="conflict",
           cookie="__Host-gallerygo_logout-" + "0" * 64 + "=0")
     probe("Configured Origin", 422, "VALIDATION_FAILED", request_origin=origin)

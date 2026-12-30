@@ -565,9 +565,10 @@ it. Only TLS port 8443 is published, on a random host loopback port. The
 fixture derives `base_url` from that port. Neither the source nor the database
 is mounted in Nginx. No host trust store or existing proxy is changed.
 
-On Linux amd64 with Docker Engine 29.5.3, Nginx 1.30.6 passed the
+On Linux amd64 with Docker Engine 29.5.3, Nginx 1.30.6 passed the earlier
 [anonymous HTTPS checks](#check-the-https-proxy-before-signing-in) and the
-browser workflow in desktop Chromium and Pixel 7 emulation. The test verified
+browser workflow in desktop Chromium and Pixel 7 emulation. That run predates
+the conflict marker checks. The test verified
 certificate rejection without the test CA and private preview responses for
 HEAD (200), Range with If-Range (206) and If-None-Match (304).
 The local certificate and loopback-only configuration are not for deployment
@@ -587,18 +588,23 @@ timeout 40s python3 -I deploy/check_proxy.py https://localhost:8443 /path/to/tru
 ```
 
 The check connects directly, verifies the certificate and hostname, and does
-not follow redirects. It sends three anonymous `GET /api/v2/auth/me` requests
-(no cookie, then an invalid synthetic session and logout marker separately).
-The server should report `absent`, `conflict`, `conflict` on the three 401s.
+not follow redirects. Five anonymous `GET /api/v2/auth/me` requests should all
+return 401. The first sends no cookie and expects `absent`. The others use
+synthetic cookies and expect `conflict`: one invalid session, the conflict
+marker alone, two invalid sessions together, and one invalid logout marker.
+Only the two-session response should set a cookie: exactly one host-only
+`__Host-gallerygo_session-conflict=1` with `Secure`, `HttpOnly`, `SameSite=Lax`,
+`Path=/` and `Max-Age=2592000`. The check never replays a received cookie.
 Two `POST /api/v2/auth/login` requests with `{}` check that the configured Origin
 reaches validation (422) while `Origin: null` is rejected (403). These are expected
 errors, not sign-in attempts with a password. No browser cookies are read or stored.
 
 The check expects the example's strict response profile: one positive HSTS
 `max-age` (optional `includeSubDomains` and `preload`), `Cache-Control: private,
-no-store`, no `Set-Cookie` and a small problem JSON response. On failure, check
-the indicated proxy header or compare `base_url` with the browser origin. Do not
-skip certificate checks. A pass does **not** verify actual cookie rotation,
+no-store`, no other `Set-Cookie` and a small problem JSON response. On failure,
+check that the server supports the conflict marker, verify the indicated proxy
+header or compare `base_url` with the browser origin. Do not skip certificate
+checks. A pass does **not** verify `Set-Cookie` on 409, actual cookie rotation,
 authenticated media, browser trust, every cache path, or that valid credentials
 are always forwarded. The [isolated Compose check](#isolated-compose-check)
 exercises this tool against a temporary test proxy, not Caddy or your deployment.
