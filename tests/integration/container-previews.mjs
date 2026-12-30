@@ -4,8 +4,17 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-const { origin, certificate, device, password, fixtureRoot, mixed, pages, storageFailure } =
-  JSON.parse(readFileSync(0, 'utf8'));
+const {
+  origin,
+  certificate,
+  device,
+  password,
+  fixtureRoot,
+  mixed,
+  pages,
+  storageFailure,
+  omitLogoutConfirmation,
+} = JSON.parse(readFileSync(0, 'utf8'));
 if (
   !/^https:\/\/127\.0\.0\.1:\d+$/.test(origin) ||
   !['Desktop Chrome', 'Pixel 7'].includes(device)
@@ -39,14 +48,43 @@ async function login(page, username, secret) {
   await button(page, 'Sign in').click();
   await expect(page.getByRole('heading', { name: 'Account security' })).toBeVisible();
 }
-async function logout(page) {
+async function logout(page, whileUnconfirmed) {
   await page.goto('/settings/security');
-  const checked = page.waitForResponse(
-    (res) => new URL(res.url()).pathname === '/api/v2/auth/me' && res.status() === 401,
-  );
+  const logoutURL = `${origin}/api/v2/auth/logout`;
+  let writes = 0;
+  const track = (request) => {
+    if (request.url() === logoutURL && request.method() === 'POST') writes++;
+  };
+  page.on('request', track);
+  const submitted = page.waitForResponse(logoutURL);
+  const check = () =>
+    page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/v2/auth/me' && res.status() === 401,
+    );
+  const checked = check();
   await button(page, 'Sign out').click();
+  const accepted = await submitted;
+  expect(accepted.status()).toBe(204);
+  const receipt = accepted.headers()['x-gallerygo-logout-receipt'];
+  expect(/^[a-f0-9]{64}$/.test(receipt)).toBe(true);
+  const verifyCheck = (response, expected) => {
+    // Never print the receipt or request headers, including on failure.
+    expect(response.request().headers()['x-gallerygo-logout-receipt'] === receipt).toBe(true);
+    expect(response.headers()['x-gallerygo-session-cookie']).toBe('absent');
+    expect(response.headers()['x-gallerygo-logout-confirmed']).toBe(expected);
+  };
+  verifyCheck(await checked, whileUnconfirmed ? undefined : 'true');
+  if (whileUnconfirmed) {
+    await expect(page.getByRole('alert')).toContainText('We could not confirm');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+    await whileUnconfirmed();
+    const retry = check();
+    await button(page, 'Check again').click();
+    verifyCheck(await retry, 'true');
+  }
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  expect((await checked).headers()['x-gallerygo-session-cookie']).toBe('absent');
+  page.off('request', track);
+  expect(writes).toBe(1);
   const cookies = await page.context().cookies();
   expect(cookies.length).toBe(1);
   expect(/^__Host-gallerygo_logout-[a-f0-9]{64}$/.test(cookies[0].name)).toBe(true);
@@ -139,8 +177,13 @@ async function checkStaleOwnerForm(page, album, item, display) {
     expect(snapshot.headers()['cache-control']).toBe('private, no-store');
     const signIn = button(form, 'Sign in');
     await expect(signIn).toBeEnabled();
-    await logout(page);
-    await checkHiddenAlbum(page, album, item, display, 401);
+    const checkPrivateReads = () => checkHiddenAlbum(page, album, item, display, 401);
+    await logout(page, omitLogoutConfirmation ? checkPrivateReads : undefined);
+    await checkPrivateReads();
+    if (omitLogoutConfirmation)
+      console.log(
+        `PASS (${device}): missing logout confirmation blocked private reads, confirmed by read-only retry`,
+      );
 
     const rejection = await submit(form, 'Sign in', '/auth/login', 409);
     expect(rejection.code).toBe('VERSION_CONFLICT');

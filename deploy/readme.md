@@ -273,8 +273,16 @@ Chromium (embedded worker) and mobile emulation (standalone worker), one at a
 time. Each browser trusts the temporary test certificate key for that run. It
 creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
 then changes the administrator password and verifies that a second session loses
-preview access. It checks the cookie absence response after logout and signs
-in with the new password in a separate browser context to manage grants.
+preview access. It checks both the absence of credentials and confirmation of
+the specific logout marker, then signs in with the new password in a separate
+browser context to manage grants.
+
+In `--browser` the loopback test proxy omits `X-GalleryGo-Logout-Confirmed` on
+the first successful sign-out check only. The browser must warn instead of
+showing the sign-in form. Album and media metadata, the display and the original
+must still be denied. **Check again** must obtain confirmation with the same
+receipt without another logout POST. This simulates loss of a response header,
+not removal of a cookie. Subsequent logouts exercise normal forwarding.
 
 Both `--browser` and `--browser-mixed` leave an administrator sign-in form
 open in another tab before sign-out. Submitting that form after sign-out must

@@ -120,6 +120,12 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             if not bodyless:
                 excluded.add("content-length")
             for name, value in response.getheaders():
+                # Omit only the first successful confirmation, not the marker or credential expiry.
+                if (getattr(self.server, "omit_logout_confirmation", False) and
+                        self.path == "/api/v2/auth/me" and response.status == 401 and
+                        name.lower() == "x-gallerygo-logout-confirmed" and value == "true"):
+                    self.server.omit_logout_confirmation = False
+                    continue
                 if name.lower() == "set-cookie" and value.startswith("__Host-gallerygo_session-conflict="):
                     if fault == "conflict-response":
                         continue
@@ -1202,12 +1208,18 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         if browser:
             pages = browser == "--browser-pages"
             mixed = browser == "--browser-mixed"
+            omit_confirmation = browser == "--browser" and proxy is not None
+            if omit_confirmation:
+                proxy.omit_logout_confirmation = True
             fixture = {"origin": origin, "password": secret, "certificate": certificate.read_text(),
+                       "omitLogoutConfirmation": omit_confirmation,
                        "mixed": mixed, "pages": pages, "storageFailure": browser == "--browser-storage",
                        "fixtureRoot": str(directory.resolve()),
                        "device": "Desktop Chrome" if embedded else "Pixel 7"}
             subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
                            input=json.dumps(fixture), text=True, timeout=100, check=True)
+            if omit_confirmation:
+                assert not proxy.omit_logout_confirmation, "Expected the proxy to omit one logout confirmation"
             assert not list((gallery / "tmp").iterdir())
             if browser == "--browser-storage":
                 assert not list((gallery / "variants").iterdir())
