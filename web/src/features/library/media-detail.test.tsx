@@ -231,6 +231,7 @@ describe('protected media detail', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
       '/api/v2/auth/me',
+      '/api/v2/auth/login-intent',
     ]);
   });
 
