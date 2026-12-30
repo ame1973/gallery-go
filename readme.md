@@ -7,8 +7,10 @@ lets you scan a small JPEG/PNG collection, browse albums and share them with
 selected accounts. Originals stay read-only. The optional container worker writes
 previews into each source's private `.gallerygo/` tree, not the metadata volume.
 
-**Development status:** the 1.0 product milestone is incomplete; this is not yet
-a production-ready private gallery. The existing API remains at `/api/v2`.
+**Development status:** the [Docker preview checks](docs/1.0-preview.md#check-a-docker-installation)
+cover the first-album workflow, access controls, failure handling, recovery and
+local storage. They do not establish [production readiness](docs/1.0-preview.md#why-this-is-still-a-preview).
+The existing API remains at `/api/v2`.
 Database migrations, health checks, one-time administrator bootstrap, session-based login,
 password changes, session management, and three-language account pages work.
 Administrative account/session/audit, group grants, authorized metadata, source
@@ -654,9 +656,12 @@ Read [SECURITY.md](SECURITY.md) before deploying. In particular:
   audit; rerun `pnpm audit` because advisories change.
 - A preliminary `govulncheck` run on 2026-11-17 with Go 1.26.2 reported 24
   standard-library vulnerabilities at the symbol level, plus findings in imported
-  packages and required modules without identified calls. Symbol-level reachability
-  does not by itself establish exploitability. Remediation and a successful rescan
-  are required before release; the scanner is not yet enabled in CI.
+  packages and required modules without identified calls. This is a historical
+  result, not a finding count for the current Go 1.27.5 build. Symbol-level
+  reachability alone does not establish exploitability, and a toolchain upgrade
+  alone does not establish remediation. Remediation and a successful rescan
+  are required before release; retain the result with the exact build identity.
+  The scanner is not yet enabled in CI.
 
 ## Repository layout
 
