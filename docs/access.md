@@ -31,9 +31,10 @@ request's previous results; all server authorization remains authoritative. On a
 album detail, the online personal rating controls and shared average use the separate
 [rating rules](ratings.md). Opening the album detail does not yet record an explicit
 view. The [favorite controls and filter](favorites.md#in-the-album-browser) use
-only the current account's memberships. Full home recommendations, other metadata
-filters, collection management in the browser, full-size media viewing and offline mode are separate
-unfinished features.
+only the current account's memberships. [Collections](favorites.md#your-collections)
+lists and creates personal top-level folders without changing grants. Full home
+recommendations, other metadata filters, full-size media viewing and offline mode
+are separate unfinished features.
 
 ## Library administration screen
 

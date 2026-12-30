@@ -62,6 +62,11 @@ const AlbumPage = lazy(() =>
 const MediaPage = lazy(() =>
   import('../features/library/MediaPage').then((module) => ({ default: module.MediaPage })),
 );
+const CollectionsPage = lazy(() =>
+  import('../features/library/CollectionsPage').then((module) => ({
+    default: module.CollectionsPage,
+  })),
+);
 const PeoplePage = lazy(() =>
   import('../features/library/PeoplePage').then((module) => ({ default: module.PeoplePage })),
 );
@@ -139,6 +144,7 @@ export function App() {
               <Route path="/albums" element={<AlbumsPage />} />
               <Route path="/albums/:albumId" element={<AlbumPage />} />
               <Route path="/inspect/:mediaId/details" element={<MediaPage />} />
+              <Route path="/collections" element={<CollectionsPage />} />
               <Route path="/people" element={<PeoplePage />} />
               <Route path="/people/:personId" element={<PersonPage />} />
             </Route>

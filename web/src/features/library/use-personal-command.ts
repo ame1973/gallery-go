@@ -26,12 +26,13 @@ function expired(command: Pending<unknown>) {
   return wall < 0 || elapsed < 0 || wall >= retryAge || elapsed >= retryAge;
 }
 
-// The owning editor is keyed by account, scope, login and album.
+// Key the owning editor by account, scope, login and target resource.
 export function usePersonalCommand<C>(
   user: AuthenticatedUser,
   write: (actor: AuthenticatedUser, command: C, signal: AbortSignal) => Promise<void>,
   refresh: () => Promise<boolean>,
   onAccessLost: (error: APIError) => void,
+  conflictCode = 'VERSION_CONFLICT',
 ) {
   const masked = useSessionMasked();
   const client = useQueryClient();
@@ -113,10 +114,11 @@ export function usePersonalCommand<C>(
           ].includes(error.code)
         ) {
           setPending(null);
+          setStatus('ready');
           onAccessLost(
             error.code === 'CSRF_REJECTED' ? new APIError('WRITE_CONTEXT_MISMATCH') : error,
           );
-        } else if (error instanceof APIError && error.code === 'VERSION_CONFLICT') {
+        } else if (error instanceof APIError && error.code === conflictCode) {
           setPending(null);
           setStatus('conflict');
         } else if (error instanceof APIError && error.code === 'IDEMPOTENCY_CONFLICT') {

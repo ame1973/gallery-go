@@ -22,8 +22,7 @@ start again at the first page.
 On an album detail, choose **Add to favorites** to save the album as unfiled.
 **Remove from favorites** clears your favorite and any collection assignment.
 It does not remove the album, delete the collection or affect other accounts.
-Adding it again does not restore the old assignment. Creating and managing
-collections still requires the API below.
+Adding it again does not restore the old assignment.
 
 The browser uses your personal version and a fresh session-bound CSRF token.
 If another edit wins, choose **Reload favorite status** before deciding again.
@@ -32,6 +31,20 @@ with its original version and key for up to 15 minutes while the detail stays
 open. Nothing retries automatically. Reloading the status instead checks the
 current value without repeating the change. After a successful response the
 browser always reads the current assignment, not just the historical receipt.
+
+## Your collections
+
+Choose **Collections** in the gallery or open `/collections`. The list shows
+only your top-level folders, up to 30 per page in ID order. On the first page,
+enter a unique name and choose **Create collection**. This creates an empty
+folder without moving albums or changing access. Unfiled favorites are not a
+folder. Nested folders, renaming, moving favorites and deletion still use the API.
+
+If confirmation is interrupted, **Retry creation** uses the original name and
+request key for up to 15 minutes while the page stays open. **Reload collections**
+checks the list without creating anything. Check later pages too: the server may
+place a new folder on a different page. A confirmed retry does not recreate a
+folder that was subsequently deleted.
 
 ## Read your state
 

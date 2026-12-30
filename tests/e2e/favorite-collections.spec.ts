@@ -67,11 +67,31 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
     expect(childResponse.status()).toBe(201);
     const child = (await childResponse.json()) as Collection;
     expect(child).toMatchObject({ name: 'Summer', parent_id: root.id, version: 1 });
-    const secondRoot = await context.request.post(path, {
-      headers: { ...ownHeaders, 'Idempotency-Key': randomUUID() },
-      data: { name: 'Other', parent_id: null },
-    });
-    expect(secondRoot.status()).toBe(201);
+    await page.goto('/albums');
+    const link = page.getByRole('link', { name: 'Collections', exact: true });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    const name = page.getByRole('textbox', { name: 'Collection name' });
+    const create = page.getByRole('button', { name: 'Create collection' });
+    await expect(page.getByText('Trips', { exact: true })).toBeVisible();
+    await expect(page.getByText('Summer', { exact: true })).toHaveCount(0);
+    await name.fill('  Trips  ');
+    await create.click();
+    await expect(page.getByText(/already have a collection/)).toBeVisible();
+    await expect(create).toBeDisabled();
+    await name.fill('  旅行 & Family  ');
+    await name.press('Enter');
+    await expect(page.getByText('旅行 & Family', { exact: true })).toBeVisible();
+    await expect(name).toHaveValue('');
+    await page.reload();
+    await expect(page.getByText('旅行 & Family', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+      false,
+    );
+    const roots = (await (await context.request.get(`${path}?root=true`)).json()) as Page;
+    const secondRoot = roots.items.find((item) => item.name === '旅行 & Family');
+    expect(secondRoot).toMatchObject({ parent_id: null, version: 1 });
+    expect((await api.get(`${path}/${secondRoot!.id}`)).status()).toBe(404);
     const children = await context.request.get(`${path}?parent_id=${encodeURIComponent(root.id)}`);
     expect(children.status()).toBe(200);
     expect((await children.json()) as Page).toMatchObject({

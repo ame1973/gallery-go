@@ -30,6 +30,60 @@ function failure(result: Failure): never {
   throw new APIError(code ?? 'INTERNAL_ERROR', result.error?.request_id);
 }
 
+export async function listRootCollections(
+  actor: ReadActor,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  const result = await api.GET('/favorite-collections', {
+    signal,
+    headers: identityHeaders(actor),
+    params: { query: { root: true, limit: 30, ...(cursor && { cursor }) } },
+  });
+  if (!result.data) return failure(result);
+  checkReadEcho(result.response, actor);
+  const page = result.data;
+  if (
+    page.items.length > 30 ||
+    page.items.some(
+      (item) =>
+        !safeID(item.id) ||
+        item.parent_id !== null ||
+        typeof item.name !== 'string' ||
+        !item.name.trim(),
+    ) ||
+    (page.has_more ? !page.next_cursor || page.next_cursor.length > 512 : page.next_cursor !== null)
+  ) {
+    throw new APIError('INVALID_COLLECTION_RESPONSE');
+  }
+  return page;
+}
+
+export async function createRootCollection(
+  actor: SessionActor,
+  command: { name: string; key: string },
+  signal: AbortSignal,
+) {
+  const header = {
+    ...(await sessionSecurityHeaders(actor, signal)),
+    'Idempotency-Key': command.key,
+  };
+  const result = await api.POST('/favorite-collections', {
+    signal,
+    params: { header },
+    body: { name: command.name },
+  });
+  if (!result.data) return failure(result);
+  if (
+    result.response.status !== 201 ||
+    !safeID(result.data.id) ||
+    result.data.parent_id !== null ||
+    result.data.name !== command.name
+  ) {
+    throw new APIError('INVALID_COLLECTION_RESPONSE');
+  }
+}
+
 export async function listAlbums(
   actor: ReadActor,
   sort: AlbumSort | '',
