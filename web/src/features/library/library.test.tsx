@@ -94,6 +94,7 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/albums') ||
         url.pathname === '/api/v2/search/sources' ||
+        url.pathname === '/api/v2/people' ||
         url.pathname === '/api/v2/media' ||
         url.pathname.startsWith('/api/v2/media/') ||
         url.pathname.startsWith('/api/v2/favorite-collections/')) &&
@@ -116,6 +117,42 @@ afterEach(() => {
 });
 
 describe('source filter', () => {
+  it('combines source and media type but resets both before searching people', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/search/sources'))
+        return Response.json({
+          items: [{ id: 'one', library_name: 'Family', example_title: '旅行' }],
+          has_more: false,
+          next_cursor: null,
+        });
+      calls.push(url);
+      return Response.json({ items: [], has_more: false, next_cursor: null });
+    });
+    renderPage('/search');
+    const scope = await screen.findByRole('combobox', { name: 'Search in' });
+    const choose = async () => {
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Filter by source' }));
+      await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Source' }), 'one');
+    };
+    await userEvent.selectOptions(scope, 'files');
+    await choose();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Media type' }), 'video');
+    await userEvent.type(screen.getByRole('searchbox'), '陳{Enter}');
+    await screen.findByText('No matching files.');
+    await userEvent.selectOptions(scope, 'people');
+    expect(screen.getByRole('checkbox', { name: 'Filter by source' })).not.toBeChecked();
+    expect(calls).toHaveLength(1);
+    await choose();
+    await userEvent.type(screen.getByRole('searchbox'), '{Enter}');
+    await screen.findByText('No matching people.');
+    expect(calls.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+      ['/api/v2/media', { filename_contains: '陳', source_id: 'one', kind: 'video', limit: '30' }],
+      ['/api/v2/people', { name_contains: '陳', source_id: 'one', limit: '30' }],
+    ]);
+  });
+
   it('only retries the choices after a failed read, even with a draft search', async () => {
     const calls: string[] = [];
     installFetch((url) => {

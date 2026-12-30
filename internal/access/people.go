@@ -46,10 +46,13 @@ func scanPerson(row interface{ Scan(...any) error }) (Person, error) {
 }
 
 func (s *Service) People(ctx context.Context, current auth.Session, after string, limit int) ([]Person, error) {
-	return s.PeopleByName(ctx, current, "", after, limit)
+	return s.PeopleByName(ctx, current, "", "", after, limit)
 }
 
-func (s *Service) PeopleByName(ctx context.Context, current auth.Session, name, after string, limit int) ([]Person, error) {
+func (s *Service) PeopleByName(ctx context.Context, current auth.Session, name, sourceID, after string, limit int) ([]Person, error) {
+	if sourceID != "" && (name == "" || !ValidSelectorID(sourceID)) {
+		return nil, ErrSearchSource
+	}
 	if !pageLimit(limit) {
 		return nil, ErrGroupSet
 	}
@@ -62,7 +65,13 @@ func (s *Service) PeopleByName(ctx context.Context, current auth.Session, name, 
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, personSelect+` WHERE `+PersonVisible+` AND p.id>? ORDER BY p.id LIMIT ?`, viewer.ID, viewer.ID, viewer.ID, after, page.candidates)
+	query := personSelect + ` WHERE ` + PersonVisible + ` AND p.id>?`
+	args := []any{viewer.ID, viewer.ID, viewer.ID, after}
+	if sourceID != "" {
+		query += ` AND p.source_id=?`
+		args = append(args, sourceID)
+	}
+	rows, err := tx.QueryContext(ctx, query+` ORDER BY p.id LIMIT ?`, append(args, page.candidates)...)
 	if err != nil {
 		return nil, err
 	}

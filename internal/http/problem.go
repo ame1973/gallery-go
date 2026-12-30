@@ -106,6 +106,8 @@ func requestError(w http.ResponseWriter, err error) {
 		problem(w, 400, "INVALID_PAGINATION", "Sample limit must be between 1 and 100.")
 	case errors.Is(err, access.ErrLiteralLimit):
 		problem(w, 422, "SEARCH_LIMIT", "Too many records to check. Use normal browsing instead.")
+	case errors.Is(err, access.ErrSearchSource):
+		problem(w, 400, "INVALID_FILTER", "Use a search literal and one source ID of at most 64 UTF-8 bytes without paths, control characters or surrounding whitespace.")
 	case errors.Is(err, access.ErrLiteralFilter):
 		problem(w, 400, "INVALID_FILTER", "Use one nonblank search literal of at most 256 UTF-8 bytes.")
 	case errors.Is(err, access.ErrAlbumSelection):

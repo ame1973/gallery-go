@@ -8,6 +8,8 @@ import (
 	"gallerygo/internal/auth"
 )
 
+var ErrSearchSource = errors.New("invalid search source selector")
+
 // SearchSource identifies an indexed source using only ordinary reader metadata.
 // Source names are configuration labels and are not reader-facing titles.
 type SearchSource struct {
@@ -43,7 +45,7 @@ func (s *Service) SearchSources(ctx context.Context, current auth.Session, after
 		if err := rows.Scan(&item.ID, &item.LibraryName, &item.ExampleTitle); err != nil {
 			return nil, err
 		}
-		if (AlbumFilter{SourceID: item.ID}).Validate() != nil || !utf8.ValidString(item.ExampleTitle) || len(item.ExampleTitle) > MaxAlbumTitleBytes || !utf8.ValidString(item.LibraryName) || len(item.LibraryName) > 400 {
+		if !ValidSelectorID(item.ID) || !utf8.ValidString(item.ExampleTitle) || len(item.ExampleTitle) > MaxAlbumTitleBytes || !utf8.ValidString(item.LibraryName) || len(item.LibraryName) > 400 {
 			return nil, errors.New("invalid stored search source metadata")
 		}
 		items = append(items, item)

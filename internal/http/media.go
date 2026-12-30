@@ -33,12 +33,14 @@ func (h mediaHandler) search(w http.ResponseWriter, r *http.Request) {
 		if key == "limit" || key == "cursor" {
 			continue
 		}
-		if (key != "filename_contains" && key != "kind") || len(values) != 1 || values[0] == "" {
-			problem(w, 400, "INVALID_FILTER", "Use one filename_contains and optionally one kind (image or video), limit and cursor.")
+		if (key != "filename_contains" && key != "kind" && key != "source_id") || len(values) != 1 || values[0] == "" {
+			problem(w, 400, "INVALID_FILTER", "Use one filename_contains and optionally one source_id, kind (image or video), limit and cursor.")
 			return
 		}
 	}
-	filter := media.FilenameFilter{Text: page.query.Get("filename_contains"), Kind: page.query.Get("kind")}
+	filter := media.FilenameFilter{
+		Text: page.query.Get("filename_contains"), Kind: page.query.Get("kind"), SourceID: page.query.Get("source_id"),
+	}
 	if filter.Text == "" {
 		problem(w, 400, "INVALID_FILTER", "Supply one nonempty filename_contains literal.")
 		return

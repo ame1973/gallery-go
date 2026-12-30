@@ -20,6 +20,9 @@ results and continuation without sending the text to another endpoint.
 `GET /api/v2/people?name_contains=陳` matches the current display name or,
 without an override, the indexed name. It never searches the underlying path or
 a replaced label. Only people with an authorized album contribute to results.
+Optionally [filter by source](access.md#search-by-source) to distinguish people
+with the same name in different sources. The exact `source_id` requires
+`name_contains` and applies before the candidate limit. Repeat both on later pages.
 The [same literal rules as album titles](access.md#album-title-search) apply:
 1–256 UTF-8 bytes, nonblank after normalization, literal punctuation, and at most
 4,096 visible candidates per request. Incomplete searches return `422 SEARCH_LIMIT`,

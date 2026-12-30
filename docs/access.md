@@ -296,7 +296,7 @@ text and filters on continuation, even for normalized equivalents.
 
 ### Search by source
 
-For **Albums** or **Tags**, check **Filter by source** on the search page. Pick
+For **Albums**, **Tags**, **People** or **Files**, check **Filter by source**. Pick
 one source, then submit your search. Choices show the library, an example album
 and the source ID so you can distinguish similar sources. The example can change
 when titles or access change. Browse choices 30 at a time, separately from result
@@ -308,8 +308,11 @@ filter to search across all accessible albums, including those without a source.
 by source ID. Each item contains `id`, `library_name` and `example_title` (the
 effective title of the first visible album by ID). No root label, path, health
 or mapping settings are returned. This reads the index, not live storage.
-Use the ID as `source_id` on the album query. Each search checks current access
-independently; the choice itself grants no access.
+Supply the ID as `source_id` on a title, tag, person name or filename search.
+Use one exact ID (1–64 UTF-8 bytes, no surrounding whitespace, path separators,
+control or format characters). Repeat it on each page. Hidden and unknown IDs
+both yield no results. Each search checks current access independently; the
+choice itself grants no access.
 
 ### Album collection selection
 

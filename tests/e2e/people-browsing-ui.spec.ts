@@ -83,6 +83,10 @@ test('people browsing follows current grants and preserves scoped page navigatio
 
     await page.getByRole('link', { name: 'Search', exact: true }).click();
     await page.getByRole('combobox', { name: 'Search in' }).selectOption('people');
+    await page.getByRole('checkbox', { name: 'Filter by source' }).check();
+    await page
+      .getByRole('combobox', { name: 'Source', exact: true })
+      .selectOption(`${prefix}-source`);
     const searchName = async (term: string) => {
       const input = page.getByRole('searchbox', { name: 'Person name' });
       await input.fill(term);
@@ -97,6 +101,11 @@ test('people browsing follows current grants and preserves scoped page navigatio
     await expect(primary.getByText('33 albums')).toBeVisible();
     await expect(primary.locator('img')).toBeVisible();
     await searchName('陳 %_&+');
+    await expect(page.getByRole('link', { name: /Person 31 · 陳/ })).toBeVisible();
+    const nameRequest = requests
+      .map((entry) => new URL(entry))
+      .find((url) => url.searchParams.get('name_contains') === '陳 %_&+');
+    expect(nameRequest?.searchParams.get('source_id')).toBe(`${prefix}-source`);
     await page.getByRole('link', { name: /Person 31 · 陳/ }).press('Enter');
     await expect(page.getByRole('heading', { name: 'Person 31 · 陳 %_&+' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Solo album 31/ })).toBeVisible();

@@ -154,7 +154,7 @@ export async function listPeople(
   actor: ReadActor,
   cursor: string | null,
   signal: AbortSignal,
-  name?: string,
+  search?: { name_contains: string; source_id?: string },
 ) {
   const result = await api.GET('/people', {
     signal,
@@ -163,7 +163,7 @@ export async function listPeople(
       query: {
         limit: 30,
         ...(cursor && { cursor }),
-        ...(name !== undefined && { name_contains: name }),
+        ...search,
       },
     },
   });
@@ -397,22 +397,14 @@ export async function saveRating(actor: SessionActor, command: RatingCommand, si
 
 export async function searchMedia(
   actor: ReadActor,
-  text: string,
-  cursor: string | undefined,
+  filters: Omit<operations['searchMedia']['parameters']['query'], 'limit'>,
   signal: AbortSignal,
-  kind?: Media['kind'],
 ) {
+  const { kind } = filters;
   const result = await api.GET('/media', {
     signal,
     headers: identityHeaders(actor),
-    params: {
-      query: {
-        filename_contains: text,
-        ...(kind && { kind }),
-        limit: 30,
-        ...(cursor && { cursor }),
-      },
-    },
+    params: { query: { ...filters, limit: 30 } },
   });
   if (!result.data) return failure(result);
   checkReadEcho(result.response, actor);

@@ -54,13 +54,15 @@ Choose **Search** → **Files** to find visible media across albums. Enter part 
 filename or an extension, such as `旅行` or `.png`. **Media type** defaults to
 **All types**. Choose **Image** or **Video** to narrow the results. Changing
 this selection clears the current page; submit again to search from the start.
-Open a result for its current
-media details. There is no original download or filesystem probe in this search.
+Open a result for its current media details. There is no original download or
+filesystem probe in this search.
 
 `GET /api/v2/media?filename_contains=旅行` requires one nonblank literal (1–256
-UTF-8 bytes, no NUL) and accepts `limit`, `cursor` and one optional `kind=image`
-or `kind=video`. The server filters visible records by their indexed type before
-counting candidates or matching filenames. The type is not inferred from the
+UTF-8 bytes, no NUL) and accepts `limit`, `cursor`, an optional `kind=image`
+or `kind=video`, and an optional [source ID](access.md#search-by-source).
+`source_id` selects the owning album's indexed source. The server applies both
+filters to visible records before counting candidates or matching filenames.
+The type is not inferred from the
 extension and does not imply playback support. The server applies the
 [shared normalization rules](search-normalization.md) only to the basename shown
 in the media card. Neither directory names nor stale or missing background search
@@ -68,7 +70,7 @@ documents determine the result. The current authorized database snapshot is the
 source of truth, not changes on disk since the last scan.
 
 Results use ascending media ID order, default 30 and maximum 100 per page. Keep
-the exact literal and type selection on continuation. If checking 4,096 visible media rows cannot
+the exact literal, type and source on continuation. If 4,096 visible rows cannot
 establish the page and `has_more`, the request fails with `422 SEARCH_LIMIT`
 without partial results. Keep API query strings out of logs.
 

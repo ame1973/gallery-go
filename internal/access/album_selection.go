@@ -59,16 +59,24 @@ func (filter AlbumFilter) Validate() error {
 		return ErrAlbumSelection
 	}
 	for _, id := range []string{filter.LibraryID, filter.SourceID, filter.PersonID, filter.TagID, filter.FavoriteCollectionID} {
-		if len(id) > 64 || !utf8.ValidString(id) || strings.TrimSpace(id) != id || strings.ContainsAny(id, "/\\") {
+		if id != "" && !ValidSelectorID(id) {
 			return ErrAlbumSelection
-		}
-		for _, character := range id {
-			if unicode.IsControl(character) || unicode.Is(unicode.Cf, character) {
-				return ErrAlbumSelection
-			}
 		}
 	}
 	return nil
+}
+
+// ValidSelectorID checks one supplied resource ID, not its existence or visibility.
+func ValidSelectorID(id string) bool {
+	if id == "" || len(id) > 64 || !utf8.ValidString(id) || strings.TrimSpace(id) != id || strings.ContainsAny(id, "/\\") {
+		return false
+	}
+	for _, character := range id {
+		if unicode.IsControl(character) || unicode.Is(unicode.Cf, character) {
+			return false
+		}
+	}
+	return true
 }
 
 // Key freezes a public time, framed literal title, native mean or view total.

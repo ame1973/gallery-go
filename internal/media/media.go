@@ -109,13 +109,17 @@ func scanMedia(row interface{ Scan(...any) error }) (Metadata, error) {
 func baseName(name string) string { return path.Base(strings.ReplaceAll(name, `\`, "/")) }
 
 type FilenameFilter struct {
-	Text string
-	Kind string
+	Text     string
+	Kind     string
+	SourceID string
 }
 
 // SearchFilenames matches only the basename projected by scanMedia. The separate
 // filename index can lag or include path components from historical rows.
 func (s *Service) SearchFilenames(ctx context.Context, current auth.Session, filter FilenameFilter, after string, limit int) ([]Metadata, error) {
+	if filter.SourceID != "" && !access.ValidSelectorID(filter.SourceID) {
+		return nil, access.ErrSearchSource
+	}
 	if !validKindFilter(filter.Kind) {
 		return nil, ErrMediaSelection
 	}
@@ -127,6 +131,10 @@ func (s *Service) SearchFilenames(ctx context.Context, current auth.Session, fil
 	return access.SearchVisiblePage(ctx, filter.Text, limit, func(bound int) (*sql.Rows, error) {
 		query := mediaSelect + ` WHERE ` + access.MediaVisible + ` AND m.id>?`
 		args := []any{viewer.ID, after}
+		if filter.SourceID != "" {
+			query += ` AND a.source_id=?`
+			args = append(args, filter.SourceID)
+		}
 		if filter.Kind != "" {
 			query += ` AND m.kind=?`
 			args = append(args, filter.Kind)

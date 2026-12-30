@@ -79,22 +79,35 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
     queryFn: async ({ signal }) => {
       if (!selection) return null;
       const { text, cursor } = selection;
+      const sourceFilter = source ? { source_id: source.id } : {};
       if (kind === 'files')
         return {
-          ...(await searchMedia(user, text, cursor, signal, mediaKind || undefined)),
+          ...(await searchMedia(
+            user,
+            {
+              filename_contains: text,
+              ...sourceFilter,
+              ...(mediaKind && { kind: mediaKind }),
+              ...(cursor && { cursor }),
+            },
+            signal,
+          )),
           kind: 'files' as const,
         };
       if (kind === 'people')
         return {
           kind: 'people' as const,
-          ...(await listPeople(user, cursor ?? null, signal, text)),
+          ...(await listPeople(user, cursor ?? null, signal, {
+            name_contains: text,
+            ...sourceFilter,
+          })),
         };
       const literal = kind === 'tags' ? { tag_contains: text } : { title_contains: text };
       return {
         kind: 'albums' as const,
         ...(await listAlbums(
           user,
-          { ...literal, ...(source && { source_id: source.id }), ...(cursor && { cursor }) },
+          { ...literal, ...sourceFilter, ...(cursor && { cursor }) },
           signal,
         )),
       };
@@ -147,16 +160,14 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
             <option value="files">{intl.formatMessage({ id: 'search.files' })}</option>
           </select>
         </label>
-        {(kind === 'albums' || kind === 'tags') && (
-          <SearchSourceFilter
-            choice={source}
-            sources={sources}
-            onChange={(choice) => {
-              setSource(choice);
-              setSelection(null);
-            }}
-          />
-        )}
+        <SearchSourceFilter
+          choice={source}
+          sources={sources}
+          onChange={(choice) => {
+            setSource(choice);
+            setSelection(null);
+          }}
+        />
         {kind === 'files' && (
           <label className="gallery-sort">
             <span>

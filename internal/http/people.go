@@ -29,12 +29,12 @@ func (a authorization) people(w http.ResponseWriter, r *http.Request) {
 		if key == "limit" || key == "cursor" {
 			continue
 		}
-		if key != "name_contains" || len(values) != 1 || values[0] == "" {
-			problem(w, 400, "INVALID_FILTER", "Use limit, cursor and one optional nonempty name_contains value.")
+		if (key != "name_contains" && key != "source_id") || len(values) != 1 || values[0] == "" {
+			problem(w, 400, "INVALID_FILTER", "Use limit, cursor and one optional name_contains with at most one source_id.")
 			return
 		}
 	}
-	items, err := a.service.PeopleByName(r.Context(), currentSession(r), page.query.Get("name_contains"), page.cursor.After, page.limit+1)
+	items, err := a.service.PeopleByName(r.Context(), currentSession(r), page.query.Get("name_contains"), page.query.Get("source_id"), page.cursor.After, page.limit+1)
 	if err != nil {
 		requestError(w, err)
 		return

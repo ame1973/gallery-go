@@ -123,10 +123,19 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     await expect(match.locator('img')).toBeVisible();
     const filename = page.getByRole('searchbox', { name: 'Filename' });
     await filename.fill('ＦＩＸＴＵＲＥ');
+    await filterSource.check();
+    await source.selectOption(`${prefix}-source`);
     await mediaType.selectOption('video');
     await filename.press('Enter');
     const clip = page.getByRole('link', { name: 'View fixture.mp4 details' });
     await expect(clip).toBeVisible();
+    const videoRequest = requests
+      .map((entry) => new URL(entry))
+      .find(
+        (url) =>
+          url.searchParams.get('kind') === 'video' && url.searchParams.has('filename_contains'),
+      );
+    expect(videoRequest?.searchParams.get('source_id')).toBe(`${prefix}-source`);
     await expect(match).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),

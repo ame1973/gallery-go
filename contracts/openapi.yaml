@@ -98,6 +98,10 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
+        - name: source_id
+          in: query
+          description: Requires name_contains. Filter visible people by one exact indexed source ID before the candidate limit. Use 1–64 UTF-8 bytes without surrounding whitespace, separators, control or format characters. Unknown and inaccessible sources both give empty results. Repeat the same ID on continuation.
+          schema: { type: string, minLength: 1, maxLength: 64 }
         - name: name_contains
           in: query
           description: One nonblank literal, 1–256 UTF-8 bytes without NUL. Apply gallerygo-search-v2-u15 normalization (NFKC, full case folding, NFKC and whitespace trimming) to both sides. Punctuation is literal. Check up to 4096 visible people per request before result pagination; return 422 SEARCH_LIMIT without partial results if more are needed. Keep the exact input for continuations.
@@ -1848,6 +1852,10 @@ paths:
           in: query
           description: One indexed media kind, applied before the candidate limit and filename matching. Omit for both kinds. Keep the same selection for continuations.
           schema: { type: string, enum: [image, video] }
+        - name: source_id
+          in: query
+          description: Filter by one exact indexed album source ID before the candidate limit, optionally with kind. Use 1–64 UTF-8 bytes without surrounding whitespace, separators, control or format characters. Unknown and inaccessible sources both give empty results. Repeat the same ID on continuation.
+          schema: { type: string, minLength: 1, maxLength: 64 }
         - name: filename_contains
           in: query
           required: true
