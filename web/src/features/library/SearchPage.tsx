@@ -8,7 +8,7 @@ import { useSessionMasked } from '../auth/session-mask';
 import { AlbumGrid } from './AlbumGrid';
 import { PeopleGrid } from './PeopleGrid';
 import { MediaGrid } from './MediaGrid';
-import { listAlbums, listPeople, searchMedia } from './api';
+import { listAlbums, listPeople, searchMedia, type Media } from './api';
 import {
   GalleryLoading,
   LibraryNavigation,
@@ -61,6 +61,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
   const [draft, setDraft] = useState('');
   // Keep search text and continuation out of route history. Editing drops the old page.
   const [kind, setKind] = useState<keyof typeof searchKinds>('albums');
+  const [mediaKind, setMediaKind] = useState<Media['kind'] | ''>('');
   const labels = searchKinds[kind];
   const [selection, setSelection] = useState<{ text: string; cursor?: string } | null>(null);
   const invalid = !draft.trim() || new TextEncoder().encode(draft).length > 256;
@@ -70,12 +71,15 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
     main.current?.focus();
   }
   const query = useQuery({
-    queryKey: [user.id, user.scope_id, 'search', kind, selection],
+    queryKey: [user.id, user.scope_id, 'search', kind, mediaKind, selection],
     queryFn: async ({ signal }) => {
       if (!selection) return null;
       const { text, cursor } = selection;
       if (kind === 'files')
-        return { ...(await searchMedia(user, text, cursor, signal)), kind: 'files' as const };
+        return {
+          ...(await searchMedia(user, text, cursor, signal, mediaKind || undefined)),
+          kind: 'files' as const,
+        };
       if (kind === 'people')
         return {
           kind: 'people' as const,
@@ -124,6 +128,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
               setKind(
                 value === 'people' || value === 'tags' || value === 'files' ? value : 'albums',
               );
+              setMediaKind('');
               setSelection(null);
             }}
           >
@@ -133,6 +138,25 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
             <option value="files">{intl.formatMessage({ id: 'search.files' })}</option>
           </select>
         </label>
+        {kind === 'files' && (
+          <label className="gallery-sort">
+            <span>
+              <FormattedMessage id="search.mediaKind" />
+            </span>
+            <select
+              value={mediaKind}
+              onChange={(event) => {
+                const value = event.target.value;
+                setMediaKind(value === 'image' || value === 'video' ? value : '');
+                setSelection(null);
+              }}
+            >
+              <option value="">{intl.formatMessage({ id: 'search.allKinds' })}</option>
+              <option value="image">{intl.formatMessage({ id: 'library.image' })}</option>
+              <option value="video">{intl.formatMessage({ id: 'library.video' })}</option>
+            </select>
+          </label>
+        )}
         <div className="form-field">
           <label htmlFor="gallery-search">
             <FormattedMessage id={labels.field} />

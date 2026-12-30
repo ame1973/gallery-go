@@ -39,10 +39,12 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
   await searchLink.click();
   await search('Real PNG');
   await expect(page.getByText('No matching albums.')).toBeVisible();
+  const mediaType = page.getByRole('combobox', { name: 'Media type' });
   const findFile = async () => {
     await searchLink.click();
     await page.getByRole('combobox', { name: 'Search in' }).selectOption('files');
     const input = page.getByRole('searchbox', { name: 'Filename' });
+    await mediaType.selectOption('image');
     await input.fill('ＦＩＸＴＵＲＥ.png');
     await input.press('Enter');
     expect(new URL(page.url()).search).toBe('');
@@ -100,6 +102,21 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     await findFile();
     const match = page.getByRole('link', { name: 'View fixture.png details' });
     await expect(match.locator('img')).toBeVisible();
+    const filename = page.getByRole('searchbox', { name: 'Filename' });
+    await filename.fill('ＦＩＸＴＵＲＥ');
+    await mediaType.selectOption('video');
+    await filename.press('Enter');
+    const clip = page.getByRole('link', { name: 'View fixture.mp4 details' });
+    await expect(clip).toBeVisible();
+    await expect(match).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await mediaType.selectOption('image');
+    await expect(clip).toHaveCount(0);
+    await filename.press('Enter');
+    await expect(match.locator('img')).toBeVisible();
+    await expect(clip).toHaveCount(0);
     await match.press('Enter');
     await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Preview of fixture.png' })).toBeVisible();

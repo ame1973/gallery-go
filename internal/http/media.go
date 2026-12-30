@@ -29,17 +29,21 @@ func (h mediaHandler) search(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "INVALID_CURSOR", "Use a valid media search continuation.")
 		return
 	}
-	for key := range page.query {
-		if key != "limit" && key != "cursor" && key != "filename_contains" {
-			problem(w, 400, "INVALID_FILTER", "Use filename_contains with optional limit and cursor.")
+	for key, values := range page.query {
+		if key == "limit" || key == "cursor" {
+			continue
+		}
+		if (key != "filename_contains" && key != "kind") || len(values) != 1 || values[0] == "" {
+			problem(w, 400, "INVALID_FILTER", "Use one filename_contains and optionally one kind (image or video), limit and cursor.")
 			return
 		}
 	}
-	if len(page.query["filename_contains"]) != 1 || page.query.Get("filename_contains") == "" {
+	filter := media.FilenameFilter{Text: page.query.Get("filename_contains"), Kind: page.query.Get("kind")}
+	if filter.Text == "" {
 		problem(w, 400, "INVALID_FILTER", "Supply one nonempty filename_contains literal.")
 		return
 	}
-	items, err := h.service.SearchFilenames(r.Context(), currentSession(r), page.query.Get("filename_contains"), page.cursor.After, page.limit+1)
+	items, err := h.service.SearchFilenames(r.Context(), currentSession(r), filter, page.cursor.After, page.limit+1)
 	if err != nil {
 		requestError(w, err)
 		return

@@ -1827,6 +1827,10 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
+        - name: kind
+          in: query
+          description: One indexed media kind, applied before the candidate limit and filename matching. Omit for both kinds. Keep the same selection for continuations.
+          schema: { type: string, enum: [image, video] }
         - name: filename_contains
           in: query
           required: true

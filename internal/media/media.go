@@ -108,16 +108,30 @@ func scanMedia(row interface{ Scan(...any) error }) (Metadata, error) {
 
 func baseName(name string) string { return path.Base(strings.ReplaceAll(name, `\`, "/")) }
 
+type FilenameFilter struct {
+	Text string
+	Kind string
+}
+
 // SearchFilenames matches only the basename projected by scanMedia. The separate
 // filename index can lag or include path components from historical rows.
-func (s *Service) SearchFilenames(ctx context.Context, current auth.Session, text, after string, limit int) ([]Metadata, error) {
+func (s *Service) SearchFilenames(ctx context.Context, current auth.Session, filter FilenameFilter, after string, limit int) ([]Metadata, error) {
+	if !validKindFilter(filter.Kind) {
+		return nil, ErrMediaSelection
+	}
 	tx, viewer, err := s.readTx(ctx, current)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return access.SearchVisiblePage(ctx, text, limit, func(bound int) (*sql.Rows, error) {
-		return tx.QueryContext(ctx, mediaSelect+` WHERE `+access.MediaVisible+` AND m.id>? ORDER BY m.id LIMIT ?`, viewer.ID, after, bound)
+	return access.SearchVisiblePage(ctx, filter.Text, limit, func(bound int) (*sql.Rows, error) {
+		query := mediaSelect + ` WHERE ` + access.MediaVisible + ` AND m.id>?`
+		args := []any{viewer.ID, after}
+		if filter.Kind != "" {
+			query += ` AND m.kind=?`
+			args = append(args, filter.Kind)
+		}
+		return tx.QueryContext(ctx, query+` ORDER BY m.id LIMIT ?`, append(args, bound)...)
 	}, scanMedia, func(item Metadata) string { return item.FileName })
 }
 

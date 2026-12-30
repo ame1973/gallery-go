@@ -5178,6 +5178,8 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque keyset cursor bound to the current account scope, collection, and canonical filter/sort parameters. Account-policy or filter changes invalidate old cursors. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description One indexed media kind, applied before the candidate limit and filename matching. Omit for both kinds. Keep the same selection for continuations. */
+                kind?: "image" | "video";
                 /** @description One nonblank literal substring, 1–256 UTF-8 bytes without NUL. Apply gallerygo-search-v2-u15 normalization (NFKC, full case folding, NFKC and whitespace trimming) to both sides. Punctuation is literal. */
                 filename_contains: string;
             };

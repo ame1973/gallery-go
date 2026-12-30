@@ -370,18 +370,30 @@ export async function searchMedia(
   text: string,
   cursor: string | undefined,
   signal: AbortSignal,
+  kind?: Media['kind'],
 ) {
   const result = await api.GET('/media', {
     signal,
     headers: identityHeaders(actor),
-    params: { query: { filename_contains: text, limit: 30, ...(cursor && { cursor }) } },
+    params: {
+      query: {
+        filename_contains: text,
+        ...(kind && { kind }),
+        limit: 30,
+        ...(cursor && { cursor }),
+      },
+    },
   });
   if (!result.data) return failure(result);
   checkReadEcho(result.response, actor);
   if (
     result.data.items.length > 30 ||
     result.data.items.some(
-      (item) => !safeID(item.id) || !safeID(item.album_id) || /[/\\]/u.test(item.file_name),
+      (item) =>
+        (kind !== undefined && item.kind !== kind) ||
+        !safeID(item.id) ||
+        !safeID(item.album_id) ||
+        /[/\\]/u.test(item.file_name),
     )
   ) {
     throw new APIError('INVALID_MEDIA_RESPONSE');

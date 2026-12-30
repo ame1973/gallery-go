@@ -185,7 +185,7 @@ title or [assigned tag](docs/tags.md#find-albums-by-tag), [people by name](docs/
 or [media by filename](docs/media.md#filename-search). Short Chinese text and literal
 punctuation are supported. `GET /api/v2/albums?title_contains=Family`,
 `GET /api/v2/albums?tag_contains=旅行`, `GET /api/v2/people?name_contains=陳` and
-`GET /api/v2/media?filename_contains=.png`
+`GET /api/v2/media?filename_contains=.png&kind=image`
 use the [shared text profile](docs/search-normalization.md). Each search checks
 up to 4,096 visible candidates (tag assignments for tag search) per request and
 reports an error rather than returning incomplete results. Keep API query strings out of logs.

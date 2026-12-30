@@ -548,6 +548,12 @@ try {
         );
     }
     if (prefix.startsWith('browse-ui-')) {
+      // Metadata-only video for filename filtering, not ingestion or playback.
+      fixtureDB
+        .prepare(
+          "INSERT INTO media(id,album_id,kind,file_name,created_at,updated_at) VALUES(?,?,'video','fixture.mp4',?,?)",
+        )
+        .run(`${prefix}-clip`, album, Date.now(), Date.now());
       // Pagination and permission fixtures only; no production renderer is enabled.
       fixtureDB
         .prepare('UPDATE albums SET cover_media_id=? WHERE id=?')

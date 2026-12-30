@@ -115,6 +115,54 @@ afterEach(() => {
 });
 
 describe('filename search', () => {
+  it('keeps the media type across pages but resets results and the cursor when it changes', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/variants'))
+        return Response.json({ items: [], has_more: false, next_cursor: null });
+      calls.push(url);
+      const video = url.searchParams.get('kind') === 'video';
+      const more = video && !url.searchParams.has('cursor');
+      return Response.json({
+        items: video
+          ? [{ ...media, kind: 'video', file_name: more ? 'clip1.mp4' : 'clip2.mp4' }]
+          : [],
+        has_more: more,
+        next_cursor: more ? 'more' : null,
+      });
+    });
+    renderPage('/search');
+    const scope = await screen.findByRole('combobox', { name: 'Search in' });
+    await userEvent.selectOptions(scope, 'files');
+    const type = screen.getByRole('combobox', { name: 'Media type' });
+    expect(type).toHaveValue('');
+    await userEvent.selectOptions(type, 'video');
+    const input = screen.getByRole('searchbox', { name: 'Filename' });
+    await userEvent.type(input, 'clip{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await screen.findByText('clip2.mp4');
+    await userEvent.selectOptions(type, 'image');
+    expect(screen.queryByText('clip2.mp4')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'First page' })).not.toBeInTheDocument();
+    expect(input).toHaveValue('clip');
+    expect(calls).toHaveLength(2);
+    await userEvent.type(input, '{Enter}');
+    await screen.findByText('No matching files.');
+    await userEvent.selectOptions(scope, 'albums');
+    expect(screen.queryByRole('combobox', { name: 'Media type' })).not.toBeInTheDocument();
+    await userEvent.type(input, '{Enter}');
+    await screen.findByText('No matching albums.');
+    await userEvent.selectOptions(scope, 'files');
+    expect(screen.getByRole('combobox', { name: 'Media type' })).toHaveValue('');
+    expect(calls.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+      { filename_contains: 'clip', kind: 'video', limit: '30' },
+      { filename_contains: 'clip', kind: 'video', limit: '30', cursor: 'more' },
+      { filename_contains: 'clip', kind: 'image', limit: '30' },
+      { title_contains: 'clip', limit: '30' },
+    ]);
+  });
+
   it('opens a result by media ID, never by filename, and sends the same literal on continuation', async () => {
     const calls: URL[] = [];
     installFetch((url) => {

@@ -27,8 +27,12 @@ type AlbumMediaFilter struct {
 	Sort           string
 }
 
+func validKindFilter(kind string) bool {
+	return kind == "" || kind == "image" || kind == "video"
+}
+
 func (filter AlbumMediaFilter) Validate() error {
-	if filter.Kind != "" && filter.Kind != "image" && filter.Kind != "video" {
+	if !validKindFilter(filter.Kind) {
 		return ErrMediaSelection
 	}
 	switch filter.Sort {

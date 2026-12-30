@@ -78,3 +78,42 @@ func TestFilenameSearchHTTP(t *testing.T) {
 	}
 	expectCode(t, f.reader.request("GET", path+".png"+after, nil, "", ""), 400, "INVALID_CURSOR")
 }
+
+func TestFilenameSearchHTTPKind(t *testing.T) {
+	f := albumSelectionHTTPFixture(t)
+	const path = "/api/v2/media?filename_contains=clip"
+	for _, raw := range []string{"", "Video", "all", "image&kind=image", "video&kind=image"} {
+		expectCode(t, f.reader.request("GET", path+"&kind="+raw, nil, "", ""), 400, "INVALID_FILTER")
+	}
+	// The identical extension is intentional: only the stored kind distinguishes these rows.
+	if _, err := f.db.Exec(`INSERT INTO media(id,album_id,kind,file_name,created_at,updated_at) VALUES
+ ('a','media-album','image','clip.dat',0,0),
+ ('b','selection-private-album','video','clip.dat',0,0),
+ ('c','media-album','video','clip.dat',0,0),
+ ('d','selection-other-album','image','clip.dat',0,0),
+ ('e','selection-foreign-album','video','clip.dat',0,0),
+ ('f','selection-other-album','video','clip.dat',0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	read := func(params string) listPage[media.Metadata] {
+		t.Helper()
+		return decodeResponse[listPage[media.Metadata]](t, f.reader.request("GET", path+params, nil, "", ""), 200)
+	}
+	if page := read(""); len(page.Items) != 4 || page.HasMore {
+		t.Fatal(page)
+	}
+	if page := read("&kind=image"); len(page.Items) != 2 || page.Items[0].ID != "a" || page.Items[1].ID != "d" || page.HasMore {
+		t.Fatal(page)
+	}
+	first := read("&kind=video&limit=1")
+	if len(first.Items) != 1 || first.Items[0].ID != "c" || !first.HasMore || first.NextCursor == nil {
+		t.Fatal(first)
+	}
+	after := "&cursor=" + url.QueryEscape(*first.NextCursor)
+	if page := read("&kind=video" + after); len(page.Items) != 1 || page.Items[0].ID != "f" || page.HasMore {
+		t.Fatal(page)
+	}
+	for _, params := range []string{"", "&kind=image"} {
+		expectCode(t, f.reader.request("GET", path+params+after, nil, "", ""), 400, "INVALID_CURSOR")
+	}
+}
