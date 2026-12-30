@@ -105,6 +105,58 @@ export async function listPersonAlbums(
   return result.data;
 }
 
+export type FavoriteSnapshot = { value: components['schemas']['AlbumFavorite']; etag: string };
+type FavoriteCommand = { albumID: string; add: boolean; etag: string; key: string };
+
+export async function getFavorite(
+  actor: ReadActor,
+  albumID: string,
+  signal: AbortSignal,
+): Promise<FavoriteSnapshot> {
+  const result = await api.GET('/favorites/{album_id}', {
+    signal,
+    headers: identityHeaders(actor),
+    params: { path: { album_id: albumID } },
+  });
+  if (!result.data) return failure(result);
+  checkReadEcho(result.response, actor);
+  const etag = result.response.headers.get('ETag');
+  const value = result.data;
+  if (
+    !etag ||
+    !/^"[!#-~]+"$/.test(etag) ||
+    value.album_id !== albumID ||
+    typeof value.favorited !== 'boolean' ||
+    (value.collection_id !== null && (!value.favorited || !safeID(value.collection_id)))
+  )
+    throw new APIError('INVALID_FAVORITE_RESPONSE');
+  return { value, etag };
+}
+
+export async function saveFavorite(
+  actor: SessionActor,
+  command: FavoriteCommand,
+  signal: AbortSignal,
+) {
+  const header = {
+    ...(await sessionSecurityHeaders(actor, signal)),
+    'If-Match': command.etag,
+    'Idempotency-Key': command.key,
+  };
+  const options = { signal, params: { path: { album_id: command.albumID }, header } };
+  const result = command.add
+    ? await api.PUT('/favorites/{album_id}', { ...options, body: {} })
+    : await api.DELETE('/favorites/{album_id}', options);
+  if (!result.data) return failure(result);
+  // A receipt describes this command, not necessarily the current assignment.
+  if (
+    result.data.album_id !== command.albumID ||
+    result.data.favorited !== command.add ||
+    result.data.collection_id !== null
+  )
+    throw new APIError('INVALID_FAVORITE_RESPONSE');
+}
+
 export type RatingSnapshot = { value: components['schemas']['AlbumRating']; etag: string };
 export type RatingCommand = { albumID: string; rating: number | null; etag: string; key: string };
 

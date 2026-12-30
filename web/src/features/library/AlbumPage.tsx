@@ -5,7 +5,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
-import { getAlbum, getRating, listMedia } from './api';
+import { getAlbum, getFavorite, getRating, listMedia } from './api';
 import {
   GalleryLoading,
   LibraryNavigation,
@@ -18,6 +18,7 @@ import {
   useRevalidateReadIdentity,
 } from './common';
 import { Preview } from './Preview';
+import { FavoriteEditor } from './FavoriteEditor';
 import { RatingEditor } from './RatingEditor';
 
 export function AlbumPage() {
@@ -64,6 +65,17 @@ export function AlbumPage() {
     networkMode: 'always',
     refetchOnReconnect: true,
   });
+  const favorite = useQuery({
+    queryKey: [user.id, user.scope_id, 'album-favorite', albumId],
+    queryFn: ({ signal }) => getFavorite(user, albumId, signal),
+    enabled: !masked && album.isSuccess,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    networkMode: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
+  });
   const rating = useQuery({
     queryKey: [user.id, user.scope_id, 'album-rating', albumId],
     queryFn: ({ signal }) => getRating(user, albumId, signal),
@@ -86,10 +98,18 @@ export function AlbumPage() {
   });
   useRevalidateReadIdentity(album.error);
   useRevalidateReadIdentity(media.error);
+  useRevalidateReadIdentity(favorite.error);
   useRevalidateReadIdentity(rating.error);
   useRevalidateReadIdentity(average.error);
   useRevalidateReadIdentity(mutationDenial);
-  const accessLost = [album.error, media.error, rating.error, average.error, mutationDenial].find(
+  const accessLost = [
+    album.error,
+    media.error,
+    favorite.error,
+    rating.error,
+    average.error,
+    mutationDenial,
+  ].find(
     (error): error is APIError =>
       error instanceof APIError &&
       [
@@ -124,6 +144,7 @@ export function AlbumPage() {
               setDenial(null);
               void album.refetch();
               void media.refetch();
+              void favorite.refetch();
               void rating.refetch();
               if (average.isError) void average.refetch();
             }}
@@ -168,9 +189,13 @@ export function AlbumPage() {
         </div>
       )}
       {album.data && !accessLost && (
-        <div hidden={!showContent}>
+        <div key={identity} hidden={!showContent}>
+          <FavoriteEditor
+            user={user}
+            favorite={favorite}
+            onAccessLost={(error) => setDenial({ identity, error })}
+          />
           <RatingEditor
-            key={identity}
             album={album.data}
             user={user}
             rating={rating}

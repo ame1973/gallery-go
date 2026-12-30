@@ -154,7 +154,9 @@ Open `/albums` or choose **Albums** from the account page to browse currently
 visible albums, filter by [favorite status](docs/favorites.md#in-the-album-browser),
 select a supported order, and move through bounded server pages.
 Open an album to see its media items and any ready, session-protected image
-previews. Choose an item to inspect its indexed dimensions, codec, capture time,
+previews. Choose **Add to favorites** to save an unfiled favorite, or **Remove
+from favorites** to clear it and any collection assignment for your account.
+Choose an item to inspect its indexed dimensions, codec, capture time,
 orientation, and available timing information. Unknown values remain unknown;
 previews are limited to the current revision and never substitute an original.
 With explicit original-download permission, choose **Download original** on the
@@ -171,7 +173,7 @@ or open `/people` to browse visible indexed people and their authorized same-sou
 albums, with separate bounded pages and retained back links. Equal names do not merge
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
 Opening a detail page does not yet record a view. Full-screen viewing, playback,
-favorites management, home recommendations, search, and offline downloads remain
+collection management in the browser, home recommendations, search, and offline downloads remain
 under development. A [versioned shared search text profile](docs/search-normalization.md)
 is available to future index implementations; it does not provide search access.
 

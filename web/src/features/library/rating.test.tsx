@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyFavorite } from '../../test/empty-favorite';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 import { tabVisibility } from '../../test/tab-visibility';
@@ -190,7 +191,7 @@ function setup(initial: Vote = { rating: null, version: 1 }, otherVotes: number[
     return problem(404, 'NOT_FOUND');
   };
   const fetch = vi.fn(async (request: Request) => {
-    const response = await respond(request);
+    const response = emptyFavorite(request) ?? (await respond(request));
     if (
       request.method === 'GET' &&
       new URL(request.url).pathname.startsWith('/api/v2/albums') &&

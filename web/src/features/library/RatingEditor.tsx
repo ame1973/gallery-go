@@ -1,33 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { usePersonalCommand } from './use-personal-command';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { APIError } from '../auth/api';
-import type { AuthenticatedUser } from '../auth/api';
+import type { APIError, AuthenticatedUser } from '../auth/api';
 import { saveRating } from './api';
-import type { Album, RatingCommand, RatingSnapshot } from './api';
-
-type Pending = RatingCommand & { startedAt: number; startedTick: number };
-type Status =
-  | 'ready'
-  | 'saving'
-  | 'refreshing'
-  | 'saved'
-  | 'uncertain'
-  | 'conflict'
-  | 'expired'
-  | 'cannot-retry'
-  | 'refresh-error';
-
-// Keep an uncertain command only in memory and retry well inside the 24-hour receipt window.
-const retryAge = 15 * 60 * 1000;
-const requestTimeout = 15_000;
-
-function expired(command: Pending) {
-  const wall = Date.now() - command.startedAt;
-  const elapsed = performance.now() - command.startedTick;
-  return wall < 0 || elapsed < 0 || wall >= retryAge || elapsed >= retryAge;
-}
+import type { Album, RatingSnapshot } from './api';
 
 export function RatingEditor({
   album,
@@ -43,131 +20,25 @@ export function RatingEditor({
   onAccessLost: (error: APIError) => void;
 }) {
   const intl = useIntl();
-  const client = useQueryClient();
-  const [status, setStatus] = useState<Status>('ready');
-  const [pending, setPending] = useState<Pending | null>(null);
-  const inFlight = useRef(false);
-  const active = useRef(true);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-      controller.current?.abort();
-    };
-  }, []);
-
-  function currentAccount() {
-    const current = client.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
-    return (
-      active.current &&
-      current?.id === user.id &&
-      current.scope_id === user.scope_id &&
-      current.session_id === user.session_id
-    );
-  }
+  const { status, busy, blocked, submit, reload, retry, reset } = usePersonalCommand(
+    user,
+    saveRating,
+    refresh,
+    onAccessLost,
+  );
 
   async function refresh() {
-    try {
-      const [personal, shared] = await Promise.all([rating.refetch(), average.refetch()]);
-      return personal.isSuccess && shared.isSuccess;
-    } catch {
-      return false;
-    }
-  }
-
-  async function reload() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    const previous = status;
-    setStatus('refreshing');
-    try {
-      const ok = await refresh();
-      if (!currentAccount()) return;
-      if (ok) {
-        setPending(null);
-        setStatus('ready');
-      } else {
-        setStatus(pending ? previous : 'refresh-error');
-      }
-    } finally {
-      inFlight.current = false;
-    }
-  }
-
-  async function execute(command: Pending) {
-    if (inFlight.current) return;
-    if (expired(command)) {
-      setStatus('expired');
-      return;
-    }
-    inFlight.current = true;
-    setPending(command);
-    setStatus('saving');
-    const request = new AbortController();
-    controller.current = request;
-    const timer = window.setTimeout(() => request.abort(), requestTimeout);
-    try {
-      try {
-        await saveRating(user, command, request.signal);
-      } catch (error) {
-        if (!currentAccount()) return;
-        if (
-          error instanceof APIError &&
-          ['NOT_FOUND', 'UNAUTHENTICATED', 'WRITE_CONTEXT_MISMATCH', 'CSRF_REJECTED'].includes(
-            error.code,
-          )
-        ) {
-          setPending(null);
-          onAccessLost(
-            error.code === 'CSRF_REJECTED' ? new APIError('WRITE_CONTEXT_MISMATCH') : error,
-          );
-        } else if (error instanceof APIError && error.code === 'VERSION_CONFLICT') {
-          setPending(null);
-          setStatus('conflict');
-        } else if (error instanceof APIError && error.code === 'IDEMPOTENCY_CONFLICT') {
-          setPending(null);
-          setStatus('cannot-retry');
-        } else {
-          setStatus('uncertain');
-        }
-        return;
-      } finally {
-        window.clearTimeout(timer);
-        controller.current = null;
-      }
-      if (!currentAccount()) return;
-      setPending(null);
-      setStatus('refreshing');
-      const ok = await refresh();
-      if (currentAccount()) setStatus(ok ? 'saved' : 'refresh-error');
-    } finally {
-      inFlight.current = false;
-    }
+    const [personal, shared] = await Promise.all([rating.refetch(), average.refetch()]);
+    return personal.isSuccess && shared.isSuccess;
   }
 
   function save(value: number | null) {
-    if (!rating.data || inFlight.current) return;
-    try {
-      const command: Pending = {
-        albumID: album.id,
-        rating: value,
-        etag: rating.data.etag,
-        key: crypto.randomUUID(),
-        startedAt: Date.now(),
-        startedTick: performance.now(),
-      };
-      void execute(command);
-    } catch {
-      setStatus('cannot-retry');
-    }
+    const snapshot = rating.data;
+    if (!snapshot) return;
+    submit((key) => ({ albumID: album.id, rating: value, etag: snapshot.etag, key }));
   }
 
   const displayed = average.data && average.data.version >= album.version ? average.data : album;
-  const busy = status === 'saving' || status === 'refreshing';
-  const blocked = ['uncertain', 'conflict', 'expired', 'cannot-retry', 'refresh-error'].includes(
-    status,
-  );
   const message = {
     uncertain: 'rating.uncertain',
     conflict: 'rating.conflict',
@@ -221,8 +92,8 @@ export function RatingEditor({
           <p>
             <FormattedMessage id={message[status as keyof typeof message]} />
           </p>
-          {status === 'uncertain' && pending && (
-            <button className="button" type="button" onClick={() => void execute(pending)}>
+          {retry && (
+            <button className="button" type="button" onClick={retry}>
               <FormattedMessage id="rating.retry" />
             </button>
           )}
@@ -256,7 +127,7 @@ export function RatingEditor({
               key={rating.data.etag}
               snapshot={rating.data}
               disabled={busy || rating.isFetching}
-              onEdit={() => setStatus('ready')}
+              onEdit={reset}
               onSave={save}
             />
           </div>

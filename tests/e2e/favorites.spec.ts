@@ -207,6 +207,44 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
     const recreated = (await recreatedResponse.json()) as components['schemas']['AlbumFavorite'];
     expect(recreated).toMatchObject({ favorited: true, version: 4 });
     await filter.selectOption('true');
+    await card.click();
+    const add = page.getByRole('button', { name: 'Add to favorites' });
+    const remove = page.getByRole('button', { name: 'Remove from favorites' });
+    await expect(remove).toBeEnabled();
+    const concurrent = await context.request.delete(path, {
+      headers: {
+        ...ownHeaders,
+        'If-Match': recreatedResponse.headers().etag!,
+        'Idempotency-Key': randomUUID(),
+      },
+    });
+    expect(concurrent.status()).toBe(200);
+    await remove.click();
+    await expect(page.getByText(/Your favorite changed elsewhere/)).toBeVisible();
+    await page.getByRole('button', { name: 'Reload favorite status' }).click();
+    await add.focus();
+    await page.keyboard.press('Enter');
+    await expect(remove).toBeEnabled();
+    expect(await (await context.request.get(path)).json()).toMatchObject({
+      favorited: true,
+      collection_id: null,
+      version: 6,
+    });
+    await remove.click();
+    await expect(add).toBeEnabled();
+    expect(await (await context.request.get(path)).json()).toMatchObject({
+      favorited: false,
+      version: 7,
+    });
+    await page.getByRole('link', { name: 'Back to albums' }).click();
+    await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+    await filter.selectOption('false');
+    await card.click();
+    await add.click();
+    await expect(remove).toBeEnabled();
+    await page.getByRole('link', { name: 'Back to albums' }).click();
+    await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+    await filter.selectOption('true');
     await expect(card).toBeVisible();
     expect(await (await context.request.get(publicPath)).json()).toEqual(publicBefore);
     expect(await (await context.request.get('/api/v2/auth/me')).json()).toEqual(meBefore);

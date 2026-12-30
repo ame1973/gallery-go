@@ -230,6 +230,14 @@
   overflow-wrap: anywhere;
 }
 
+.favorite-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
 .rating-panel {
   max-width: 55ch;
   margin-bottom: 2rem;

@@ -17,8 +17,21 @@ the filter. These choices do not change your favorites or grant access.
 The server applies your selection before pagination. Changing the filter keeps
 the sort order and starts at the first page. Changing the order keeps the filter.
 **Back to albums** returns to the same selection and page. If access changes,
-start again at the first page. Editing favorites and collections still uses the
-API below.
+start again at the first page.
+
+On an album detail, choose **Add to favorites** to save the album as unfiled.
+**Remove from favorites** clears your favorite and any collection assignment.
+It does not remove the album, delete the collection or affect other accounts.
+Adding it again does not restore the old assignment. Creating and managing
+collections still requires the API below.
+
+The browser uses your personal version and a fresh session-bound CSRF token.
+If another edit wins, choose **Reload favorite status** before deciding again.
+If the result is uncertain, **Retry favorite request** repeats the same command
+with its original version and key for up to 15 minutes while the detail stays
+open. Nothing retries automatically. Reloading the status instead checks the
+current value without repeating the change. After a successful response the
+browser always reads the current assignment, not just the historical receipt.
 
 ## Read your state
 

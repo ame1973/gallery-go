@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyFavorite } from '../../test/empty-favorite';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 import { tabVisibility } from '../../test/tab-visibility';
@@ -83,7 +84,7 @@ function problem(status: number, code: string) {
 function installFetch(handler: (url: URL) => Response | Promise<Response>) {
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
-    const response = await handler(url);
+    const response = emptyFavorite(request) ?? (await handler(url));
     if (
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/people') ||

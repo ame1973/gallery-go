@@ -15,7 +15,7 @@ bounded media-metadata pages. Names use exact binary ordering, not locale-aware
 sorting. These are live pages, not frozen snapshots: an expired or changed-scope
 cursor must be restarted from the first page. The album list location is retained
 when following its detail link. The browser sends [account and scope expectations](authentication.md#optional-read-identity-expectations)
-for album-list, album-detail, album-media and personal-rating reads. It rejects
+for album lists, details, media, personal ratings and favorites. It rejects
 missing or mismatched response echoes and rechecks the session on an identity error.
 These album read headers do not bind image-content requests or mutations. Preview
 URLs separately carry optional account/scope/revision expectations; their limits and
@@ -30,9 +30,9 @@ The browser keeps request data only in account/scope-keyed memory and hides a fa
 request's previous results; all server authorization remains authoritative. On an
 album detail, the online personal rating controls and shared average use the separate
 [rating rules](ratings.md). Opening the album detail does not yet record an explicit
-view. The [favorite status filter](favorites.md#in-the-album-browser) uses only
-the current account's memberships. Full home recommendations, other metadata
-filters, editing favorites, full-size media viewing and offline mode are separate
+view. The [favorite controls and filter](favorites.md#in-the-album-browser) use
+only the current account's memberships. Full home recommendations, other metadata
+filters, collection management in the browser, full-size media viewing and offline mode are separate
 unfinished features.
 
 ## Library administration screen

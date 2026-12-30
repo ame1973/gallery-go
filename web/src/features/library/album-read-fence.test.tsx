@@ -53,6 +53,7 @@ const routes = [
   { name: 'album list', page: '/albums', endpoint: '/api/v2/albums' },
   { name: 'album details', page: '/albums/album-b', endpoint: '/api/v2/albums/album-b' },
   { name: 'album media', page: '/albums/album-b', endpoint: '/api/v2/albums/album-b/media' },
+  { name: 'personal favorite', page: '/albums/album-b', endpoint: '/api/v2/favorites/album-b' },
   { name: 'personal rating', page: '/albums/album-b', endpoint: '/api/v2/albums/album-b/rating' },
 ] as const;
 
@@ -77,9 +78,15 @@ function renderPage(path: string) {
   return client;
 }
 
-function installFetch(target: string, mode: Mode | (() => Mode)) {
+function installFetch(
+  target: string,
+  mode: Mode | (() => Mode),
+  intercept?: (request: Request, path: string) => Response | undefined,
+) {
   const fetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
+    const override = intercept?.(request, path);
+    if (override) return override;
     if (path.endsWith('/auth/me')) return Response.json(user);
     if (path.endsWith('/auth/csrf'))
       return Response.json({
@@ -94,6 +101,13 @@ function installFetch(target: string, mode: Mode | (() => Mode)) {
     if (path === '/api/v2/albums/album-b/media') {
       return response({ ...emptyPage, items: [media] }, selected);
     }
+    if (path === '/api/v2/favorites/album-b') {
+      return response(
+        { album_id: album.id, favorited: false, collection_id: null, version: 1, updated_at: null },
+        selected,
+        { ETag: '"favorite-test"' },
+      );
+    }
     if (path === '/api/v2/albums/album-b/rating') {
       return response({ album_id: album.id, rating: 5, version: 1, updated_at: null }, selected, {
         ETag: '"rating-test"',
@@ -106,6 +120,105 @@ function installFetch(target: string, mode: Mode | (() => Mode)) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('personal favorite actions', () => {
+  const path = '/api/v2/favorites/album-b';
+  const value = {
+    album_id: album.id,
+    favorited: true,
+    collection_id: null,
+    version: 2,
+    updated_at: '2026-11-26T00:00:00Z',
+  };
+
+  it.each(['W/"weak"', '"one", "two"', '*', '""'])(
+    'does not edit a favorite with invalid validator %s',
+    async (etag) => {
+      installFetch(path, 'valid', (_, url) =>
+        url === path ? response(value, 'valid', { ETag: etag }) : undefined,
+      );
+      renderPage('/albums/album-b');
+      expect(await screen.findByRole('button', { name: 'Reload favorite status' })).toBeEnabled();
+      expect(
+        screen.queryByRole('button', { name: 'Remove from favorites' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not send a favorite write when the CSRF session changed', async () => {
+    const fetch = installFetch(path, 'valid', (_, url) =>
+      url.endsWith('/auth/csrf')
+        ? Response.json({
+            token: 'a'.repeat(43),
+            user_id: user.id,
+            scope_id: user.scope_id,
+            session_id: 'changed',
+          })
+        : undefined,
+    );
+    renderPage('/albums/album-b');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to favorites' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+    expect(fetch.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+  });
+
+  it('retries only on request and reads current state instead of restoring a historical favorite', async () => {
+    const writes: Request[] = [];
+    let reads = 0;
+    installFetch(path, 'valid', (req, url) => {
+      if (url !== path) return;
+      if (req.method === 'GET') {
+        reads++;
+        if (reads > 1)
+          return response({ ...value, favorited: false, version: 3 }, 'valid', {
+            ETag: '"cleared"',
+          });
+        return;
+      }
+      writes.push(req.clone());
+      if (writes.length === 1) throw new Error('Lost response');
+      return Response.json(value);
+    });
+    renderPage('/albums/album-b');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to favorites' }));
+    const retry = await screen.findByRole('button', { name: 'Retry favorite request' });
+    expect(writes).toHaveLength(1);
+    await userEvent.click(retry);
+    expect(await screen.findByText('Not in your favorites.')).toBeVisible();
+    expect(reads).toBe(2);
+    expect(writes).toHaveLength(2);
+    const key = writes[0]!.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    for (const req of writes) {
+      expect(req.method).toBe('PUT');
+      expect(req.headers.get('If-Match')).toBe('"favorite-test"');
+      expect(req.headers.get('Idempotency-Key')).toBe(key);
+      expect(await req.json()).toEqual({});
+    }
+  });
+
+  it('warns about the collection and hides private data on denied removal', async () => {
+    const writes: Request[] = [];
+    installFetch(path, 'valid', (req, url) => {
+      if (url !== path) return;
+      if (req.method === 'GET')
+        return response({ ...value, collection_id: 'trips' }, 'valid', { ETag: '"filed"' });
+      writes.push(req.clone());
+      return Response.json({ code: 'NOT_FOUND' }, { status: 404 });
+    });
+    renderPage('/albums/album-b');
+    const remove = await screen.findByRole('button', { name: 'Remove from favorites' });
+    expect(remove).toHaveAccessibleDescription(/also removes it from its collection/);
+    await userEvent.click(remove);
+    await screen.findByRole('alert');
+    expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.method).toBe('DELETE');
+    expect(writes[0]!.headers.get('If-Match')).toBe('"filed"');
+    expect(await writes[0]!.text()).toBe('');
+  });
+});
 
 describe('album read identity', () => {
   for (const { name, page, endpoint } of routes) {
@@ -127,6 +240,8 @@ describe('album read identity', () => {
         expect(await screen.findByRole('link', { name: /Private album B/ })).toBeInTheDocument();
       } else if (name === 'album media') {
         expect(await screen.findByText('Private photo B.png')).toBeInTheDocument();
+      } else if (name === 'personal favorite') {
+        expect(await screen.findByRole('button', { name: 'Add to favorites' })).toBeEnabled();
       } else if (name === 'personal rating') {
         expect(await screen.findByRole('radio', { name: '5 stars' })).toBeChecked();
       } else {
@@ -157,7 +272,9 @@ describe('album read identity', () => {
             ? 'album'
             : name === 'album media'
               ? 'album-media'
-              : 'album-rating';
+              : name === 'personal favorite'
+                ? 'album-favorite'
+                : 'album-rating';
       await act(async () => {
         await client.invalidateQueries({ queryKey: [user.id, user.scope_id, key] });
       });

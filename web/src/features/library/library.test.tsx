@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { emptyFavorite } from '../../test/empty-favorite';
 import { App } from '../../app/App';
 import type { components } from '../../lib/api/schema';
 import { choosePreview } from './api';
@@ -88,7 +89,7 @@ function ratingResponse() {
 function installFetch(handler: (url: URL) => Response | Promise<Response>) {
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
-    const response = await handler(url);
+    const response = emptyFavorite(request) ?? (await handler(url));
     if (
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/albums') || url.pathname.startsWith('/api/v2/media/')) &&
