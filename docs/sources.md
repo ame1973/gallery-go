@@ -137,6 +137,20 @@ Changing the mode does not submit a request. **View scan job** opens the last
 accepted job, not a guarantee of completion. Check its status before explicitly
 requesting another scan: an equivalent active request may return the same job.
 
+### Scan an album
+
+Administrators can open an album and choose **Scan this album**. This requests
+an incremental update of the album's indexed folder and descendants. If the
+album maps to the source root, that includes the whole source. The worker still
+walks and verifies the source, including the marker and minimum file count.
+This is not a shortcut around source checks or a full scan. Originals are never
+modified. The request uses only the album ID, not a path; the server resolves
+its current mapping. A missing or unmapped album does not trigger a broader scan.
+Follow **View scan job** to check completion, then reopen the album for new data.
+If acceptance is uncertain, check **Jobs** before making another request.
+
+### Scan diagnostics
+
 If a scan reports **Failed** and the job page lists issues, select **View scan
 diagnostics** to jump to the affected entries. `INVALID_MEDIA` means the input
 could not be validated. `CODEC_UNAVAILABLE` can mean an unsupported format (such

@@ -5,6 +5,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
+import { ScanAlbum } from '../sources/ScanSource';
 import { getAlbum, getFavorite, getRating, listMedia } from './api';
 import {
   GalleryLoading,
@@ -205,6 +206,9 @@ export function AlbumPage() {
       )}
       {showContent && (
         <>
+          {valid && !masked && user.role === 'admin' && album.data && (
+            <ScanAlbum key={identity} actor={user} album={album.data} />
+          )}
           <p className="gallery-note">
             <FormattedMessage id="library.offlineNotice" />
           </p>

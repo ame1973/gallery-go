@@ -79,6 +79,11 @@ const en = {
     'The check could not be confirmed and may still be running or recorded. Refresh the source before deciding whether to check again.',
   'source.checkUnavailable':
     'A secure check is unavailable. Refresh the source and check the session.',
+  'source.albumScan': 'Scan this album',
+  'source.albumScanHelp':
+    'Update the indexed folder and its subfolders. A root album covers the whole source. The worker still checks the source and never modifies originals.',
+  'source.albumScanUnavailable':
+    'An album scan is unavailable. Check the source and album mapping.',
   'source.scanTitle': 'Scan this source',
   'source.scanDescription':
     'Request a full scan of this source. Originals are not modified. Acceptance does not mean the scan has completed.',
@@ -209,6 +214,10 @@ export const sourceMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'source.checkUncertain':
       '無法確認檢查結果，檢查可能仍在執行或已記錄。再次檢查前請先重新整理來源。',
     'source.checkUnavailable': '無法執行安全檢查，請重新整理來源並檢查工作階段。',
+    'source.albumScan': '掃描此相簿',
+    'source.albumScanHelp':
+      '更新相簿對應的資料夾及其子資料夾。若相簿位於來源根目錄，更新範圍為整個來源。系統仍會檢查整個來源，不會修改原檔。',
+    'source.albumScanUnavailable': '無法掃描此相簿，請檢查來源與相簿對應設定。',
     'source.scanTitle': '掃描此來源',
     'source.scanDescription': '要求完整掃描此來源，不會修改原始檔案。接受請求不代表掃描已完成。',
     'source.scanMode': '掃描模式',
@@ -327,6 +336,10 @@ export const sourceMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
     'source.checkChanged': '账号或来源已更改，请刷新会话与来源详情。',
     'source.checkUncertain': '无法确认检查结果，检查可能仍在执行或已记录。再次检查前请先刷新来源。',
     'source.checkUnavailable': '无法执行安全检查，请刷新来源并检查会话。',
+    'source.albumScan': '扫描此相册',
+    'source.albumScanHelp':
+      '更新相册对应的文件夹及其子文件夹。如果相册位于来源根目录，更新范围为整个来源。系统仍会检查整个来源，不会修改原文件。',
+    'source.albumScanUnavailable': '无法扫描此相册，请检查来源与相册映射设置。',
     'source.scanTitle': '扫描此来源',
     'source.scanDescription': '请求完整扫描此来源，不会修改原始文件。接受请求不代表扫描已完成。',
     'source.scanMode': '扫描模式',

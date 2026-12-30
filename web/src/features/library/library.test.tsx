@@ -116,6 +116,80 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('album scan', () => {
+  function setup(role: 'admin' | 'user', reply: Response, session = user.session_id) {
+    const fetch = installFetch(({ pathname }) => {
+      if (pathname.endsWith('/auth/me')) return Response.json({ ...user, role });
+      if (pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          token: 'a'.repeat(43),
+          user_id: user.id,
+          scope_id: user.scope_id,
+          session_id: session,
+        });
+      if (pathname.endsWith('/admin/scans')) return reply;
+      if (pathname.endsWith('/rating')) return ratingResponse();
+      if (pathname.endsWith('/media'))
+        return Response.json({ items: [], has_more: false, next_cursor: null });
+      if (pathname.endsWith('/albums/album-one')) return Response.json(album);
+      throw new Error('Unexpected album request');
+    });
+    renderPage('/albums/album-one');
+    return () => fetch.mock.calls.map(([request]) => request).filter((r) => r.method === 'POST');
+  }
+
+  const accepted = { id: 'job-one', kind: 'scan', resource_key: 'album:album-one' };
+  it('requests one incremental album scan and links to its accepted job', async () => {
+    const posts = setup('admin', Response.json(accepted, { status: 202 }));
+    const button = await screen.findByRole('button', { name: 'Scan this album' });
+    expect(posts()).toHaveLength(0);
+    await userEvent.click(button);
+    expect(await screen.findByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      '/admin/jobs/job-one/details',
+    );
+    expect(posts()).toHaveLength(1);
+    expect(await posts()[0]!.clone().json()).toEqual({ mode: 'incremental', album_id: album.id });
+    expect(posts()[0]!.headers.get('Idempotency-Key')).toBeTruthy();
+    expect(posts()[0]!.headers.get('X-CSRF-Token')).toBe('a'.repeat(43));
+  });
+
+  it('never offers scans to readers', async () => {
+    const posts = setup('user', Response.json(accepted, { status: 202 }));
+    await screen.findByRole('heading', { name: album.title });
+    expect(screen.queryByRole('button', { name: 'Scan this album' })).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('blocks a silently replaced session before submitting', async () => {
+    const posts = setup('admin', Response.json(accepted, { status: 202 }), 'different');
+    await userEvent.click(await screen.findByRole('button', { name: 'Scan this album' }));
+    await screen.findByRole('alert');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each([422, 202])(
+    'does not broaden or retry an unmapped or mismatched target (%i)',
+    async (status) => {
+      const posts = setup(
+        'admin',
+        Response.json(
+          status === 422
+            ? { code: 'VALIDATION_FAILED' }
+            : { ...accepted, resource_key: 'source:other' },
+          { status },
+        ),
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Scan this album' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        status === 422 ? /album.*unavailable/i : /could not be confirmed/,
+      );
+      expect(screen.queryByRole('link', { name: 'View scan job' })).not.toBeInTheDocument();
+      expect(posts()).toHaveLength(1);
+    },
+  );
+});
+
 describe('source filter', () => {
   it('combines source and media type but resets both before searching people', async () => {
     const calls: URL[] = [];

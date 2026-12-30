@@ -38,9 +38,10 @@ are not mutation fences, do not distinguish same-account sessions, and do not fi
 delayed authentication-cookie ordering.
 
 The job-history browser is read-only. Administrators can request a full or
-incremental scan from an active configured source's detail page. All-source
-and album-targeted scan requests, job cancellation, retry and batch-result
-management remain available through the API.
+incremental scan from an active configured source's detail page, or an
+[incremental album scan](sources.md#scan-an-album) from album details.
+All-source requests, job cancellation, retry and batch-result management
+remain available through the API.
 
 ## Enqueue a scan intent
 

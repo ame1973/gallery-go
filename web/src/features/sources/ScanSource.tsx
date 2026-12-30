@@ -7,21 +7,15 @@ import type { AuthenticatedUser } from '../auth/api';
 import { sessionHintRevision } from '../auth/session-signal';
 import { jobPath } from '../jobs/common';
 import type { Source } from './api';
-import { requestSourceScan, type ScanMode } from './scan-api';
+import type { Album } from '../library/api';
+import { requestScan, type ScanMode, type ScanTarget } from './scan-api';
 
 type Status = 'ready' | 'sending' | 'accepted' | 'uncertain' | 'changed' | 'unavailable';
 const requestDeadline = 15_000;
 
-export function ScanSource({
-  actor,
-  source,
-}: {
-  actor: AuthenticatedUser;
-  source: Source | undefined;
-}) {
+function useScanRequest(actor: AuthenticatedUser) {
   const client = useQueryClient();
   const [status, setStatus] = useState<Status>('ready');
-  const [mode, setMode] = useState<ScanMode>('full');
   const [job, setJob] = useState<{ id: string; mode: ScanMode } | null>(null);
   const active = useRef(true);
   const sending = useRef(false);
@@ -35,15 +29,12 @@ export function ScanSource({
     };
   }, []);
 
-  if (!source) return null;
   const permitted = actor.role === 'admin' && validSessionActor(actor);
-  const configured = source.active && source.configured;
 
-  async function start() {
+  async function submit(target: ScanTarget, currentTarget: () => boolean) {
     if (
-      !source ||
       !permitted ||
-      !configured ||
+      !currentTarget() ||
       sending.current ||
       (status !== 'ready' && status !== 'accepted')
     )
@@ -55,16 +46,9 @@ export function ScanSource({
       setStatus('unavailable');
       return;
     }
-    const snapshot = source;
     const hint = sessionHintRevision();
     const isCurrent = () => {
       const user = client.getQueryData<AuthenticatedUser | null>(['auth', 'me']);
-      const latest = client.getQueryData<Source>([
-        actor.id,
-        actor.scope_id,
-        'admin-source',
-        snapshot.id,
-      ]);
       return (
         active.current &&
         sessionHintRevision() === hint &&
@@ -73,10 +57,7 @@ export function ScanSource({
         user.session_id === actor.session_id &&
         user.active &&
         user.role === 'admin' &&
-        latest?.id === snapshot.id &&
-        latest.config_version === snapshot.config_version &&
-        latest.active &&
-        latest.configured
+        currentTarget()
       );
     };
     sending.current = true;
@@ -92,14 +73,14 @@ export function ScanSource({
     });
     try {
       const id = await Promise.race([
-        requestSourceScan(actor, snapshot.id, key, request.signal, isCurrent, mode),
+        requestScan(actor, target, key, request.signal, isCurrent),
         interrupted,
       ]);
       if (!isCurrent()) {
         if (active.current) setStatus('changed');
         return;
       }
-      setJob({ id, mode });
+      setJob({ id, mode: target.mode });
       setStatus('accepted');
     } catch (error) {
       if (!active.current) return;
@@ -125,6 +106,97 @@ export function ScanSource({
     }
   }
 
+  return { permitted, status, job, submit };
+}
+
+export function ScanAlbum({ actor, album }: { actor: AuthenticatedUser; album: Album }) {
+  const client = useQueryClient();
+  const { permitted, status, job, submit } = useScanRequest(actor);
+  if (!permitted) return null;
+  const start = () =>
+    submit({ kind: 'album', id: album.id, mode: 'incremental' }, () => {
+      const state = client.getQueryState<Album>([actor.id, actor.scope_id, 'album', album.id]);
+      return (
+        state?.status === 'success' &&
+        state.fetchStatus === 'idle' &&
+        state.data?.id === album.id &&
+        state.data.version === album.version
+      );
+    });
+  if (status === 'accepted' && job) {
+    return (
+      <p role="status">
+        <FormattedMessage id="source.scanAccepted" />{' '}
+        <Link to={jobPath(job.id, null, null)}>
+          <FormattedMessage id="source.scanJob" />
+        </Link>
+      </p>
+    );
+  }
+  if (status !== 'ready' && status !== 'sending') {
+    return (
+      <p role="alert">
+        <FormattedMessage
+          id={
+            status === 'changed'
+              ? 'source.scanChanged'
+              : status === 'unavailable'
+                ? 'source.albumScanUnavailable'
+                : 'source.scanUncertain'
+          }
+        />{' '}
+        <Link to="/admin/jobs">
+          <FormattedMessage id="source.scanJobs" />
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <div>
+      <p className="gallery-note" id="album-scan-help">
+        <FormattedMessage id="source.albumScanHelp" />
+      </p>
+      <button
+        className="button button-secondary"
+        type="button"
+        aria-describedby="album-scan-help"
+        disabled={status === 'sending'}
+        onClick={() => void start()}
+      >
+        <FormattedMessage id={status === 'sending' ? 'source.scanSending' : 'source.albumScan'} />
+      </button>
+    </div>
+  );
+}
+
+export function ScanSource({
+  actor,
+  source,
+}: {
+  actor: AuthenticatedUser;
+  source: Source | undefined;
+}) {
+  const client = useQueryClient();
+  const [mode, setMode] = useState<ScanMode>('full');
+  const { permitted, status, job, submit } = useScanRequest(actor);
+  if (!source) return null;
+  const configured = source.active && source.configured;
+  const start = () =>
+    submit({ kind: 'source', id: source.id, mode }, () => {
+      const latest = client.getQueryData<Source>([
+        actor.id,
+        actor.scope_id,
+        'admin-source',
+        source.id,
+      ]);
+      return (
+        configured &&
+        latest?.id === source.id &&
+        latest.config_version === source.config_version &&
+        latest.active &&
+        latest.configured
+      );
+    });
   const incremental = mode === 'incremental';
   const startLabel = incremental ? 'source.scanIncrementalStart' : 'source.scanStart';
   const repeatLabel = incremental ? 'source.scanIncrementalAgain' : 'source.scanAgain';

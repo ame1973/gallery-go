@@ -5,15 +5,19 @@ import { safeID } from '../library/api';
 
 export type ScanMode = import('../../lib/api/schema').components['schemas']['ScanRequest']['mode'];
 
-export async function requestSourceScan(
+export type ScanTarget =
+  | { kind: 'source'; id: string; mode: ScanMode }
+  | { kind: 'album'; id: string; mode: 'incremental' };
+
+export async function requestScan(
   actor: SessionActor,
-  sourceID: string,
+  target: ScanTarget,
   key: string,
   signal: AbortSignal,
   isCurrent: () => boolean,
-  mode: ScanMode = 'full',
 ) {
-  if (!safeID(sourceID) || sourceID.length > 64 || !isCurrent()) {
+  const { id, kind, mode } = target;
+  if (!safeID(id) || new TextEncoder().encode(id).length > 64 || !isCurrent()) {
     throw new APIError('WRITE_CONTEXT_MISMATCH');
   }
   const header = await sessionSecurityHeaders(actor, signal);
@@ -21,7 +25,7 @@ export async function requestSourceScan(
   if (!isCurrent()) throw new APIError('WRITE_CONTEXT_MISMATCH');
   const result = await api.POST('/admin/scans', {
     signal,
-    body: { mode, source_id: sourceID },
+    body: kind === 'album' ? { mode, album_id: id } : { mode, source_id: id },
     params: { header: { ...header, 'Idempotency-Key': key } },
   });
   if (result.response.status === 401) {
@@ -33,7 +37,12 @@ export async function requestSourceScan(
       throw new APIError(code, result.error?.request_id);
     }
   }
-  if (result.response.status === 404) {
+  if (
+    result.response.status === 404 ||
+    (kind === 'album' &&
+      result.response.status === 422 &&
+      result.error?.code === 'VALIDATION_FAILED')
+  ) {
     throw new APIError('SCAN_SOURCE_UNAVAILABLE', result.error?.request_id);
   }
   if (
@@ -41,7 +50,7 @@ export async function requestSourceScan(
     !result.data ||
     !safeID(result.data.id) ||
     result.data.kind !== 'scan' ||
-    result.data.resource_key !== `source:${sourceID}`
+    result.data.resource_key !== `${kind}:${id}`
   ) {
     throw new APIError('SCAN_UNCERTAIN', result.error?.request_id);
   }

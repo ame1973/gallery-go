@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { requestSourceScan } from './scan-api';
+import { requestScan } from './scan-api';
+
+const source = { kind: 'source', id: 'source-one', mode: 'full' } as const;
 
 const actor = { id: 'admin', scope_id: 'scope', session_id: 'session', active: true };
 const csrf = {
@@ -13,7 +15,7 @@ const key = 'scan-test-key';
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('source scan request security', () => {
+describe('scan request security', () => {
   it('sends a full scan for only the displayed source with session-bound headers', async () => {
     const fetch = vi.fn(async (request: Request) => {
       if (request.url.endsWith('/auth/csrf')) return Response.json(csrf);
@@ -27,7 +29,7 @@ describe('source scan request security', () => {
     });
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, 'source-one', key, new AbortController().signal, () => true),
+      requestScan(actor, source, key, new AbortController().signal, () => true),
     ).resolves.toBe('scan-job');
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -40,7 +42,7 @@ describe('source scan request security', () => {
     const fetch = vi.fn(async () => Response.json(reply));
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, 'source-one', key, new AbortController().signal, () => true),
+      requestScan(actor, source, key, new AbortController().signal, () => true),
     ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -53,7 +55,7 @@ describe('source scan request security', () => {
     });
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, 'source-one', key, new AbortController().signal, () => current),
+      requestScan(actor, source, key, new AbortController().signal, () => current),
     ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -65,9 +67,9 @@ describe('source scan request security', () => {
       return Response.json(csrf);
     });
     vi.stubGlobal('fetch', fetch);
-    await expect(
-      requestSourceScan(actor, 'source-one', key, request.signal, () => true),
-    ).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(requestScan(actor, source, key, request.signal, () => true)).rejects.toMatchObject(
+      { name: 'AbortError' },
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -83,7 +85,7 @@ describe('source scan request security', () => {
     );
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, 'source-one', key, new AbortController().signal, () => true),
+      requestScan(actor, source, key, new AbortController().signal, () => true),
     ).rejects.toMatchObject({ code: 'SCAN_UNCERTAIN' });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -100,9 +102,9 @@ describe('source scan request security', () => {
         : Response.json({ code, detail: '/private/secret' }, { status }),
     );
     vi.stubGlobal('fetch', fetch);
-    const failure = await requestSourceScan(
+    const failure = await requestScan(
       actor,
-      'source-one',
+      source,
       key,
       new AbortController().signal,
       () => true,
@@ -112,11 +114,16 @@ describe('source scan request security', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects an unsafe source ID before fetching a token', async () => {
+  it.each([
+    { ...source, id: '../outside' },
+    { kind: 'album', mode: 'incremental', id: '' },
+    { kind: 'album', mode: 'incremental', id: '../outside' },
+    { kind: 'album', mode: 'incremental', id: '圖'.repeat(22) },
+  ] as const)('rejects an invalid $kind ID before fetching a token', async (target) => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, '../outside', key, new AbortController().signal, () => true),
+      requestScan(actor, target, key, new AbortController().signal, () => true),
     ).rejects.toMatchObject({ code: 'WRITE_CONTEXT_MISMATCH' });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -129,7 +136,7 @@ describe('source scan request security', () => {
     );
     vi.stubGlobal('fetch', fetch);
     await expect(
-      requestSourceScan(actor, 'source-one', key, new AbortController().signal, () => true),
+      requestScan(actor, source, key, new AbortController().signal, () => true),
     ).rejects.toMatchObject({ code: 'SCAN_UNCERTAIN' });
     expect(fetch).toHaveBeenCalledTimes(2);
   });

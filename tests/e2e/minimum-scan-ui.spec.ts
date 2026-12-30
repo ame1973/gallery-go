@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   link as hardlink,
+  mkdir,
   mkdtemp,
   readFile,
   rename,
@@ -808,6 +809,56 @@ isolatedTest(
       mode: addedBefore.mode,
       mtimeNs: addedBefore.mtimeNs,
     });
+    // A sibling folder is visible to the inventory walk but outside the requested update.
+    const sibling = join(root, 'Sibling');
+    await mkdir(sibling);
+    const outside = join(sibling, 'outside.png');
+    const inside = join(dirname(sourcePath), 'inside.png');
+    for (const path of [inside, outside])
+      await writeFile(path, original, { flag: 'wx', mode: 0o400 });
+    const targetID = albums.items[0]!.id;
+    await page.goto(`/albums/${targetID}`);
+    const targetReply = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/scans',
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: 'Scan this album' }).press('Enter');
+    const target = await targetReply;
+    expect(target.status()).toBe(202);
+    expect(target.request().postDataJSON()).toEqual({ mode: 'incremental', album_id: targetID });
+    const targetJob = (await target.json()) as components['schemas']['Job'];
+    expect(targetJob.resource_key).toBe(`album:${targetID}`);
+    await expect(page.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      `/admin/jobs/${targetJob.id}/details`,
+    );
+    await expect
+      .poll(
+        async () => {
+          const response = await api.get(`/api/v2/admin/jobs/${targetJob.id}`);
+          expect(response.status()).toBe(200);
+          return ((await response.json()) as components['schemas']['Job']).status;
+        },
+        { timeout: 15_000, intervals: [100, 250, 500] },
+      )
+      .toBe('succeeded');
+    const selected = await api.get(`/api/v2/albums/${targetID}/media`);
+    expect(selected.status()).toBe(200);
+    const items = ((await selected.json()) as components['schemas']['MediaPage']).items;
+    expect(items.map((item) => item.file_name).sort()).toEqual([
+      'arrival.png',
+      'inside.png',
+      'photo.png',
+    ]);
+    expect(items.find((item) => item.id === mediaID)?.revision).toBe(revision);
+    const outsideResults = await api.get('/api/v2/media?filename_contains=outside.png');
+    expect(outsideResults.status()).toBe(200);
+    expect(await outsideResults.json()).toMatchObject({ items: [], has_more: false });
+    expect((await request.get(ratingPath)).headers().etag).toBe(ratingETag);
+    expect((await request.get(favoritePath)).headers().etag).toBe(favoriteETag);
+    for (const path of [inside, outside]) expect(await readFile(path)).toEqual(original);
     await page.getByRole('link', { name: 'Accounts', exact: true }).click();
     await page.getByRole('link', { name: `View account ${account.user.username}` }).click();
     await page.getByRole('button', { name: 'Revoke original downloads' }).click();
