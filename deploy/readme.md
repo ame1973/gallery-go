@@ -321,6 +321,15 @@ empty before the grant. After the grant, the reader must decode the same
 display using the reader's own URL, not the administrator's bound URL.
 Original downloads remain denied.
 
+In both `--browser` and `--browser-mixed`, the administrator uses the Traditional
+Chinese desktop or Simplified Chinese mobile interface to rename the album and
+choose the other valid image as its cover. The picker must decode the generated
+thumbnail without requesting the original. After reload, the indexed folder
+label must still match the source. Before the grant and after revocation, the
+reader's title search must be empty and the saved thumbnail unavailable. With
+access, the reader must find the edited title and decode the selected WebP on
+the album card with a reader-bound URL, not the administrator's URL.
+
 Disabling the reader account blocks its session from reading
 previews even after reactivation. A fresh login restores access through the
 retained grant, but old scope-bound preview URLs and original downloads remain

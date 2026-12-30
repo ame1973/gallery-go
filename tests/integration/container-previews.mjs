@@ -697,6 +697,64 @@ async function fitsViewport(page) {
   expect(content, new URL(page.url()).pathname).toBeLessThanOrEqual(width);
 }
 
+const thumbnailSize = (item) => (item.file_name === 'first.png' ? [320, 160] : [7, 12]);
+
+async function editAlbum(page, album, items) {
+  // Change the automatic cover to the other valid image, regardless of initial ID order.
+  const next = items.find((item) => item.id !== album.cover_media_id);
+  const title = '海邊旅行 & Family';
+  const mobile = device === 'Pixel 7';
+  const locale = mobile ? 'zh-CN' : 'zh-TW';
+  const labels = mobile
+    ? ['编辑相册名称', '相册显示名称', '编辑封面', '相册封面', '保存封面']
+    : ['編輯相簿名稱', '相簿顯示名稱', '編輯封面', '相簿封面', '儲存封面'];
+  const [rename, name, edit, cover, save] = labels;
+  const path = `/admin/albums/${album.id}`;
+  let originals = 0;
+  const track = (request) => {
+    if (new URL(request.url()).pathname.endsWith('/original')) originals++;
+  };
+  page.on('request', track);
+  await page.goto(`/albums/${album.id}`);
+  await expect(page.getByRole('heading', { name: album.title, exact: true })).toBeVisible();
+  await selectLanguage(page, 'en', locale);
+  await button(page, rename).press('Enter');
+  const field = page.getByRole('textbox', { name });
+  await expect(field).toHaveValue(album.title);
+  await field.fill(title);
+  await fitsViewport(page);
+  await field.press('Enter');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await button(page, edit).press('Enter');
+  const picker = page.getByRole('combobox', { name: cover });
+  await expect(button(page, save)).toBeDisabled();
+  await picker.selectOption(`image:${next.id}`);
+  const image = await decoded(page.locator('.album-cover-choice img'), thumbnailSize(next));
+  const variants = await get(page, `/media/${next.id}/variants`);
+  const thumb = variants.items.find((item) => item.preset_key === 'thumb_320');
+  expect(thumb).toMatchObject({ mime: 'image/webp', revision_id: next.revision });
+  expect(image.origin).toBe(origin);
+  expect(image.pathname).toBe(thumb.content_url);
+  expect(image.searchParams.get('expected_revision_id')).toBe(next.revision);
+  await fitsViewport(page);
+  await button(page, save).press('Enter');
+  await expect(button(page, edit)).toBeEnabled();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  expect(await get(page, path)).toMatchObject({
+    source_name: album.title,
+    display_name: title,
+    cover_override_id: next.id,
+    cover_media_id: next.id,
+  });
+  const updated = await get(page, `/albums/${album.id}`);
+  expect(updated).toMatchObject({ id: album.id, title, cover_media_id: next.id });
+  await selectLanguage(page, locale, 'en');
+  page.off('request', track);
+  expect(originals).toBe(0);
+  return { updated, thumbnail: image.pathname, bound: image.href };
+}
+
 async function browse(page, album, items, locale = 'en') {
   const labels = galleryLabels[locale];
   const open = async (target) => {
@@ -715,13 +773,17 @@ async function browse(page, album, items, locale = 'en') {
   await open(link(page, labels.shortcut ?? labels.albums));
   await expect(page.getByRole('heading', { name: labels.albums, exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: labels.sort })).toBeVisible();
-  const cover = page.locator('.gallery-grid').getByRole('link', { name: /Album/ });
+  const cover = page.locator('.gallery-grid').getByRole('link', { name: album.title });
+  await expect(cover.locator('strong')).toHaveText(album.title);
   const coverItem = items.find((item) => item.id === album.cover_media_id);
   expect(coverItem).toBeDefined();
-  const thumbnail = (item) => (item.file_name === 'first.png' ? [320, 160] : [7, 12]);
-  const coverURL = await decoded(cover.locator('img'), thumbnail(coverItem));
+  const coverURL = await decoded(cover.locator('img'), thumbnailSize(coverItem));
   await fitsViewport(page);
   await open(cover);
+  await expect(page.getByRole('heading', { name: album.title, exact: true })).toBeVisible();
+  if (user.role !== 'admin') {
+    await expect(page.locator('.album-actions')).toHaveCount(0);
+  }
   const paths = [];
   for (const item of items) {
     const variants = await get(page, `/media/${item.id}/variants`);
@@ -738,7 +800,7 @@ async function browse(page, album, items, locale = 'en') {
     const card = link(page, labels.open(item.file_name));
     // Off-screen cards do not mount their lazy preview image until approached.
     await card.scrollIntoViewIfNeeded();
-    check(await decoded(card.locator('img'), thumbnail(item)), 'thumb_320');
+    check(await decoded(card.locator('img'), thumbnailSize(item)), 'thumb_320');
     await fitsViewport(page);
     await open(card);
     const image = page.getByRole('img', { name: labels.preview(item.file_name), exact: true });
@@ -1114,7 +1176,7 @@ async function run() {
   }
   if (storageFailure) return checkStorageFailure(admin);
   if (pages) return browsePages(admin);
-  const [album] = (await get(admin, '/albums')).items;
+  let [album] = (await get(admin, '/albums')).items;
   const media = await get(admin, `/albums/${album.id}/media`);
   const expected = ['first.png', 'oriented.jpg'];
   const items = media.items.filter((item) => expected.includes(item.file_name));
@@ -1153,6 +1215,12 @@ async function run() {
   await expect(link(regular, 'Accounts')).toHaveCount(0);
   expect((await get(regular, '/albums')).items).toEqual([]);
   await checkHiddenAlbum(regular, album, items.at(-1), preview, 404);
+  const edited = await editAlbum(admin, album, items);
+  album = edited.updated;
+  const search = async () =>
+    (await get(regular, `/albums?title_contains=${encodeURIComponent('海邊')}`)).items;
+  expect(await search()).toEqual([]);
+  await denied(regular, edited.thumbnail, 404);
   await link(admin, 'Groups').click();
   await link(admin, 'Set up access').click();
   await admin.getByLabel('New group name').fill('Readers');
@@ -1170,7 +1238,15 @@ async function run() {
   await submit(admin, 'Grant group library access', policy, 200, 'PUT');
   await regular.reload();
   await denied(regular, preview, 404);
+  await denied(regular, edited.bound, 404);
+  expect(await search()).toMatchObject([
+    { id: album.id, title: album.title, cover_media_id: album.cover_media_id },
+  ]);
   const paths = await browse(regular, album, items);
+  expect(paths.filter((path) => path.split('?')[0] === edited.thumbnail)).toHaveLength(2);
+  console.log(
+    `PASS (${device}): edited title search and decoded reader cover matched the administrator's selection`,
+  );
   await checkDisplayHeaders(regular, paths.at(-1));
   expect(paths.at(-1).split('?')[0]).toBe(unbound);
   console.log(
@@ -1225,6 +1301,8 @@ async function run() {
   await button(admin, 'Remove group library access').click();
   await submit(admin, 'Remove library grant', policy, 200, 'PUT');
   for (const path of new Set(restoredPaths)) await denied(regular, path, 404);
+  await denied(regular, edited.thumbnail, 404);
+  expect(await search()).toEqual([]);
   await denied(regular, unbound, 404);
   await regular.reload();
   await expect(
