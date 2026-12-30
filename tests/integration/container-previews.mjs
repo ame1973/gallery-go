@@ -1120,6 +1120,80 @@ async function run() {
 }
 
 // Compose launches this in separate browser processes on either side of recreation.
+// Start both phases from a fresh login. Use the scanned folder name, not an
+// injected title, and check that it does not match either file's basename.
+async function searchCollectionAlbum(page, card) {
+  const title = 'Summer 旅行 %_&+';
+  const reader = await get(page, '/auth/me');
+  const sources = await get(page, '/search/sources');
+  expect(sources.items).toHaveLength(1);
+  const [source] = sources.items;
+  expect(source.example_title).toBe(title);
+  const search = async (kind) => {
+    await link(page, 'Search').press('Enter');
+    await page.getByRole('combobox', { name: 'Search in' }).selectOption(kind);
+    await page.getByRole('checkbox', { name: 'Filter by source' }).check();
+    await page.getByRole('combobox', { name: 'Source', exact: true }).selectOption(source.id);
+  };
+  const submitText = async (text) => {
+    const input = page.getByRole('searchbox');
+    await input.fill(text);
+    const response = page.waitForResponse((res) => {
+      const url = new URL(res.url());
+      return (
+        url.searchParams.get('title_contains') === text ||
+        url.searchParams.get('filename_contains') === text
+      );
+    });
+    await input.press('Enter');
+    const result = await response;
+    expect(result.status()).toBe(200);
+    const query = new URL(result.url()).searchParams;
+    expect(query.get('source_id')).toBe(source.id);
+    if (query.has('filename_contains')) expect(query.get('kind')).toBe('image');
+    expect(new URL(page.url()).search).toBe('');
+  };
+
+  await search('files');
+  await page.getByRole('combobox', { name: 'Media type' }).selectOption('image');
+  await submitText('旅行');
+  await expect(page.getByText('No matching files.')).toBeVisible();
+  const file = collections === 'edit' ? 'first.png' : 'oriented.jpg';
+  await submitText(file.toUpperCase());
+  const item = link(page, galleryLabels.en.open(file));
+  const size = file === 'first.png' ? [12, 7] : [7, 12];
+  const thumb = await decoded(item.locator('img'), size);
+  await item.press('Enter');
+  const display = await decoded(
+    page.getByRole('img', { name: galleryLabels.en.preview(file) }),
+    size,
+  );
+  const media = await get(page, `/albums/${albumID}/media`);
+  const match = media.items.find((entry) => entry.file_name === file);
+  const variants = await get(page, `/media/${match.id}/variants`);
+  for (const [url, preset] of [
+    [thumb, 'thumb_320'],
+    [display, 'display_1920'],
+  ]) {
+    expect(url.origin).toBe(origin);
+    expect(url.pathname).toBe(variants.items.find((v) => v.preset_key === preset).content_url);
+    expect(url.searchParams.get('expected_user_id')).toBe(reader.id);
+    expect(url.searchParams.get('expected_scope_id')).toBe(reader.scope_id);
+    expect(url.searchParams.get('expected_revision_id')).toBe(match.revision);
+  }
+
+  await search('albums');
+  for (const term of ['ＳＵＭＭＥＲ', '旅行 %_&+']) {
+    await submitText(term);
+    await expect(card).toContainText(title);
+    await expect(page.locator('a.gallery-card')).toHaveCount(1);
+    await fitsViewport(page);
+  }
+  await card.press('Enter');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  return display.pathname + display.search;
+}
+
 async function collectionFlow() {
   const page = await newPage();
   await login(page, username, password);
@@ -1138,9 +1212,13 @@ async function collectionFlow() {
     await button(page, 'Save move').press('Enter');
     await expect(current(label)).toBeVisible();
   };
+  let originals = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/original')) originals++;
+  });
   await link(page, 'Albums').click();
+  const display = await searchCollectionAlbum(page, card);
   if (collections === 'edit') {
-    await card.click();
     await expect(page.getByRole('radio', { name: 'No rating' })).toBeChecked();
     for (const stars of [2, 4]) {
       await page.getByRole('radio', { name: `${stars} stars` }).check();
@@ -1202,6 +1280,8 @@ async function collectionFlow() {
   await fitsViewport(page);
   await logout(page);
   await denied(page, url.pathname + url.search, 401);
+  await denied(page, display, 401);
+  expect(originals).toBe(0);
   expect(errors).toEqual([]);
 }
 

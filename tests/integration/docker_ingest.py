@@ -1023,10 +1023,11 @@ def default_user_previews(image, directory, embedded, upgrade_from=None):
     print(f"PASS ({mode}): default 65532:65532, read-only volume, four protected WebPs and unchanged originals")
 
 
-def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compose):
+def prepare_bind_source(source, embedded, previews, browser, upgrade_from, compose, collections):
     pages = browser == "--browser-pages"
     mixed = browser == "--browser-mixed"
-    album = source if pages or upgrade_from else source / "Album"
+    folder = "Summer 旅行 %_&+" if collections else "Album"
+    album = source if pages or upgrade_from else source / folder
     marker, gallery = source / ".mounted", source / ".gallerygo"
     album.mkdir(parents=True)
     marker.write_bytes(b"isolated container source marker")
@@ -1134,7 +1135,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
         uid, gid = (os.getuid(), os.getgid()) if previews else (65532, 65532)
         user = ["--user", f"{uid}:{gid}"]
         inputs, before, mounts, album, marker, gallery = prepare_bind_source(
-            source, embedded, previews, browser, upgrade_from, compose)
+            source, embedded, previews, browser, upgrade_from, compose, collections)
     certificate, key = directory / "tls.pem", directory / "tls.key"
     proxy = None
     if nginx:
