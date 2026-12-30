@@ -507,6 +507,10 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
             docker("stop", "--time", "15", container)
             container = None
 
+    def reject_previous_form(client, credentials, form):
+        rejected, headers = client.request("POST", "/auth/login", {**credentials, "intent": form["intent"]}, status=409)
+        assert rejected["code"] == "VERSION_CONFLICT" and "Set-Cookie" not in headers
+
     thread = threading.Thread(target=proxy.serve_forever, daemon=True)
     thread.start()
     try:
@@ -552,8 +556,14 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
                 assert only["file_name"] == "only.png"
                 identities["only.png"] = (only["id"], only["revision"])
                 held_history = save_album_history(reader, held)
+        else:
+            # Unlike a persisted session, an unsubmitted form belongs to one server instance.
+            pending, _ = api.request("GET", "/auth/login-intent")
         stop()
         start(live, config, "ok")
+        if not upgrade_from:
+            reject_previous_form(api, credentials, pending)
+            before_restore, _ = api.request("GET", "/auth/login-intent")
         assert api.request("GET", "/auth/me")[0]["session_id"] == user["session_id"]
         assert api.request("GET", rating)[0] == saved
         stop()
@@ -614,7 +624,10 @@ def recovery_drill(image, source, config, proxy, origin, certificate, upgrade_fr
         api.request("GET", "/auth/me", status=401)
         api.request("GET", rating, status=401)
         fresh = API(origin, certificate)
-        fresh.request("POST", "/auth/login", credentials)
+        reject_previous_form(fresh, credentials, before_restore)
+        fresh.request("GET", rating, status=401)
+        prepared, _ = fresh.request("GET", "/auth/login-intent")
+        fresh.request("POST", "/auth/login", {**credentials, "intent": prepared["intent"]})
         current, _ = fresh.request("GET", "/auth/me")
         assert current["id"] == user["id"] and current["scope_id"] != user["scope_id"]
         assert fresh.request("GET", rating)[0] == saved

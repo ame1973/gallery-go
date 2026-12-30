@@ -156,7 +156,9 @@ admin password, a loopback HTTPS proxy and disposable, read-only originals.
 
 1. Migrate a new local named volume with the image's CLI, bootstrap, scan and
    save a personal rating. Stop the server and start a fresh container on the
-   same volume. The existing session and rating should still work.
+   same volume. A [sign-in form](authentication.md#decision-prepare-the-sign-in-form-before-submission)
+   prepared before the restart must return `409 VERSION_CONFLICT` without
+   setting a cookie. The existing session and rating should still work.
 2. Stop the server again. With no worker or server running, use network-disabled
    helpers from the same image to copy the complete metadata directory twice:
    live to backup, then backup to a separate empty working volume. Each input
@@ -164,9 +166,14 @@ admin password, a loopback HTTPS proxy and disposable, read-only originals.
    the test configuration and disable workers and scheduling on the working copy.
 3. Run `doctor`, `secure-restored-db --confirm-offline`, then `doctor` against
    the working volume only. Start an isolated HTTP service without a worker.
-   Verify old-session denial, fresh login with a rotated scope, and retained
-   rating and source generation **without rescanning**. Check the live and backup
-   database hashes again after stopping the restored service.
+   Verify that the old session and a form prepared before the backup cannot
+   access the rating. Sign in using a new form and check the rotated scope,
+   retained rating and source generation **without rescanning**. Check the live
+   and backup database hashes again after stopping the restored service.
+
+After a restart or restore, reload any open sign-in page before entering a
+password. Do not retry an old submission or clear a working session just because
+an old form was rejected. The drill checks HTTP responses, not browser behavior.
 
 A clean stop may leave no WAL file. The native test above separately forces
 committed WAL frames. The container drill uses the image's non-root UID and
