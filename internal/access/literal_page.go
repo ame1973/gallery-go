@@ -39,6 +39,14 @@ func prepareLiteralPage(text string, limit, budget int) (literalPage, error) {
 	return literalPage{pattern: &pattern, limit: limit, candidates: budget + 1}, nil
 }
 
+func (page literalPage) matches(label string) (bool, error) {
+	text, err := search.Normalize(label)
+	if err != nil {
+		return false, err
+	}
+	return page.pattern.ContainsNormalized(text)
+}
+
 // Only consume ordered rows selected with the current viewer's SQL predicate.
 func collectLiteralPage[T any](ctx context.Context, rows *sql.Rows, page literalPage, scan func(interface{ Scan(...any) error }) (T, error), label func(T) string) ([]T, error) {
 	items := []T{}
@@ -54,11 +62,7 @@ func collectLiteralPage[T any](ctx context.Context, rows *sql.Rows, page literal
 			return nil, err
 		}
 		if page.pattern != nil {
-			text, err := search.Normalize(label(item))
-			if err != nil {
-				return nil, err
-			}
-			match, err := page.pattern.ContainsNormalized(text)
+			match, err := page.matches(label(item))
 			if err != nil {
 				return nil, err
 			}

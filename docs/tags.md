@@ -13,6 +13,23 @@ IDs; anonymous/expired/disabled/revoked sessions receive 401 before existence is
 revealed. A tag ID or name is not a library/media/original/offline grant. Responses
 are `private, no-store` and never contain source roots, paths, markers or runtime pins.
 
+## Find albums by tag
+
+Choose **Search**, set **Search in** to **Tags** and submit part of a tag name.
+The results are album cards, not catalog entries. Multiple matching labels on
+one album produce one card. Unassigned tags and assignments on inaccessible
+albums cannot contribute results. A rename changes subsequent searches without
+changing the album's version.
+
+`GET /api/v2/albums?tag_contains=旅行` matches the entire query as a substring
+of a single assigned label, never across labels. It follows the [title search
+normalization and privacy rules](access.md#album-title-search), including the
+256-byte input limit. Do not combine `tag_contains` with `title_contains` or
+`tag_id`. Counts and covers follow current album visibility. Keep the exact
+query and sort on continuation. The work limit is **4,096 visible album-tag
+assignments** per request, not 4,096 distinct albums. If that is insufficient,
+the server returns `422 SEARCH_LIMIT` without a partial page.
+
 ## Exact labels and identities
 
 A tag has only:
@@ -154,4 +171,4 @@ metadata edits and healthy native scans/provable folder moves cannot omit retain
 tag IDs. Separate access-policy projections and group deletion preserve links and
 never make tags an authorization bypass. No new migration is needed beyond the
 existing tag catalog schema; batch media-manager operations, management UI and
-shared-normalized search/FTS/offline synchronization remain required work.
+full-text indexing and offline synchronization remain separate work.

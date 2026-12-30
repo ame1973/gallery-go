@@ -51,7 +51,7 @@ test('HTTPS album tag replacement shares current grants, canonical receipts and 
     const meBefore = (await (
       await context.request.get('/api/v2/auth/me')
     ).json()) as components['schemas']['User'];
-    for (const label of ['First', 'Second', 'Unused private']) {
+    for (const label of ['First 旅行 %_&+', 'Second 旅行', 'Unused private']) {
       const created = await api.post('/api/v2/admin/tags', {
         headers: { ...headers, 'Idempotency-Key': randomUUID() },
         data: { name: `${label}-${randomUUID()}` },
@@ -94,6 +94,21 @@ test('HTTPS album tag replacement shares current grants, canonical receipts and 
       has_more: false,
       next_cursor: null,
     });
+    await page.goto('/search');
+    const findByTag = async (term: string) => {
+      await page.getByRole('combobox', { name: 'Search in' }).selectOption('tags');
+      const input = page.getByRole('searchbox', { name: 'Tag name' });
+      await input.fill(term);
+      await input.press('Enter');
+      expect(new URL(page.url()).search).toBe('');
+    };
+    await findByTag('Unused private');
+    await expect(page.getByText('No matching albums.')).toBeVisible();
+    await findByTag('旅行');
+    await expect(page.locator('a.gallery-card')).toHaveCount(1);
+    await findByTag('ＦＩＲＳＴ 旅行 %_&+');
+    await page.getByRole('link', { name: /Real PNG fixture/ }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Real PNG fixture' })).toBeVisible();
     const tagCurrent = await api.get(`/api/v2/admin/tags/${firstTag.id}`);
     const renamed = await api.patch(`/api/v2/admin/tags/${firstTag.id}`, {
       headers: {
@@ -105,6 +120,11 @@ test('HTTPS album tag replacement shares current grants, canonical receipts and 
     });
     expect(renamed.status()).toBe(200);
     const renamedTag = (await renamed.json()) as components['schemas']['Tag'];
+    await page.goto('/search');
+    await findByTag('First 旅行');
+    await expect(page.getByText('No matching albums.')).toBeVisible();
+    await findByTag('Renamed visible');
+    await expect(page.locator('a.gallery-card')).toHaveCount(1);
     const stable = await api.get(path);
     expect(await stable.json()).toEqual(changed);
     expect(stable.headers().etag).toBe(changedResponse.headers().etag);
@@ -143,6 +163,10 @@ test('HTTPS album tag replacement shares current grants, canonical receipts and 
     });
     expect(restricted.status()).toBe(200);
     expect((await context.request.get(publicPath)).status()).toBe(404);
+    await page.reload();
+    await findByTag('Renamed visible');
+    await expect(page.getByText('No matching albums.')).toBeVisible();
+    await expect(page.locator('a.gallery-card')).toHaveCount(0);
     expect(
       ((await (await api.get(path)).json()) as components['schemas']['AlbumTagSet']).tag_ids,
     ).toEqual(ids);

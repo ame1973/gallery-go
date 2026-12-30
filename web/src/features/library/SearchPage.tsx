@@ -28,8 +28,9 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
   const masked = useSessionMasked();
   const [draft, setDraft] = useState('');
   // Keep search text and continuation out of route history. Editing drops the old page.
-  const [kind, setKind] = useState<'albums' | 'people'>('albums');
+  const [kind, setKind] = useState<'albums' | 'people' | 'tags'>('albums');
   const people = kind === 'people';
+  const tags = kind === 'tags';
   const [selection, setSelection] = useState<{ text: string; cursor?: string } | null>(null);
   const invalid = !draft.trim() || new TextEncoder().encode(draft).length > 256;
   const main = usePageFocus(null);
@@ -47,9 +48,10 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
           kind: 'people' as const,
           ...(await listPeople(user, cursor ?? null, signal, text)),
         };
+      const literal = tags ? { tag_contains: text } : { title_contains: text };
       return {
         kind: 'albums' as const,
-        ...(await listAlbums(user, { title_contains: text, ...(cursor && { cursor }) }, signal)),
+        ...(await listAlbums(user, { ...literal, ...(cursor && { cursor }) }, signal)),
       };
     },
     enabled: !masked && !!selection,
@@ -85,17 +87,21 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
           <select
             value={kind}
             onChange={(event) => {
-              setKind(event.target.value === 'people' ? 'people' : 'albums');
+              const value = event.target.value;
+              setKind(value === 'people' || value === 'tags' ? value : 'albums');
               setSelection(null);
             }}
           >
             <option value="albums">{intl.formatMessage({ id: 'library.albums' })}</option>
             <option value="people">{intl.formatMessage({ id: 'library.people' })}</option>
+            <option value="tags">{intl.formatMessage({ id: 'search.tags' })}</option>
           </select>
         </label>
         <div className="form-field">
           <label htmlFor="gallery-search">
-            <FormattedMessage id={people ? 'search.person' : 'search.field'} />
+            <FormattedMessage
+              id={tags ? 'search.tag' : people ? 'search.person' : 'search.field'}
+            />
           </label>
           <input
             id="gallery-search"
@@ -115,7 +121,9 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
           <FormattedMessage id="search.action" />
         </button>
         <p className="form-note" id="search-help">
-          <FormattedMessage id={draft && invalid ? 'search.invalid' : 'search.help'} />
+          <FormattedMessage
+            id={draft && invalid ? 'search.invalid' : tags ? 'search.tagHelp' : 'search.help'}
+          />
         </p>
       </form>
       {selection &&
@@ -128,9 +136,11 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
               id={
                 code === 'INVALID_FILTER'
                   ? 'search.invalid'
-                  : people
-                    ? 'search.peopleLimit'
-                    : 'search.limit'
+                  : tags
+                    ? 'search.tagLimit'
+                    : people
+                      ? 'search.peopleLimit'
+                      : 'search.limit'
               }
             />
           </p>

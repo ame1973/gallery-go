@@ -296,6 +296,10 @@ text and filters on continuation, even for normalized equivalents.
 
 ### Album collection selection
 
+For [tag name search](tags.md#find-albums-by-tag), use `tag_contains` instead of
+`tag_id` or `title_contains`. It matches individual labels on visible albums
+and returns distinct album cards, not the global catalog.
+
 `GET /albums` accepts these optional **single exact IDs**, combined by AND with
 an optional personal favorite filter:
 

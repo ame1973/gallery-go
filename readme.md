@@ -181,14 +181,16 @@ or open `/people` to browse visible indexed people and their authorized same-sou
 albums, with separate bounded pages and retained back links. Equal names do not merge
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
 Choose [**Search**](docs/access.md#album-title-search) to find visible albums by
-title or [people by name](docs/people.md#search-by-name), including short Chinese
-text and literal punctuation. `GET /api/v2/albums?title_contains=Family` and
-`GET /api/v2/people?name_contains=陳` use the [shared text profile](docs/search-normalization.md).
-Each search checks up to 4,096 visible candidates per request; it reports an
-error rather than returning incomplete results. Keep API query strings out of logs.
+title or [assigned tag](docs/tags.md#find-albums-by-tag), or to find
+[people by name](docs/people.md#search-by-name). Short Chinese text and literal
+punctuation are supported. `GET /api/v2/albums?title_contains=Family`,
+`GET /api/v2/albums?tag_contains=旅行` and `GET /api/v2/people?name_contains=陳`
+use the [shared text profile](docs/search-normalization.md). Each search checks
+up to 4,096 visible candidates (tag assignments for tag search) per request and
+reports an error rather than returning incomplete results. Keep API query strings out of logs.
 
 Opening a detail page does not yet record a view. Full-screen viewing, playback,
-home recommendations, tag and filename search, and offline downloads
+home recommendations, filename search, and offline downloads
 remain under development.
 
 Run bootstrap only once on a fresh installation. Subsequent launches need only

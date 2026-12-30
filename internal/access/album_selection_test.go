@@ -31,6 +31,23 @@ func albumSelectionIDs(items []Album) []string {
 	return ids
 }
 
+func TestAlbumTagSearchBudgetAndDistinctCards(t *testing.T) {
+	f := albumSelectionFixture(t)
+	filter := AlbumFilter{TagContains: "e", Sort: "name_desc"}
+	// Three visible albums, four associations; two matching labels on person-other.
+	if items, err := f.svc.albumPage(t.Context(), f.base, filter, AlbumPosition{}, 5, 3); !errors.Is(err, ErrLiteralLimit) || items != nil {
+		t.Fatal(items, err)
+	}
+	items, err := f.svc.albumPage(t.Context(), f.base, filter, AlbumPosition{}, 5, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := f.svc.Albums(t.Context(), f.base, AlbumFilter{TagID: "selection-common", Sort: "name_desc"}, AlbumPosition{}, 5)
+	if err != nil || len(items) != 3 || !reflect.DeepEqual(items, expected) {
+		t.Fatal(items, expected, err)
+	}
+}
+
 func TestAlbumTitleSearchBudgetNeverReturnsPartialMatches(t *testing.T) {
 	f := albumSelectionFixture(t)
 	if _, err := f.svc.db.Exec(`UPDATE albums SET display_name='Match'`); err != nil {

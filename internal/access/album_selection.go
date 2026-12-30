@@ -26,6 +26,7 @@ const MaxAlbumTitleBytes = 4096
 // a global private catalog label. Empty fields mean omitted, not an HTTP value.
 type AlbumFilter struct {
 	TitleContains              string
+	TagContains                string
 	LibraryID                  string
 	SourceID                   string
 	PersonID                   string
@@ -38,6 +39,9 @@ type AlbumFilter struct {
 }
 
 func (filter AlbumFilter) Validate() error {
+	if filter.TagContains != "" && (filter.TitleContains != "" || filter.TagID != "") {
+		return ErrAlbumSelection
+	}
 	if len(filter.TitleContains) > 256 || !utf8.ValidString(filter.TitleContains) || strings.ContainsRune(filter.TitleContains, 0) {
 		return ErrAlbumSelection
 	}
@@ -145,8 +149,9 @@ func (position AlbumPosition) orderKey(filter AlbumFilter) (any, error) {
 	return value, nil
 }
 
-// AlbumSelectionQuery builds ordered, visible candidates. TitleContains is
-// verified separately by Albums, never by SQL LIKE or a stale text projection.
+// AlbumSelectionQuery builds ordered, visible candidates. For tag text searches
+// it returns album IDs and individual tag labels instead of projected cards.
+// Albums verifies complete literals before counting results toward the page.
 // Callers must authenticate the viewer and validate filter, position and limit;
 // constructing a query does not itself authorize the supplied viewer ID.
 func AlbumSelectionQuery(viewer string, filter AlbumFilter, after AlbumPosition, sortKey any, limit int) (string, []any) {
@@ -199,8 +204,16 @@ func AlbumSelectionQuery(viewer string, filter AlbumFilter, after AlbumPosition,
 			from += ` INDEXED BY idx_albums_library`
 		}
 	}
-	query := albumColumns + from + relations + ` WHERE ` + AlbumVisible
+	columns := albumColumns
 	arguments := []any{viewer, viewer, viewer}
+	if filter.TagContains != "" {
+		// Stream only current, visible album/label pairs. Compute media counts
+		// and covers once per selected album, not once per tag.
+		columns = `SELECT a.id, matched_tag.name`
+		relations += ` CROSS JOIN album_tags edge ON edge.album_id=a.id CROSS JOIN tags matched_tag ON matched_tag.id=edge.tag_id`
+		arguments = []any{viewer}
+	}
+	query := columns + from + relations + ` WHERE ` + AlbumVisible
 	if filter.FavoriteIncludeDescendants {
 		// Resolve only the viewer's subtree in this same SQLite snapshot. Driving
 		// by album ID keeps keyset order without sorting all matching memberships.
@@ -301,7 +314,11 @@ func (s *Service) albumPage(ctx context.Context, current auth.Session, filter Al
 	if err != nil {
 		return nil, err
 	}
-	page, err := prepareLiteralPage(filter.TitleContains, limit, titleBudget)
+	literal := filter.TitleContains
+	if filter.TagContains != "" {
+		literal = filter.TagContains
+	}
+	page, err := prepareLiteralPage(literal, limit, titleBudget)
 	if err != nil {
 		return nil, err
 	}
@@ -316,5 +333,8 @@ func (s *Service) albumPage(ctx context.Context, current auth.Session, filter Al
 		return nil, err
 	}
 	defer rows.Close()
+	if filter.TagContains != "" {
+		return tagSearchAlbums(ctx, tx, viewer.ID, rows, page)
+	}
 	return collectLiteralPage(ctx, rows, page, scanAlbum, func(a Album) string { return a.Title })
 }

@@ -109,7 +109,7 @@ func requestError(w http.ResponseWriter, err error) {
 	case errors.Is(err, access.ErrLiteralFilter):
 		problem(w, 400, "INVALID_FILTER", "Use one nonblank search literal of at most 256 UTF-8 bytes.")
 	case errors.Is(err, access.ErrAlbumSelection):
-		problem(w, 400, "INVALID_FILTER", "Use a nonblank title literal of at most 256 UTF-8 bytes, bounded resource IDs, compatible favorite filters and a supported album order.")
+		problem(w, 400, "INVALID_FILTER", "Use one title or tag literal, bounded IDs, compatible favorite filters and a supported album order. Do not combine tag_contains with tag_id.")
 	case errors.Is(err, access.ErrAlbumPosition):
 		problem(w, 400, "INVALID_CURSOR", "The album page position is invalid for this sort.")
 	case errors.Is(err, media.ErrMediaSelection):

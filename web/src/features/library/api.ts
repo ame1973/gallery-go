@@ -89,6 +89,7 @@ export async function listAlbums(
   filters: Pick<
     AlbumQuery,
     | 'title_contains'
+    | 'tag_contains'
     | 'sort'
     | 'favorite'
     | 'favorite_collection_id'

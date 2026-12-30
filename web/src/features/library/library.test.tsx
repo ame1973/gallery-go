@@ -113,6 +113,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('tag search', () => {
+  it('queries albums, not the tag catalog, and resets pagination when changing type', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      calls.push(url);
+      return Response.json({
+        items: [{ ...album, cover_media_id: null }],
+        has_more: true,
+        next_cursor: 'more',
+      });
+    });
+    renderPage('/search');
+    const kind = await screen.findByRole('combobox', { name: 'Search in' });
+    await userEvent.selectOptions(kind, 'tags');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Tag name' }), '旅 &{Enter}');
+    await screen.findByText(album.title);
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText(album.title);
+    expect(calls.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+      ['/api/v2/albums', { tag_contains: '旅 &', limit: '30' }],
+      ['/api/v2/albums', { tag_contains: '旅 &', limit: '30', cursor: 'more' }],
+    ]);
+    await userEvent.selectOptions(kind, 'albums');
+    expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'First page' })).not.toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+  });
+});
+
 describe('title search', () => {
   it('only sends submitted literals and keeps the exact query for the next page', async () => {
     const calls: URL[] = [];

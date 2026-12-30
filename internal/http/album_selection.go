@@ -22,8 +22,8 @@ func albumSelectionPage(w http.ResponseWriter, r *http.Request) (pagination, acc
 		if key == "limit" || key == "cursor" {
 			continue
 		}
-		if (key != "title_contains" && key != "library_id" && key != "source_id" && key != "person_id" && key != "tag_id" && key != "favorite" && key != "favorite_collection_id" && key != "favorite_include_descendants" && key != "favorite_unfiled" && key != "sort") || len(values) != 1 || values[0] == "" {
-			problem(w, 400, "INVALID_FILTER", "Use one nonempty value for each title, resource ID, favorite filter or supported sort, with limit and cursor.")
+		if (key != "title_contains" && key != "tag_contains" && key != "library_id" && key != "source_id" && key != "person_id" && key != "tag_id" && key != "favorite" && key != "favorite_collection_id" && key != "favorite_include_descendants" && key != "favorite_unfiled" && key != "sort") || len(values) != 1 || values[0] == "" {
+			problem(w, 400, "INVALID_FILTER", "Use one nonempty value for each search literal, resource ID, favorite filter or supported sort, with limit and cursor.")
 			return page, access.AlbumFilter{}, false
 		}
 	}
@@ -37,6 +37,7 @@ func albumSelectionPage(w http.ResponseWriter, r *http.Request) (pagination, acc
 	}
 	filter := access.AlbumFilter{
 		TitleContains: page.query.Get("title_contains"),
+		TagContains:   page.query.Get("tag_contains"),
 		LibraryID:     page.query.Get("library_id"), SourceID: page.query.Get("source_id"),
 		PersonID: page.query.Get("person_id"), TagID: page.query.Get("tag_id"),
 		Favorite: page.query.Get("favorite"), FavoriteCollectionID: page.query.Get("favorite_collection_id"),

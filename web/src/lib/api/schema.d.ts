@@ -4726,6 +4726,8 @@ export interface operations {
                 cursor?: components["parameters"]["AlbumCursor"];
                 /** @description One literal substring of the effective title, 1–256 UTF-8 bytes without NUL. The gallerygo-search-v2-u15 profile applies NFKC, full case folding, NFKC and whitespace trimming to both sides. Blank normalized queries are invalid. Punctuation is literal. Each request checks up to 4096 visible candidates in the requested order; if more are needed to establish the page and has_more, returns 422 SEARCH_LIMIT without partial results. Keep the exact input for continuations. */
                 title_contains?: string;
+                /** @description Match one assigned tag name on a visible album with the same normalized literal rules as title_contains. Cannot combine with title_contains or tag_id. Return each matching album once in the requested order without catalog labels. At most 4096 visible album-tag associations are checked per request; an incomplete search returns 422 SEARCH_LIMIT without partial results. Keep the exact input for continuations. */
+                tag_contains?: string;
                 /** @description One exact library ID; omitted means no additional library restriction. */
                 library_id?: string;
                 /** @description One exact indexed source ID, not a configured root name or filesystem path. */
