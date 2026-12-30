@@ -280,6 +280,16 @@ previews even after reactivation. A fresh login restores access through the
 retained grant, but old scope-bound preview URLs and original downloads remain
 unavailable.
 
+The `--browser` check opens a generated display in a second reader session.
+It simulates hiding the first session's account security tab with a revocation
+confirmation open. Returning must dismiss the confirmation and check the login
+before refreshing the session list, without revoking anything. After the reader
+reopens the dialog and confirms, only the revoked session must lose access:
+both the bound and unbound display URLs return `401` for GET, HEAD, Range and
+conditional reads without validators. Reloading that page shows sign-in. The
+first session can still open and decode the same display. This does not remove
+pixels already displayed before revocation.
+
 In `--browser`, the authorized reader also switches from English to Traditional
 and Simplified Chinese. After each reload, the check uses localized labels and
 Enter to navigate the album and open both images. It checks focus, horizontal

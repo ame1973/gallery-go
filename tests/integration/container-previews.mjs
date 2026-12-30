@@ -218,6 +218,69 @@ async function signInWithoutHint(page, username, password) {
   expect(status).toBe(200);
 }
 
+// Headless tabs can remain visible. Simulate the events, not the server responses.
+async function setHidden(page, hidden) {
+  await page.evaluate((hide) => {
+    if (hide)
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    else Reflect.deleteProperty(document, 'visibilityState');
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+  }, hidden);
+}
+
+async function checkReaderRevocation(page, reader, secret, item, display) {
+  const detail = page.url();
+  const size = item.file_name === 'first.png' ? [480, 240] : [7, 12];
+  const other = await newPage();
+  try {
+    await login(other, reader.username, secret);
+    await other.goto(detail);
+    const image = other.locator('.gallery-preview img');
+    expect((await decoded(image, size)).href).toBe(origin + display);
+    await page.goto('/settings/security');
+    const revoke = button(page, 'Revoke session');
+    const dialog = page.getByRole('alertdialog');
+    await revoke.click();
+    await expect(dialog).toBeVisible();
+    const requests = [];
+    const track = (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v2/')) requests.push([request.method(), path]);
+    };
+    page.on('request', track);
+    await setHidden(page, true);
+    await expect(page.locator('[role="alertdialog"]')).toHaveCount(0);
+    await expect(page.locator('.session-list')).toHaveCount(0);
+    await expect(page.getByText(`Signed in as ${reader.username}`)).toBeHidden();
+    await setHidden(page, false);
+    await expect(revoke).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    page.off('request', track);
+    expect(requests).toEqual([
+      ['GET', '/api/v2/auth/me'],
+      ['GET', '/api/v2/auth/sessions'],
+    ]);
+    await checkDisplayHeaders(other, display);
+
+    await revoke.click();
+    await button(dialog, 'Revoke session').click();
+    await expect(page.getByText('Session revoked.')).toBeVisible();
+    await expect(revoke).toHaveCount(0);
+    await denied(other, display, 401);
+    await denied(other, display.split('?')[0], 401);
+    await other.reload();
+    await expect(other.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(image).toHaveCount(0);
+    await page.goto(detail);
+    expect((await decoded(page.locator('.gallery-preview img'), size)).href).toBe(origin + display);
+    console.log(
+      `PASS (${device}): tab return dismissed revocation; only the explicitly revoked reader session lost preview access`,
+    );
+  } finally {
+    await other.context().close();
+  }
+}
+
 async function checkPreviewTab(page, item, display, reader, readerPassword) {
   const detail = page.url();
   const image = page.locator('.gallery-preview img');
@@ -245,11 +308,7 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
   page.off('request', trackOriginal);
   expect(originals).toEqual([]);
   for (const replace of [false, true]) {
-    // Headless tabs can remain visible. Simulate the events, not the server responses.
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-    });
+    await setHidden(page, true);
     await expect(image).toHaveCount(0);
     await expect(page.getByText(item.file_name, { exact: true })).toBeHidden();
     if (replace) await signInWithoutHint(page, reader.username, readerPassword);
@@ -269,10 +328,7 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
     });
     try {
       const started = page.waitForRequest(sessionURL);
-      await page.evaluate(() => {
-        Reflect.deleteProperty(document, 'visibilityState');
-        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-      });
+      await setHidden(page, false);
       await started;
       await expect(page.getByText('Loading your account…')).toBeVisible();
       await expect(image).toHaveCount(0);
@@ -788,6 +844,7 @@ async function run() {
   }
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
   if (!mixed) {
+    await checkReaderRevocation(regular, reader, secret, items.at(-1), paths.at(-1));
     await checkLoginConflict(reader, secret, regular.url(), items.at(-1), paths.at(-1));
     await browseChinese(regular, album, items, paths);
     await checkLoginReplacement(reader, secret, updated, album, items);
