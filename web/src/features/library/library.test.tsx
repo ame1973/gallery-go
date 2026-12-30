@@ -113,6 +113,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('title search', () => {
+  it('only sends submitted literals and keeps the exact query for the next page', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      calls.push(url);
+      const more = !url.searchParams.has('cursor');
+      return Response.json({
+        items: [{ ...album, title: more ? '旅行 & 1' : '旅行 & 2', cover_media_id: null }],
+        next_cursor: more ? 'next' : null,
+        has_more: more,
+      });
+    });
+    renderPage('/search');
+    const input = await screen.findByRole('searchbox', { name: 'Album title' });
+    const submit = screen.getByRole('button', { name: 'Search' });
+    expect(submit).toBeDisabled();
+    await userEvent.type(input, '旅行 &');
+    expect(calls).toHaveLength(0);
+    await userEvent.click(submit);
+    await screen.findByText('旅行 & 1');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('旅行 & 2');
+    expect(calls.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+      { title_contains: '旅行 &', limit: '30' },
+      { title_contains: '旅行 &', limit: '30', cursor: 'next' },
+    ]);
+    await userEvent.clear(input);
+    expect(input).toHaveFocus();
+    expect(screen.queryByText('旅行 & 2')).not.toBeInTheDocument();
+  });
+  it('distinguishes an incomplete search from an empty result', async () => {
+    installFetch((url) =>
+      url.pathname.endsWith('/auth/me') ? Response.json(user) : problem(422, 'SEARCH_LIMIT'),
+    );
+    renderPage('/search');
+    await userEvent.type(await screen.findByRole('searchbox'), 'x{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/too many albums/i);
+    expect(screen.queryByText('private path')).not.toBeInTheDocument();
+  });
+});
+
 describe('album browsing', () => {
   it('requires the actual session before requesting gallery data', async () => {
     const fetch = installFetch(() => problem(401, 'UNAUTHENTICATED'));

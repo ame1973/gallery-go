@@ -29,6 +29,17 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     .click();
   await expect(page.getByText('No albums are available on this page.')).toBeVisible();
 
+  const searchLink = page.getByRole('link', { name: 'Search', exact: true });
+  const search = async (value: string) => {
+    const input = page.getByRole('searchbox', { name: 'Album title' });
+    await input.fill(value);
+    await input.press('Enter');
+    expect(new URL(page.url()).search).toBe('');
+  };
+  await searchLink.click();
+  await search('Real PNG');
+  await expect(page.getByText('No matching albums.')).toBeVisible();
+  await page.getByRole('link', { name: 'Albums', exact: true }).click();
   const created = await api.post('/api/v2/admin/groups', {
     headers: { ...headers, 'Idempotency-Key': randomUUID() },
     data: { name: `Browse UI-${randomUUID()}` },
@@ -60,6 +71,24 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
       .poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth))
       .toBe(1);
     await expect(page.getByText('Hidden private album')).toHaveCount(0);
+    await searchLink.click();
+    await search('hidden');
+    await expect(page.getByText('No matching albums.')).toBeVisible();
+    await search('ＰＡＧＥＤ');
+    await expect(page.locator('a.gallery-card')).toHaveCount(30);
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.locator('a.gallery-card')).toHaveCount(2);
+    await expect(page.getByText('Paged album 31')).toBeVisible();
+    await search('旅行 %_&+');
+    await expect(page.locator('a.gallery-card')).toHaveCount(1);
+    await page.getByRole('link', { name: /旅行/ }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Paged album 30 · 旅行 %_&+' })).toBeVisible();
+    await searchLink.click();
+    await expect(page.getByRole('searchbox')).toHaveValue('');
+    await search('png');
+    await expect(card.locator('img')).toBeVisible();
+    await page.getByRole('link', { name: 'Albums', exact: true }).click();
+    await expect(card).toBeVisible();
     const url = `/api/v2/media/${prefix}-media/variants/${prefix}-media-variant/content`;
     expect((await request.get(url)).status()).toBe(401);
 

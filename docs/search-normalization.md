@@ -1,10 +1,9 @@
 # Shared search text profile
 
-GalleryGo has a versioned text-processing primitive and a maintained private filename
-projection for future server and local search. **They are not a search API, a complete
-search index, or an offline-search feature.** A normalized string or token is never an
-authorization grant. Future search queries must filter candidate resources with the same
-fresh visibility rules as other reads.
+[Online album title search](access.md#album-title-search) uses this profile and
+literal verification on current SQL-authorized album titles. It does not query
+the private filename projection or provide offline search. A normalized string
+or token is never an authorization grant.
 
 ## Profile `gallerygo-search-v2-u15`
 
@@ -135,7 +134,7 @@ IDs stop the batch rather than being skipped. The caller must roll back on error
 must apply any job lease and progress fences in the same transaction. Inserts and
 identity changes behind the cursor rely on migration `0034`'s markers. A completed
 scan only means enumeration reached the end: documents may still be missing or stale,
-and no search reader exists. `make search-backfill-load` measures synthetic
+and no filename search reader exists. `make search-backfill-load` measures synthetic
 100,000-row marker scheduling three times under the race detector; it does not test a
 worker, authorization, a search endpoint or the product P95 target.
 

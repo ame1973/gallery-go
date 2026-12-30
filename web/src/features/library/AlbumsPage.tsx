@@ -17,7 +17,7 @@ import {
   usePageFocus,
   useRevalidateReadIdentity,
 } from './common';
-import { Preview } from './Preview';
+import { AlbumGrid } from './AlbumGrid';
 
 export function AlbumsPage() {
   const user = useOutletContext<AuthenticatedUser>();
@@ -225,30 +225,11 @@ export function AlbumsPage() {
               )}
             </div>
           ) : (
-            <ul className="gallery-grid">
-              {query.data.items.map((album) => (
-                <li key={album.id}>
-                  <Link
-                    className="gallery-card"
-                    to={`/albums/${encodeURIComponent(album.id)}`}
-                    state={{ from: location.pathname + location.search }}
-                  >
-                    <Preview
-                      key={`${user.scope_id}:${album.cover_media_id}`}
-                      mediaID={album.cover_media_id}
-                      user={user}
-                    />
-                    <strong>{album.title || <FormattedMessage id="library.noTitle" />}</strong>
-                    <span>
-                      <FormattedMessage
-                        id="library.mediaCount"
-                        values={{ count: album.media_count }}
-                      />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <AlbumGrid
+              user={user}
+              items={query.data.items}
+              from={location.pathname + location.search}
+            />
           )}
           <PageNavigation first={first} next={next} cursor={cursor} />
         </>

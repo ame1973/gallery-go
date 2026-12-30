@@ -76,6 +76,9 @@ export function LibraryNavigation() {
       <NavLink to="/albums">
         <FormattedMessage id="library.albums" />
       </NavLink>
+      <NavLink to="/search">
+        <FormattedMessage id="search.action" />
+      </NavLink>
       <NavLink to="/collections">
         <FormattedMessage id="collections.title" />
       </NavLink>

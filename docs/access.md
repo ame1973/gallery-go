@@ -269,6 +269,31 @@ offline snapshot. Reading a sample performs no source filesystem I/O, records no
 view and grants no media or original-download permission. The complete home screen
 and its other rails remain separate work.
 
+### Album title search
+
+Choose **Search** in the gallery or open `/search`. Submit part of the title,
+for example `旅行` or `Family`. The browser shows 30 results at a time in album
+ID order. Editing the input clears the current results. Leaving the page clears
+the search; the application does not put search text in the page URL or save
+search history. The **API request URL contains the query**. Do not log query
+strings in proxies or monitoring tools.
+
+`GET /api/v2/albums?title_contains=旅行` accepts one nonblank literal of at most
+256 UTF-8 bytes, without NUL. URL-encode punctuation (for example `%2B` for `+`).
+The [shared profile](search-normalization.md) normalizes both the query and the
+effective album title. A display override replaces the source name for matching.
+A single Chinese character can match; `%`, `_`, quotes and spaces inside a phrase
+are literal, not wildcards or operators. There is no relevance ranking.
+
+This is a bounded live scan, not an indexed title lookup. The server streams
+visible albums in the requested order from one authorized read transaction,
+including any other [album selectors](#album-collection-selection). Only matches
+count toward the page and its extra lookahead item. If checking 4,096 visible
+candidates after the cursor is insufficient, `422 SEARCH_LIMIT` replaces the
+entire result. A timeout can occur earlier. Restrict the API selection (for
+example by `source_id`) or use normal browsing. Keep the exact original search
+text and filters on continuation, even for normalized equivalents.
+
 ### Album collection selection
 
 `GET /albums` accepts these optional **single exact IDs**, combined by AND with
@@ -343,8 +368,8 @@ always known for valid stored albums, so there is no synthetic unknown-time key
 or capture/mtime fallback. ID-only cursors reject an unrelated time position, and
 chronological cursors reject missing, noncanonical or out-of-range keys with
 `400 INVALID_CURSOR`. Treat cursors as opaque rather than constructing their JSON.
-Full text search is still required but not implemented; unsupported sort values
-fail explicitly, never become fake ranks.
+The [title filter](#album-title-search) does not change the selected ordering.
+Unsupported sort values fail explicitly; they never become relevance ranks.
 
 ### Album literal name ordering
 

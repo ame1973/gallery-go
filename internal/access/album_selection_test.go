@@ -31,6 +31,26 @@ func albumSelectionIDs(items []Album) []string {
 	return ids
 }
 
+func TestAlbumTitleSearchBudgetNeverReturnsPartialMatches(t *testing.T) {
+	f := albumSelectionFixture(t)
+	if _, err := f.svc.db.Exec(`UPDATE albums SET display_name='Match'`); err != nil {
+		t.Fatal(err)
+	}
+	filter := AlbumFilter{TagID: "selection-common", TitleContains: "match"}
+	page := func(limit, budget int) ([]Album, error) {
+		return f.svc.albumPage(t.Context(), f.base, filter, AlbumPosition{}, limit, budget)
+	}
+	if items, err := page(3, 2); !errors.Is(err, ErrTitleSearchLimit) || items != nil {
+		t.Fatal("partial search exposed", items, err)
+	}
+	if items, err := page(2, 2); err != nil || len(items) != 2 {
+		t.Fatal("completed lookahead was refused", items, err)
+	}
+	if items, err := page(4, 3); err != nil || len(items) != 3 {
+		t.Fatal("hidden albums counted against the search limit", items, err)
+	}
+}
+
 func TestAlbumSelectionIntersectsLiteralResourcesAndKeepsAuthorizedCardProjection(t *testing.T) {
 	f := albumSelectionFixture(t)
 	for _, test := range []struct {

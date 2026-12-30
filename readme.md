@@ -180,9 +180,15 @@ retried with the same request for up to 15 minutes while the page stays open. Se
 or open `/people` to browse visible indexed people and their authorized same-source
 albums, with separate bounded pages and retained back links. Equal names do not merge
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
+Choose [**Search**](docs/access.md#album-title-search) to find visible albums by
+part of their title, including short Chinese text and literal punctuation.
+`GET /api/v2/albums?title_contains=Family` uses the [shared text profile](docs/search-normalization.md).
+This bounded scan checks up to 4,096 visible titles per request; it reports an
+error rather than returning incomplete results. Keep API query strings out of logs.
+
 Opening a detail page does not yet record a view. Full-screen viewing, playback,
-home recommendations, search, and offline downloads remain under development. A [versioned shared search text profile](docs/search-normalization.md)
-is available to future index implementations; it does not provide search access.
+home recommendations, person, tag and filename search, and offline downloads
+remain under development.
 
 Run bootstrap only once on a fresh installation. Subsequent launches need only
 `doctor` and `serve` after applying any new migrations.

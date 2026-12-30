@@ -88,7 +88,12 @@ export async function listAlbums(
   actor: ReadActor,
   filters: Pick<
     AlbumQuery,
-    'sort' | 'favorite' | 'favorite_collection_id' | 'favorite_unfiled' | 'cursor'
+    | 'title_contains'
+    | 'sort'
+    | 'favorite'
+    | 'favorite_collection_id'
+    | 'favorite_unfiled'
+    | 'cursor'
   >,
   signal: AbortSignal,
 ) {

@@ -11,20 +11,26 @@ import (
 	"unicode/utf8"
 
 	"gallerygo/internal/auth"
+	"gallerygo/internal/search"
 )
 
 var (
-	ErrAlbumSelection = errors.New("use bounded literal resource IDs, compatible favorite filters, and a supported album sort")
-	ErrAlbumPosition  = errors.New("the album page position is invalid for this sort")
+	ErrTitleSearchLimit = errors.New("album title search candidate limit reached")
+	ErrAlbumSelection   = errors.New("use bounded literal resource IDs, compatible favorite filters, and a supported album sort")
+	ErrAlbumPosition    = errors.New("the album page position is invalid for this sort")
 )
 
 // Display overrides are at most 400 bytes; indexed source basenames are bounded by
 // the scanner's 4096-byte relative path, not an assumed OS 255-byte component limit.
 const MaxAlbumTitleBytes = 4096
 
+// Permit one lookahead row to distinguish exhaustion from an incomplete search.
+const maxTitleCandidates = 4096
+
 // Selectors intersect already-visible albums; they never grant access or resolve
 // a global private catalog label. Empty fields mean omitted, not an HTTP value.
 type AlbumFilter struct {
+	TitleContains              string
 	LibraryID                  string
 	SourceID                   string
 	PersonID                   string
@@ -37,6 +43,9 @@ type AlbumFilter struct {
 }
 
 func (filter AlbumFilter) Validate() error {
+	if len(filter.TitleContains) > 256 || !utf8.ValidString(filter.TitleContains) || strings.ContainsRune(filter.TitleContains, 0) {
+		return ErrAlbumSelection
+	}
 	if filter.FavoriteIncludeDescendants && filter.FavoriteCollectionID == "" || filter.FavoriteCollectionID != "" && filter.FavoriteUnfiled || filter.Favorite == "false" && (filter.FavoriteCollectionID != "" || filter.FavoriteUnfiled) {
 		return ErrAlbumSelection
 	}
@@ -141,7 +150,8 @@ func (position AlbumPosition) orderKey(filter AlbumFilter) (any, error) {
 	return value, nil
 }
 
-// AlbumSelectionQuery builds SQL for an already validated selection and position.
+// AlbumSelectionQuery builds ordered, visible candidates. TitleContains is
+// verified separately by Albums, never by SQL LIKE or a stale text projection.
 // Callers must authenticate the viewer and validate filter, position and limit;
 // constructing a query does not itself authorize the supplied viewer ID.
 func AlbumSelectionQuery(viewer string, filter AlbumFilter, after AlbumPosition, sortKey any, limit int) (string, []any) {
@@ -282,6 +292,10 @@ func AlbumSelectionQuery(viewer string, filter AlbumFilter, after AlbumPosition,
 }
 
 func (s *Service) Albums(ctx context.Context, current auth.Session, filter AlbumFilter, after AlbumPosition, limit int) ([]Album, error) {
+	return s.albumPage(ctx, current, filter, after, limit, maxTitleCandidates)
+}
+
+func (s *Service) albumPage(ctx context.Context, current auth.Session, filter AlbumFilter, after AlbumPosition, limit, titleBudget int) ([]Album, error) {
 	if !pageLimit(limit) {
 		return nil, ErrGroupSet
 	}
@@ -292,24 +306,58 @@ func (s *Service) Albums(ctx context.Context, current auth.Session, filter Album
 	if err != nil {
 		return nil, err
 	}
+	candidateLimit := limit
+	var pattern search.LiteralPattern
+	if filter.TitleContains != "" {
+		pattern, err = search.CompileLiteral(filter.TitleContains)
+		if errors.Is(err, search.ErrTextInvalid) || errors.Is(err, search.ErrTextLimit) {
+			return nil, ErrAlbumSelection
+		}
+		if err != nil {
+			return nil, err
+		}
+		candidateLimit = titleBudget + 1
+	}
 	tx, viewer, err := s.readTx(ctx, current)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	query, arguments := AlbumSelectionQuery(viewer.ID, filter, after, sortKey, limit)
+	query, arguments := AlbumSelectionQuery(viewer.ID, filter, after, sortKey, candidateLimit)
 	rows, err := tx.QueryContext(ctx, query, arguments...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []Album{}
-	for rows.Next() {
+	for scanned := 0; rows.Next(); scanned++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if filter.TitleContains != "" && scanned == titleBudget {
+			return nil, ErrTitleSearchLimit
+		}
 		album, err := scanAlbum(rows)
 		if err != nil {
 			return nil, err
 		}
+		if filter.TitleContains != "" {
+			title, err := search.Normalize(album.Title)
+			if err != nil {
+				return nil, err
+			}
+			match, err := pattern.ContainsNormalized(title)
+			if err != nil {
+				return nil, err
+			}
+			if !match {
+				continue
+			}
+		}
 		items = append(items, album)
+		if len(items) == limit {
+			break
+		}
 	}
 	return items, rows.Err()
 }

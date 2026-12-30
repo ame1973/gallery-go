@@ -561,7 +561,7 @@ try {
             `${prefix}-extra-${String(index).padStart(2, '0')}`,
             library,
             `${prefix}-source`,
-            `Paged album ${index}`,
+            index === 30 ? 'Paged album 30 · 旅行 %_&+' : `Paged album ${index}`,
             Date.now(),
             Date.now(),
           );

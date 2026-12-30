@@ -53,6 +53,9 @@ const GroupsPage = lazy(() =>
 const GroupPage = lazy(() =>
   import('../features/groups/GroupsPage').then((module) => ({ default: module.GroupPage })),
 );
+const SearchPage = lazy(() =>
+  import('../features/library/SearchPage').then((module) => ({ default: module.SearchPage })),
+);
 const AlbumsPage = lazy(() =>
   import('../features/library/AlbumsPage').then((module) => ({ default: module.AlbumsPage })),
 );
@@ -141,6 +144,7 @@ export function App() {
               <Route path="/admin/groups" element={<GroupsPage />} />
               <Route path="/admin/access" element={<AccessPage />} />
               <Route path="/admin/groups/:groupId/details" element={<GroupPage />} />
+              <Route path="/search" element={<SearchPage />} />
               <Route path="/albums" element={<AlbumsPage />} />
               <Route path="/albums/:albumId" element={<AlbumPage />} />
               <Route path="/inspect/:mediaId/details" element={<MediaPage />} />
