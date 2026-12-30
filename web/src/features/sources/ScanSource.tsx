@@ -7,7 +7,7 @@ import type { AuthenticatedUser } from '../auth/api';
 import { sessionHintRevision } from '../auth/session-signal';
 import { jobPath } from '../jobs/common';
 import type { Source } from './api';
-import { requestSourceScan } from './scan-api';
+import { requestSourceScan, type ScanMode } from './scan-api';
 
 type Status = 'ready' | 'sending' | 'accepted' | 'uncertain' | 'changed' | 'unavailable';
 const requestDeadline = 15_000;
@@ -21,7 +21,8 @@ export function ScanSource({
 }) {
   const client = useQueryClient();
   const [status, setStatus] = useState<Status>('ready');
-  const [jobID, setJobID] = useState<string | null>(null);
+  const [mode, setMode] = useState<ScanMode>('full');
+  const [job, setJob] = useState<{ id: string; mode: ScanMode } | null>(null);
   const active = useRef(true);
   const sending = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -91,14 +92,14 @@ export function ScanSource({
     });
     try {
       const id = await Promise.race([
-        requestSourceScan(actor, snapshot.id, key, request.signal, isCurrent),
+        requestSourceScan(actor, snapshot.id, key, request.signal, isCurrent, mode),
         interrupted,
       ]);
       if (!isCurrent()) {
         if (active.current) setStatus('changed');
         return;
       }
-      setJobID(id);
+      setJob({ id, mode });
       setStatus('accepted');
     } catch (error) {
       if (!active.current) return;
@@ -124,23 +125,56 @@ export function ScanSource({
     }
   }
 
+  const incremental = mode === 'incremental';
+  const startLabel = incremental ? 'source.scanIncrementalStart' : 'source.scanStart';
+  const repeatLabel = incremental ? 'source.scanIncrementalAgain' : 'source.scanAgain';
   return (
     <section className="job-section" aria-labelledby="source-scan-title">
       <h2 id="source-scan-title">
         <FormattedMessage id="source.scanTitle" />
       </h2>
-      <p>
-        <FormattedMessage id="source.scanDescription" />
+      {permitted &&
+        configured &&
+        (status === 'ready' || status === 'sending' || status === 'accepted') && (
+          <label className="gallery-sort">
+            <span>
+              <FormattedMessage id="source.scanMode" />
+            </span>
+            <select
+              value={mode}
+              disabled={status === 'sending'}
+              aria-describedby="source-scan-help"
+              onChange={(event) =>
+                setMode(event.target.value === 'incremental' ? 'incremental' : 'full')
+              }
+            >
+              <option value="full">
+                <FormattedMessage id="source.scanFull" />
+              </option>
+              <option value="incremental">
+                <FormattedMessage id="source.scanIncremental" />
+              </option>
+            </select>
+          </label>
+        )}
+      <p id="source-scan-help">
+        <FormattedMessage
+          id={incremental ? 'source.scanIncrementalDescription' : 'source.scanDescription'}
+        />
       </p>
       {status === 'sending' ? (
         <button className="button" disabled>
           <FormattedMessage id="source.scanSending" />
         </button>
-      ) : status === 'accepted' && jobID ? (
+      ) : status === 'accepted' && job ? (
         <div>
           <p role="status">
+            <FormattedMessage
+              id={job.mode === 'full' ? 'source.scanFull' : 'source.scanIncremental'}
+            />
+            {' · '}
             <FormattedMessage id="source.scanAccepted" />{' '}
-            <Link to={jobPath(jobID, null, null)}>
+            <Link to={jobPath(job.id, null, null)}>
               <FormattedMessage id="source.scanJob" />
             </Link>
           </p>
@@ -154,7 +188,7 @@ export function ScanSource({
                 className="button button-secondary"
                 onClick={() => void start()}
               >
-                <FormattedMessage id="source.scanAgain" />
+                <FormattedMessage id={mode === job.mode ? repeatLabel : startLabel} />
               </button>
             </>
           ) : (
@@ -190,7 +224,7 @@ export function ScanSource({
         </p>
       ) : (
         <button className="button" onClick={() => void start()}>
-          <FormattedMessage id="source.scanStart" />
+          <FormattedMessage id={startLabel} />
         </button>
       )}
     </section>

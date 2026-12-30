@@ -1,7 +1,7 @@
 # Source configuration and scanning
 
 Administrators can register declared source roots, inspect root reachability and
-request a full scan in the browser. Advanced mapping and safety policies remain
+request a full or incremental scan in the browser. Advanced mapping and safety policies remain
 available through the HTTPS API. They can also [enqueue durable scan intents](jobs.md),
 which the embedded or standalone [native worker](workers.md) can execute. Enabled
 consumers schedule active registrations automatically; later configuration changes
@@ -123,13 +123,19 @@ run a reachability check or scan. On a source detail page, **Check reachability*
 records whether the root and marker are readable and updates the displayed observation.
 A completed check may report `unavailable`; `healthy` does not prove a completed
 inventory, writable image storage, atomic publication, or a generated preview.
-It does not create or modify source files. On an active, configured source,
-**Start full scan** requests a scan for that source only; **View scan job** opens
-the accepted job's details. After acceptance, **Request another full scan** explicitly
-requests another scan from the same page. Check the previous job first: an equivalent
-active request can refer to the same job. The worker still has to execute the job,
-and the result may fail. A source's last healthy observation is not a completed
-inventory.
+It does not create or modify source files.
+
+On an active, configured source, choose **Scan mode**. Use **Full scan** (the
+default) for initial setup and when an upgrade requires a full scan. For routine
+updates choose **Incremental scan**, then **Start incremental scan**. This mode
+still walks and verifies the source and enforces the minimum file count. It can
+index additions and mark absent entries unavailable, but does not advance the
+last full scan time or count as full-scan evidence for quarantine. Neither mode
+modifies originals.
+
+Changing the mode does not submit a request. **View scan job** opens the last
+accepted job, not a guarantee of completion. Check its status before explicitly
+requesting another scan: an equivalent active request may return the same job.
 
 If a scan reports **Failed** and the job page lists issues, select **View scan
 diagnostics** to jump to the affected entries. `INVALID_MEDIA` means the input

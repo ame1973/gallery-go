@@ -8,6 +8,7 @@ import {
   stat,
   symlink,
   unlink,
+  writeFile,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, reopenAdminPage, signIn } from './fixtures';
@@ -743,6 +744,70 @@ isolatedTest(
     expect(recoveredOriginal.status()).toBe(200);
     expect(await recoveredOriginal.body()).toEqual(original);
 
+    // Simulate a new arrival in the disposable fixture without replacing the original.
+    const arrival = join(dirname(sourcePath), 'arrival.png');
+    await writeFile(arrival, original, { flag: 'wx', mode: 0o400 });
+    const addedBefore = await stat(arrival, { bigint: true });
+    await page.goto(`/admin/sources/${source.id}/details`);
+    const mode = page.getByRole('combobox', { name: 'Scan mode' });
+    await expect(mode).toHaveValue('full');
+    await mode.selectOption('incremental');
+    const incrementalResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/v2/admin/scans',
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: 'Start incremental scan' }).press('Enter');
+    const incremental = await incrementalResponse;
+    expect(incremental.status()).toBe(202);
+    expect(incremental.request().postDataJSON()).toEqual({
+      mode: 'incremental',
+      source_id: source.id,
+    });
+    const incrementalJob = (await incremental.json()) as components['schemas']['Job'];
+    expect(incrementalJob.id).not.toBe(recoveryJob.id);
+    await expect(page.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      `/admin/jobs/${incrementalJob.id}/details`,
+    );
+    await expect
+      .poll(
+        async () => {
+          const response = await api.get(`/api/v2/admin/jobs/${incrementalJob.id}`);
+          expect(response.status()).toBe(200);
+          return ((await response.json()) as components['schemas']['Job']).status;
+        },
+        { timeout: 15_000, intervals: [100, 250, 500] },
+      )
+      .toBe('succeeded');
+    const updated = (await (
+      await api.get(`/api/v2/admin/sources/${source.id}`)
+    ).json()) as components['schemas']['Source'];
+    expect(updated.scan_generation).toBeGreaterThan(recovered.scan_generation);
+    expect(recovered.last_full_scan_at).toBeTruthy();
+    expect(updated.last_full_scan_at).toBe(recovered.last_full_scan_at);
+    const refreshed = await request.get(`/api/v2/albums/${albums.items[0]!.id}/media`);
+    expect(refreshed.status()).toBe(200);
+    const current = (await refreshed.json()) as components['schemas']['MediaPage'];
+    expect(current.items).toHaveLength(2);
+    expect(current.items.find((item) => item.file_name === 'photo.png')).toMatchObject({
+      id: mediaID,
+      revision,
+    });
+    expect(current.items.find((item) => item.file_name === 'arrival.png')).toMatchObject({
+      kind: 'image',
+      width: 1,
+      height: 1,
+    });
+    expect((await request.get(ratingPath)).headers().etag).toBe(ratingETag);
+    expect((await request.get(favoritePath)).headers().etag).toBe(favoriteETag);
+    expect(await readFile(arrival)).toEqual(original);
+    expect(await stat(arrival, { bigint: true })).toMatchObject({
+      ino: addedBefore.ino,
+      mode: addedBefore.mode,
+      mtimeNs: addedBefore.mtimeNs,
+    });
     await page.getByRole('link', { name: 'Accounts', exact: true }).click();
     await page.getByRole('link', { name: `View account ${account.user.username}` }).click();
     await page.getByRole('button', { name: 'Revoke original downloads' }).click();

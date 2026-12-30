@@ -3,12 +3,15 @@ import { APIError, sessionSecurityHeaders } from '../auth/api';
 import type { SessionActor } from '../auth/api';
 import { safeID } from '../library/api';
 
+export type ScanMode = import('../../lib/api/schema').components['schemas']['ScanRequest']['mode'];
+
 export async function requestSourceScan(
   actor: SessionActor,
   sourceID: string,
   key: string,
   signal: AbortSignal,
   isCurrent: () => boolean,
+  mode: ScanMode = 'full',
 ) {
   if (!safeID(sourceID) || sourceID.length > 64 || !isCurrent()) {
     throw new APIError('WRITE_CONTEXT_MISMATCH');
@@ -18,7 +21,7 @@ export async function requestSourceScan(
   if (!isCurrent()) throw new APIError('WRITE_CONTEXT_MISMATCH');
   const result = await api.POST('/admin/scans', {
     signal,
-    body: { mode: 'full', source_id: sourceID },
+    body: { mode, source_id: sourceID },
     params: { header: { ...header, 'Idempotency-Key': key } },
   });
   if (result.response.status === 401) {

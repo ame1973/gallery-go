@@ -137,6 +137,50 @@ async function start(fetch: ReturnType<typeof setup>['fetch']) {
 }
 
 describe('source scan controls', () => {
+  it('submits only the chosen mode and keeps the accepted job when changing the next mode', async () => {
+    const app = setup();
+    const mode = await screen.findByRole('combobox', { name: 'Scan mode' });
+    expect(mode).toHaveValue('full');
+    await userEvent.selectOptions(mode, 'incremental');
+    expect(screen.getByText(/still walks this source/)).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Start incremental scan' });
+    const posts = () =>
+      app.fetch.mock.calls.map(([request]) => request).filter((r) => r.method === 'POST');
+    expect(posts()).toHaveLength(0);
+    submit.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(mode).toBeDisabled();
+    expect(await posts()[0]!.clone().json()).toEqual({ mode: 'incremental', source_id: source.id });
+    await app.finishPost(Response.json(job, { status: 202 }));
+    await screen.findByRole('button', { name: 'Request another incremental scan' });
+    await userEvent.selectOptions(mode, 'full');
+    expect(screen.getByRole('link', { name: 'View scan job' })).toHaveAttribute(
+      'href',
+      '/admin/jobs/scan-job/details',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Start full scan' }));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(await posts()[1]!.clone().json()).toEqual({ mode: 'full', source_id: source.id });
+    expect(posts()[1]!.headers.get('Idempotency-Key')).not.toBe(
+      posts()[0]!.headers.get('Idempotency-Key'),
+    );
+    await app.finishPost(Response.json({ ...job, id: 'second' }, { status: 202 }));
+    await screen.findByRole('button', { name: 'Request another full scan' });
+  });
+
+  it('does not submit an incremental scan under a replacement session', async () => {
+    const app = setup();
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: 'Scan mode' }),
+      'incremental',
+    );
+    app.setCSRF({ ...admin, session_id: 'new-session' });
+    await userEvent.click(screen.getByRole('button', { name: 'Start incremental scan' }));
+    await screen.findByText(/The account or source changed/);
+    expect(app.fetch.mock.calls.filter(([request]) => request.method === 'POST')).toHaveLength(0);
+  });
+
   it('queues a single source scan and links to its real job', async () => {
     const app = setup();
     await start(app.fetch);
@@ -274,6 +318,13 @@ describe('source scan controls', () => {
     expect(screen.getByRole('button', { name: '開始完整掃描' })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
     expect(screen.getByRole('button', { name: '开始完整扫描' })).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '扫描模式' }),
+      'incremental',
+    );
+    expect(screen.getByRole('button', { name: '开始增量扫描' })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '语言' }), 'zh-TW');
+    expect(screen.getByRole('button', { name: '開始增量掃描' })).toBeInTheDocument();
   });
 
   it('offers the repeat scan action in both Chinese locales', async () => {
