@@ -383,9 +383,21 @@ async function checkPreviewTab(page, item, display, reader, readerPassword) {
   );
 }
 
-async function checkLoginConflict(reader, secret, detail, item, display) {
+async function checkLoginConflict(reader, secret, detail, album, item, display) {
   const gallery = await newPage();
   const context = gallery.context();
+  const probe = `__Host-gallerygo_session-${'0'.repeat(32)}`;
+  // Keep credential names and values out of assertion output.
+  const cookieState = async () => {
+    const cookies = await context.cookies();
+    return {
+      probe: cookies.some(({ name }) => name === probe),
+      marked: cookies.some(({ name }) => name === '__Host-gallerygo_session-conflict'),
+      credentials: cookies.filter(
+        ({ name }) => name !== probe && /^__Host-gallerygo_session-[a-f0-9]{32}$/.test(name),
+      ).length,
+    };
+  };
   try {
     await login(gallery, reader.username, secret);
     await gallery.goto(detail);
@@ -405,8 +417,9 @@ async function checkLoginConflict(reader, secret, detail, item, display) {
         await context.addCookies([
           {
             url: origin + '/',
-            name: `__Host-gallerygo_session-${'0'.repeat(32)}`,
+            name: probe,
             value: 'probe',
+            expires: Math.ceil(Date.now() / 1000) + 5,
             secure: true,
             httpOnly: true,
             sameSite: 'Lax',
@@ -437,11 +450,26 @@ async function checkLoginConflict(reader, secret, detail, item, display) {
     expect(accepted.status()).toBe(200);
     await expect(image).toHaveCount(0);
     await expect(gallery.getByText(item.file_name, { exact: true })).toHaveCount(0);
+    expect(await cookieState()).toEqual({ probe: true, marked: true, credentials: 1 });
     await denied(gallery, display, 401);
     await denied(gallery, display.split('?')[0], 401);
+
+    // Let Chromium expire only the short-lived probe. The server-issued
+    // credential and denial marker must still be present on the next check.
+    await expect.poll(cookieState, { timeout: 10000 }).toEqual({
+      probe: false,
+      marked: true,
+      credentials: 1,
+    });
     await Promise.all([check(form), link(form, 'Check current session').click()]);
+    await checkHiddenAlbum(gallery, album, item, display, 401);
+    await Promise.all([check(gallery), gallery.goto(detail)]);
+    await expect(image).toHaveCount(0);
+    await expect(gallery.getByText(item.file_name, { exact: true })).toHaveCount(0);
     expect(writes).toEqual(['/api/v2/auth/login']);
-    console.log(`PASS (${device}): sign-in conflict, gallery closure and protected display denial`);
+    console.log(
+      `PASS (${device}): conflict marker kept gallery and media blocked after probe expiry`,
+    );
   } finally {
     await context.close();
   }
@@ -869,7 +897,7 @@ async function run() {
   await retryMissingDisplay(regular, items.at(-1), paths.at(-1));
   if (!mixed) {
     await checkReaderRevocation(regular, reader, secret, items.at(-1), paths.at(-1));
-    await checkLoginConflict(reader, secret, regular.url(), items.at(-1), paths.at(-1));
+    await checkLoginConflict(reader, secret, regular.url(), album, items.at(-1), paths.at(-1));
     await browseChinese(regular, album, items, paths);
     await checkLoginReplacement(reader, secret, updated, album, items);
   }

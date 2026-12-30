@@ -330,9 +330,14 @@ the fixture adds a synthetic invalid cookie to that isolated browser context.
 Both tabs must receive a real `401` conflict and show recovery instructions
 without a password form. The gallery removes the image and filename. GET, HEAD,
 Range and conditional reads of the display URL, with and without page identity
-parameters, must return `401` without `ETag` or `Content-Range`. An explicit
-session recheck must not repeat the login. This tests a known conflict, not the
-timing of two real cookie issuances.
+parameters, must return `401` without `ETag` or `Content-Range`.
+
+The browser then expires the short-lived test cookie naturally. With one
+credential and the server's conflict marker still present, an explicit session
+check and reopening the image page must remain blocked without a second login
+submission. Album and media metadata, the display and the original must still
+return `401`. This tests an observed conflict with a retained marker, not the
+timing of two real cookie issuances or loss of the marker itself.
 
 To repeat the browser check with mixed input, use `--browser-mixed` instead of
 `--browser`. A corrupt JPEG and an unsupported BigTIFF header must produce a
