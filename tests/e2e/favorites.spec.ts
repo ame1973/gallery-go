@@ -117,6 +117,26 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
       version: 2,
     });
     expect(changed.updated_at).not.toBeNull();
+    await page.goto('/albums?sort=name_asc');
+    const filter = page.getByRole('combobox', { name: 'Favorite status' });
+    const card = page.locator(`a.gallery-card[href="/albums/${albumID}"]`);
+    await filter.selectOption('false');
+    await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await filter.selectOption('true');
+    await expect(card).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Sort albums' })).toHaveValue('name_asc');
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await expect(
+      page.getByRole('heading', { name: publicBefore.title, exact: true }),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'Back to albums' }).click();
+    await expect(filter).toHaveValue('true');
+    await expect(card).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+      false,
+    );
     const adminChanged = await api.put(path, {
       headers: {
         ...headers,
@@ -162,6 +182,11 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
     expect(replay.status()).toBe(200);
     expect(await replay.json()).toEqual(changed);
     expect(await (await context.request.get(path)).json()).toEqual(cleared);
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await filter.selectOption('false');
+    await expect(card).toBeVisible();
     expect(
       (
         await context.request.put(path, {
@@ -181,6 +206,8 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
     expect(recreatedResponse.status()).toBe(200);
     const recreated = (await recreatedResponse.json()) as components['schemas']['AlbumFavorite'];
     expect(recreated).toMatchObject({ favorited: true, version: 4 });
+    await filter.selectOption('true');
+    await expect(card).toBeVisible();
     expect(await (await context.request.get(publicPath)).json()).toEqual(publicBefore);
     expect(await (await context.request.get('/api/v2/auth/me')).json()).toEqual(meBefore);
     expect((await context.request.get(`/api/v2/media/${prefix}-media/original`)).status()).toBe(
@@ -196,6 +223,10 @@ test('HTTPS favorites keep private revisions through replay, clear, revoke and a
       ).status(),
     ).toBe(200);
     expect((await context.request.get(path)).status()).toBe(404);
+    await page.reload();
+    await expect(filter).toHaveValue('true');
+    await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+    await expect(card).toHaveCount(0);
     const stale = await context.request.put(path, { headers: firstHeaders, data: {} });
     expect(stale.status()).toBe(403);
     expect(await stale.json()).toMatchObject({ code: 'CSRF_REJECTED' });

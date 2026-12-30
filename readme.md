@@ -151,7 +151,8 @@ and signs out other sessions. The language selector supports English, Traditiona
 Chinese, and Simplified Chinese. `/status` remains available without signing in.
 
 Open `/albums` or choose **Albums** from the account page to browse currently
-visible albums, select a supported order, and move through bounded server pages.
+visible albums, filter by [favorite status](docs/favorites.md#in-the-album-browser),
+select a supported order, and move through bounded server pages.
 Open an album to see its media items and any ready, session-protected image
 previews. Choose an item to inspect its indexed dimensions, codec, capture time,
 orientation, and available timing information. Unknown values remain unknown;

@@ -183,6 +183,75 @@ describe('album browsing', () => {
     expect(last.searchParams.has('cursor')).toBe(false);
   });
 
+  it('filters personal favorites before pagination and restarts when either choice changes', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (!url.pathname.endsWith('/albums')) return problem(404, 'NOT_FOUND');
+      calls.push(url);
+      const next = url.searchParams.has('cursor') ? null : 'opaque';
+      return Response.json({
+        items: [{ ...album, cover_media_id: null }],
+        next_cursor: next,
+        has_more: !!next,
+      });
+    });
+    renderPage('/albums?sort=latest&cursor=old');
+    await screen.findByRole('link', { name: /A family trip/ });
+    const filter = screen.getByRole('combobox', { name: 'Favorite status' });
+    await userEvent.selectOptions(filter, 'true');
+    const next = await screen.findByRole('link', { name: 'Next page' });
+    expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+      limit: '30',
+      sort: 'latest',
+      favorite: 'true',
+    });
+    await userEvent.click(next);
+    expect(await screen.findByRole('link', { name: 'First page' })).toHaveAttribute(
+      'href',
+      '/albums?sort=latest&favorite=true',
+    );
+    expect(calls.at(-1)!.searchParams.get('cursor')).toBe('opaque');
+    expect(calls.at(-1)!.searchParams.get('favorite')).toBe('true');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort albums' }), 'popular');
+    await screen.findByRole('link', { name: 'Next page' });
+    expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+      limit: '30',
+      sort: 'popular',
+      favorite: 'true',
+    });
+    await userEvent.selectOptions(filter, 'false');
+    await waitFor(() => expect(calls.at(-1)!.searchParams.get('favorite')).toBe('false'));
+    await userEvent.selectOptions(filter, '');
+    await waitFor(() =>
+      expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+        limit: '30',
+        sort: 'popular',
+      }),
+    );
+  });
+
+  it('shows a localized way back to all albums when the favorite filter is empty', async () => {
+    installFetch((url) =>
+      url.pathname.endsWith('/auth/me')
+        ? Response.json(user)
+        : Response.json({ items: [], next_cursor: null, has_more: false }),
+    );
+    renderPage('/albums?sort=latest&favorite=true');
+    expect(await screen.findByText('No albums on this page match your filter.')).toBeVisible();
+    expect(screen.queryByText(/Ask your administrator/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show all albums' })).toHaveAttribute(
+      'href',
+      '/albums?sort=latest',
+    );
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh-TW');
+    expect(screen.getByRole('combobox', { name: '收藏狀態' })).toHaveValue('true');
+    expect(screen.getByRole('link', { name: '顯示全部相簿' })).toBeVisible();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '語言' }), 'zh-CN');
+    expect(screen.getByRole('combobox', { name: '收藏状态' })).toHaveValue('true');
+    expect(screen.getByRole('link', { name: '显示全部相册' })).toBeVisible();
+  });
+
   it('hides previously authorized album information if media access is revoked', async () => {
     let finishMedia!: (response: Response) => void;
     installFetch((url) => {
@@ -229,7 +298,11 @@ describe('album browsing', () => {
     '/albums?sort=',
     '/albums?sort=unknown',
     '/albums?cursor=one&cursor=two',
-    '/albums?favorite=true',
+    '/albums?favorite=',
+    '/albums?favorite=True',
+    '/albums?favorite=0',
+    '/albums?favorite=true&favorite=false',
+    '/albums?favorite=true&user_id=another',
   ])('rejects unsupported or ambiguous page parameters: %s', async (path) => {
     const fetch = installFetch((url) =>
       url.pathname.endsWith('/auth/me') ? Response.json(user) : problem(400, 'INVALID_CURSOR'),

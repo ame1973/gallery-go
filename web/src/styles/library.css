@@ -45,6 +45,17 @@
   max-width: 55ch;
 }
 
+.gallery-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  max-width: 100%;
+}
+
+.gallery-controls .gallery-sort {
+  flex: 1 1 12rem;
+}
+
 .gallery-sort {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

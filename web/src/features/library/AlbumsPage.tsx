@@ -5,7 +5,7 @@ import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
 import { listAlbums } from './api';
-import type { AlbumSort } from './api';
+import { albumSelection, sorts } from './album-selection';
 import {
   GalleryLoading,
   LibraryNavigation,
@@ -16,36 +16,17 @@ import {
 } from './common';
 import { Preview } from './Preview';
 
-const sorts: { value: AlbumSort | ''; label: string }[] = [
-  { value: '', label: 'library.sortId' },
-  { value: 'latest', label: 'library.sortLatest' },
-  { value: 'oldest', label: 'library.sortOldest' },
-  { value: 'name_asc', label: 'library.sortNameAsc' },
-  { value: 'name_desc', label: 'library.sortNameDesc' },
-  { value: 'popular', label: 'library.sortPopular' },
-  { value: 'top_rated', label: 'library.sortRating' },
-];
-
 export function AlbumsPage() {
   const user = useOutletContext<User>();
   const intl = useIntl();
   const location = useLocation();
   const [search, setSearch] = useSearchParams();
-  const sort = search.get('sort') ?? '';
-  const cursor = search.get('cursor');
+  const { selected, favorite, cursor, valid } = albumSelection(search);
   const main = usePageFocus(cursor);
-  const valid =
-    [...search.keys()].every((key) => key === 'sort' || key === 'cursor') &&
-    sorts.some((option) => option.value === sort) &&
-    search.getAll('sort').length <= 1 &&
-    (!search.has('sort') || sort !== '') &&
-    search.getAll('cursor').length <= 1 &&
-    (cursor === null || (cursor.length > 0 && cursor.length <= 8192));
-  const selected = sorts.find((option) => option.value === sort)?.value ?? '';
   const masked = useSessionMasked();
   const query = useQuery({
-    queryKey: [user.id, user.scope_id, 'albums', selected, cursor],
-    queryFn: ({ signal }) => listAlbums(user, selected, cursor, signal),
+    queryKey: [user.id, user.scope_id, 'albums', selected, favorite, cursor],
+    queryFn: ({ signal }) => listAlbums(user, selected, favorite, cursor, signal),
     enabled: !masked && valid,
     staleTime: 0,
     gcTime: 0,
@@ -56,6 +37,14 @@ export function AlbumsPage() {
   useRevalidateReadIdentity(query.error);
   const firstParams = new URLSearchParams();
   if (selected) firstParams.set('sort', selected);
+  const all = `/albums${firstParams.size ? `?${firstParams}` : ''}`;
+  if (favorite !== undefined) firstParams.set('favorite', String(favorite));
+  function changeSelection(key: 'sort' | 'favorite', value: string) {
+    const params = new URLSearchParams(firstParams);
+    if (value) params.set(key, value);
+    else params.delete(key);
+    setSearch(params);
+  }
   const first = `/albums${firstParams.size ? `?${firstParams}` : ''}`;
   const nextParams = new URLSearchParams(firstParams);
   if (query.data?.next_cursor) nextParams.set('cursor', query.data.next_cursor);
@@ -72,25 +61,36 @@ export function AlbumsPage() {
             <FormattedMessage id="library.description" />
           </p>
         </div>
-        <label className="gallery-sort">
-          <span>
-            <FormattedMessage id="library.sort" />
-          </span>
-          <select
-            value={selected}
-            onChange={(event) => {
-              const value =
-                sorts.find((option) => option.value === event.target.value)?.value ?? '';
-              setSearch(value ? { sort: value } : {});
-            }}
-          >
-            {sorts.map((option) => (
-              <option key={option.value} value={option.value}>
-                {intl.formatMessage({ id: option.label })}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="gallery-controls">
+          <label className="gallery-sort">
+            <span>
+              <FormattedMessage id="library.favoriteStatus" />
+            </span>
+            <select
+              value={favorite?.toString() ?? ''}
+              onChange={(event) => changeSelection('favorite', event.target.value)}
+            >
+              <option value="">{intl.formatMessage({ id: 'library.allAlbums' })}</option>
+              <option value="true">{intl.formatMessage({ id: 'library.favorites' })}</option>
+              <option value="false">{intl.formatMessage({ id: 'library.notFavorites' })}</option>
+            </select>
+          </label>
+          <label className="gallery-sort">
+            <span>
+              <FormattedMessage id="library.sort" />
+            </span>
+            <select
+              value={selected}
+              onChange={(event) => changeSelection('sort', event.target.value)}
+            >
+              {sorts.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {intl.formatMessage({ id: option.label })}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
       {!valid ? (
         <PageError error={new APIError('INVALID_CURSOR')} onRetry={() => {}} first="/albums" />
@@ -103,12 +103,20 @@ export function AlbumsPage() {
           {query.data.items.length === 0 ? (
             <div className="gallery-message">
               <p>
-                <FormattedMessage id="library.noAlbums" />
+                <FormattedMessage
+                  id={favorite === undefined ? 'library.noAlbums' : 'library.noMatches'}
+                />
               </p>
-              {!cursor && (
-                <p>
-                  <FormattedMessage id="library.noAlbumsHelp" />
-                </p>
+              {favorite !== undefined ? (
+                <Link to={all}>
+                  <FormattedMessage id="library.showAll" />
+                </Link>
+              ) : (
+                !cursor && (
+                  <p>
+                    <FormattedMessage id="library.noAlbumsHelp" />
+                  </p>
+                )
               )}
             </div>
           ) : (

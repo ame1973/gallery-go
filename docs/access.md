@@ -24,14 +24,16 @@ the unresolved delayed-cookie issue are described in [media browsing](media.md#i
 Only near-viewport cards request ready preview metadata. The browser selects a
 bounded image variant and constructs the documented same-origin protected content
 route; it never opens a source path, substitutes an original download, or treats
-an unavailable preview as proof that a source is absent. With the normal renderer
-still under development most fresh installations have no ready previews. The
-browser keeps request data only in account/scope-keyed memory and hides a failed
+an unavailable preview as proof that a source is absent. JPEG and PNG preview generation
+is opt-in and requires the [source-local storage layout](../deploy/readme.md).
+The browser keeps request data only in account/scope-keyed memory and hides a failed
 request's previous results; all server authorization remains authoritative. On an
 album detail, the online personal rating controls and shared average use the separate
 [rating rules](ratings.md). Opening the album detail does not yet record an explicit
-view. Full home recommendations, metadata filters, favorite controls, full-size
-media viewing and offline mode are separate unfinished features.
+view. The [favorite status filter](favorites.md#in-the-album-browser) uses only
+the current account's memberships. Full home recommendations, other metadata
+filters, editing favorites, full-size media viewing and offline mode are separate
+unfinished features.
 
 ## Library administration screen
 

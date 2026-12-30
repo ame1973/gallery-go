@@ -33,13 +33,21 @@ function failure(result: Failure): never {
 export async function listAlbums(
   actor: ReadActor,
   sort: AlbumSort | '',
+  favorite: boolean | undefined,
   cursor: string | null,
   signal: AbortSignal,
 ) {
   const result = await api.GET('/albums', {
     signal,
     headers: identityHeaders(actor),
-    params: { query: { limit: 30, ...(sort && { sort }), ...(cursor && { cursor }) } },
+    params: {
+      query: {
+        limit: 30,
+        ...(sort && { sort }),
+        ...(favorite !== undefined && { favorite }),
+        ...(cursor && { cursor }),
+      },
+    },
   });
   if (!result.data) return failure(result);
   checkReadEcho(result.response, actor);

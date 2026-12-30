@@ -7,6 +7,19 @@ collection, across an owned collection subtree or in default/unfiled. Personal
 collections can be created, listed, renamed and explicitly deleted with a two-step
 choice. Hierarchy UI and offline operation replay remain separate required features.
 
+## In the album browser
+
+Open **Albums → Favorite status**. Choose **Favorites** to see your visible
+favorites across all collections, including unfiled albums, or **Not favorited**
+for visible albums you have cleared or never favorited. **All albums** removes
+the filter. These choices do not change your favorites or grant access.
+
+The server applies your selection before pagination. Changing the filter keeps
+the sort order and starts at the first page. Changing the order keeps the filter.
+**Back to albums** returns to the same selection and page. If access changes,
+start again at the first page. Editing favorites and collections still uses the
+API below.
+
 ## Read your state
 
 `GET /favorites/{album_id}` returns an opaque strong `ETag` and:

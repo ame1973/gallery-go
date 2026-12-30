@@ -5,6 +5,7 @@ import { Link, NavLink, useOutletContext } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { safeID } from './api';
+import { albumSelection } from './album-selection';
 
 export function validCursorSearch(search: URLSearchParams) {
   const cursor = search.get('cursor');
@@ -61,17 +62,7 @@ export function albumListBack(from: unknown) {
   const question = from.indexOf('?');
   const path = question < 0 ? from : from.slice(0, question);
   const search = new URLSearchParams(question < 0 ? '' : from.slice(question + 1));
-  const sort = search.get('sort');
-  const cursor = search.get('cursor');
-  const valid =
-    path === '/albums' &&
-    [...search.keys()].every((key) => key === 'sort' || key === 'cursor') &&
-    search.getAll('sort').length <= 1 &&
-    (sort === null ||
-      ['latest', 'oldest', 'name_asc', 'name_desc', 'popular', 'top_rated'].includes(sort)) &&
-    search.getAll('cursor').length <= 1 &&
-    (cursor === null || (cursor.length > 0 && cursor.length <= 8192));
-  return valid ? from : '/albums';
+  return path === '/albums' && albumSelection(search).valid ? from : '/albums';
 }
 
 export function LibraryNavigation() {
