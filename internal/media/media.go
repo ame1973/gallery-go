@@ -108,6 +108,19 @@ func scanMedia(row interface{ Scan(...any) error }) (Metadata, error) {
 
 func baseName(name string) string { return path.Base(strings.ReplaceAll(name, `\`, "/")) }
 
+// SearchFilenames matches only the basename projected by scanMedia. The separate
+// filename index can lag or include path components from historical rows.
+func (s *Service) SearchFilenames(ctx context.Context, current auth.Session, text, after string, limit int) ([]Metadata, error) {
+	tx, viewer, err := s.readTx(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	return access.SearchVisiblePage(ctx, text, limit, func(bound int) (*sql.Rows, error) {
+		return tx.QueryContext(ctx, mediaSelect+` WHERE `+access.MediaVisible+` AND m.id>? ORDER BY m.id LIMIT ?`, viewer.ID, after, bound)
+	}, scanMedia, func(item Metadata) string { return item.FileName })
+}
+
 func (s *Service) Get(ctx context.Context, current auth.Session, id string) (Metadata, error) {
 	tx, viewer, err := s.readTx(ctx, current)
 	if err != nil {

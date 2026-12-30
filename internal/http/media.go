@@ -20,6 +20,33 @@ import (
 
 type mediaHandler struct{ service *media.Service }
 
+func (h mediaHandler) search(w http.ResponseWriter, r *http.Request) {
+	page, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	if page.cursor.Position != "" || (page.query.Has("cursor") && page.query.Get("cursor") == "") {
+		problem(w, 400, "INVALID_CURSOR", "Use a valid media search continuation.")
+		return
+	}
+	for key := range page.query {
+		if key != "limit" && key != "cursor" && key != "filename_contains" {
+			problem(w, 400, "INVALID_FILTER", "Use filename_contains with optional limit and cursor.")
+			return
+		}
+	}
+	if len(page.query["filename_contains"]) != 1 || page.query.Get("filename_contains") == "" {
+		problem(w, 400, "INVALID_FILTER", "Supply one nonempty filename_contains literal.")
+		return
+	}
+	items, err := h.service.SearchFilenames(r.Context(), currentSession(r), page.query.Get("filename_contains"), page.cursor.After, page.limit+1)
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	writePage(w, page, items, func(item media.Metadata) string { return item.ID })
+}
+
 func (h mediaHandler) get(w http.ResponseWriter, r *http.Request) {
 	item, err := h.service.Get(r.Context(), currentSession(r), r.PathValue("media_id"))
 	if err != nil {

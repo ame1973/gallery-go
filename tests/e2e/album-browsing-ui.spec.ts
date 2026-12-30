@@ -39,6 +39,16 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
   await searchLink.click();
   await search('Real PNG');
   await expect(page.getByText('No matching albums.')).toBeVisible();
+  const findFile = async () => {
+    await searchLink.click();
+    await page.getByRole('combobox', { name: 'Search in' }).selectOption('files');
+    const input = page.getByRole('searchbox', { name: 'Filename' });
+    await input.fill('ＦＩＸＴＵＲＥ.png');
+    await input.press('Enter');
+    expect(new URL(page.url()).search).toBe('');
+  };
+  await findFile();
+  await expect(page.getByText('No matching files.')).toBeVisible();
   await page.getByRole('link', { name: 'Albums', exact: true }).click();
   const created = await api.post('/api/v2/admin/groups', {
     headers: { ...headers, 'Idempotency-Key': randomUUID() },
@@ -87,6 +97,12 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     await expect(page.getByRole('searchbox')).toHaveValue('');
     await search('png');
     await expect(card.locator('img')).toBeVisible();
+    await findFile();
+    const match = page.getByRole('link', { name: 'View fixture.png details' });
+    await expect(match.locator('img')).toBeVisible();
+    await match.press('Enter');
+    await expect(page.getByRole('heading', { name: 'fixture.png' })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Preview of fixture.png' })).toBeVisible();
     await page.getByRole('link', { name: 'Albums', exact: true }).click();
     await expect(card).toBeVisible();
     const url = `/api/v2/media/${prefix}-media/variants/${prefix}-media-variant/content`;
@@ -224,6 +240,8 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     ).toBeVisible();
     await expect(page.getByText('Real PNG fixture')).toHaveCount(0);
     expect((await page.request.get(url)).status()).toBe(404);
+    await findFile();
+    await expect(page.getByText('No matching files.')).toBeVisible();
     expect(requests.some((entry) => new URL(entry).pathname.endsWith('/original'))).toBe(false);
     expect(scriptErrors).toEqual([]);
   } finally {

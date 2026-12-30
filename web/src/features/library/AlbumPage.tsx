@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FormattedMessage, useIntl } from 'react-intl';
+import { FormattedMessage } from 'react-intl';
 import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
@@ -17,13 +17,12 @@ import {
   usePageFocus,
   useRevalidateReadIdentity,
 } from './common';
-import { Preview } from './Preview';
+import { MediaGrid } from './MediaGrid';
 import { FavoriteEditor } from './FavoriteEditor';
 import { RatingEditor } from './RatingEditor';
 
 export function AlbumPage() {
   const user = useOutletContext<AuthenticatedUser>();
-  const intl = useIntl();
   const { albumId = '' } = useParams();
   const [search] = useSearchParams();
   const location = useLocation();
@@ -234,37 +233,15 @@ export function AlbumPage() {
                   </p>
                 </div>
               ) : (
-                <ul className="gallery-grid">
-                  {media.data.items.map((item) => (
-                    <li key={item.id}>
-                      <Link
-                        className="gallery-card gallery-media"
-                        to={`/inspect/${encodeURIComponent(item.id)}/details`}
-                        state={{
-                          from: location.pathname + location.search,
-                          albumFrom: back,
-                          ...(personBack && { peopleFrom: peopleBack }),
-                        }}
-                        aria-label={intl.formatMessage(
-                          { id: 'media.open' },
-                          { name: item.file_name },
-                        )}
-                      >
-                        <Preview
-                          key={`${user.scope_id}:${item.id}`}
-                          mediaID={item.id}
-                          user={user}
-                        />
-                        <strong>{item.file_name}</strong>
-                        <span>
-                          <FormattedMessage
-                            id={item.kind === 'video' ? 'library.video' : 'library.image'}
-                          />
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <MediaGrid
+                  user={user}
+                  items={media.data.items}
+                  origin={{
+                    from: location.pathname + location.search,
+                    albumFrom: back,
+                    ...(personBack && { peopleFrom: peopleBack }),
+                  }}
+                />
               )}
               <PageNavigation first={first} next={next} cursor={cursor} state={albumState} />
             </>

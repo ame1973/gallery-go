@@ -93,6 +93,7 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
     if (
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/albums') ||
+        url.pathname === '/api/v2/media' ||
         url.pathname.startsWith('/api/v2/media/') ||
         url.pathname.startsWith('/api/v2/favorite-collections/')) &&
       response.ok
@@ -111,6 +112,40 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
 afterEach(() => {
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
+});
+
+describe('filename search', () => {
+  it('opens a result by media ID, never by filename, and sends the same literal on continuation', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/variants'))
+        return Response.json({ items: [], has_more: false, next_cursor: null });
+      calls.push(url);
+      const first = !url.searchParams.has('cursor');
+      return Response.json({
+        items: first ? [{ ...media, file_name: '夏 %_&+.png' }] : [],
+        has_more: first,
+        next_cursor: first ? 'more' : null,
+      });
+    });
+    renderPage('/search');
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: 'Search in' }),
+      'files',
+    );
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Filename' }), '夏 %_&+{Enter}');
+    expect(await screen.findByRole('link', { name: 'View 夏 %_&+.png details' })).toHaveAttribute(
+      'href',
+      '/inspect/media-one/details',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('No matching files.');
+    expect(calls.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+      ['/api/v2/media', { filename_contains: '夏 %_&+', limit: '30' }],
+      ['/api/v2/media', { filename_contains: '夏 %_&+', limit: '30', cursor: 'more' }],
+    ]);
+  });
 });
 
 describe('tag search', () => {

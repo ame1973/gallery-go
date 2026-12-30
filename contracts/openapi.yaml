@@ -1817,6 +1817,28 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MediaPage' }
         default: { $ref: '#/components/responses/Problem' }
+  /media:
+    get:
+      operationId: searchMedia
+      summary: Find visible media by filename
+      description: Search current authorized metadata in ascending media-ID order. Only the public basename including extension is matched, not directories, stored paths or stale background index entries. Check up to 4096 visible candidates before result pagination. If more are needed to establish the page and has_more, return 422 SEARCH_LIMIT without partial results. This is not a filesystem probe or a grant to download originals. Keep the exact input for continuations.
+      tags: [Media]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - name: filename_contains
+          in: query
+          required: true
+          description: One nonblank literal substring, 1–256 UTF-8 bytes without NUL. Apply gallerygo-search-v2-u15 normalization (NFKC, full case folding, NFKC and whitespace trimming) to both sides. Punctuation is literal.
+          schema: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        '200':
+          description: Bounded page of visible media metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaPage' }
+        default: { $ref: '#/components/responses/Problem' }
   /media/{media_id}:
     get:
       operationId: getMedia

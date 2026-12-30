@@ -1,8 +1,9 @@
 # Shared search text profile
 
-[Online album title search](access.md#album-title-search) uses this profile and
-literal verification on current SQL-authorized album titles. It does not query
-the private filename projection or provide offline search. A normalized string
+[Album title](access.md#album-title-search), [person name](people.md#search-by-name),
+[tag](tags.md#find-albums-by-tag) and [filename](media.md#filename-search) searches
+use this profile on current SQL-authorized metadata. They do not query the private
+filename projection or provide offline search. A normalized string
 or token is never an authorization grant.
 
 ## Profile `gallerygo-search-v2-u15`
@@ -134,7 +135,7 @@ IDs stop the batch rather than being skipped. The caller must roll back on error
 must apply any job lease and progress fences in the same transaction. Inserts and
 identity changes behind the cursor rely on migration `0034`'s markers. A completed
 scan only means enumeration reached the end: documents may still be missing or stale,
-and no filename search reader exists. `make search-backfill-load` measures synthetic
+and filename search still reads live, authorized metadata instead. `make search-backfill-load` measures synthetic
 100,000-row marker scheduling three times under the race detector; it does not test a
 worker, authorization, a search endpoint or the product P95 target.
 

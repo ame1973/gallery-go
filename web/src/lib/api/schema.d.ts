@@ -1411,6 +1411,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find visible media by filename
+         * @description Search current authorized metadata in ascending media-ID order. Only the public basename including extension is matched, not directories, stored paths or stale background index entries. Check up to 4096 visible candidates before result pagination. If more are needed to establish the page and has_more, return 422 SEARCH_LIMIT without partial results. This is not a filesystem probe or a grant to download originals. Keep the exact input for continuations.
+         */
+        get: operations["searchMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{media_id}": {
         parameters: {
             query?: never;
@@ -5141,6 +5161,33 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Bounded SQL-authorized indexed media page, not a source availability or offline snapshot guarantee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    searchMedia: {
+        parameters: {
+            query: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque keyset cursor bound to the current account scope, collection, and canonical filter/sort parameters. Account-policy or filter changes invalidate old cursors. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description One nonblank literal substring, 1–256 UTF-8 bytes without NUL. Apply gallerygo-search-v2-u15 normalization (NFKC, full case folding, NFKC and whitespace trimming) to both sides. Punctuation is literal. */
+                filename_contains: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded page of visible media metadata. */
             200: {
                 headers: {
                     [name: string]: unknown;

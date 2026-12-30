@@ -48,6 +48,24 @@ Original download also requires the actual account's `download_original:true`,
 is hidden as 404. Anonymous, expired, disabled, and revoked sessions receive 401.
 The server rechecks these conditions before GET, HEAD, Range, or a conditional 304.
 
+## Filename search
+
+Choose **Search** → **Files** to find visible media across albums. Enter part of a
+filename or an extension, such as `旅行` or `.png`. Open a result for its current
+media details. There is no original download or filesystem probe in this search.
+
+`GET /api/v2/media?filename_contains=旅行` requires one nonblank literal (1–256
+UTF-8 bytes, no NUL) and accepts `limit` and `cursor`. The server applies the
+[shared normalization rules](search-normalization.md) only to the basename shown
+in the media card. Neither directory names nor stale or missing background search
+documents determine the result. The current authorized database snapshot is the
+source of truth, not changes on disk since the last scan.
+
+Results use ascending media ID order, default 30 and maximum 100 per page. Keep
+the exact query on continuation. If checking 4,096 visible media rows cannot
+establish the page and `has_more`, the request fails with `422 SEARCH_LIMIT`
+without partial results. Keep API query strings out of logs.
+
 ## In the gallery browser
 
 Choose a media item from an album, or open `/inspect/{media_id}/details` while signed in, to
