@@ -157,7 +157,8 @@ Open an album to see its media items and any ready, session-protected image
 previews. Choose **Add to favorites** to save an unfiled favorite, or **Remove
 from favorites** to clear it and any collection assignment for your account.
 Choose [**Collections**](docs/favorites.md#your-collections) to list or create
-personal top-level folders. Creating a folder does not move existing favorites.
+personal top-level folders. On a favorited album, choose **Move favorite**,
+select a folder or **Unfiled**, then choose **Save move**.
 Choose an item to inspect its indexed dimensions, codec, capture time,
 orientation, and available timing information. Unknown values remain unknown;
 previews are limited to the current revision and never substitute an original.
@@ -175,9 +176,8 @@ or open `/people` to browse visible indexed people and their authorized same-sou
 albums, with separate bounded pages and retained back links. Equal names do not merge
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
 Opening a detail page does not yet record a view. Full-screen viewing, playback,
-moving favorites between collections in the browser, home recommendations,
-search, and offline downloads remain
-under development. A [versioned shared search text profile](docs/search-normalization.md)
+renaming and deleting collections in the browser, home recommendations,
+search, and offline downloads remain under development. A [versioned shared search text profile](docs/search-normalization.md)
 is available to future index implementations; it does not provide search access.
 
 Run bootstrap only once on a fresh installation. Subsequent launches need only

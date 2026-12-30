@@ -198,9 +198,96 @@ describe('personal favorite actions', () => {
     }
   });
 
+  it('pages through destinations without writing and retries the exact selected assignment', async () => {
+    const writes: Request[] = [];
+    const folder = { id: 'trips', name: 'Trips', parent_id: null };
+    const fetch = installFetch(path, 'valid', (req, url) => {
+      if (url === '/api/v2/favorite-collections') {
+        const next = new URL(req.url).searchParams.get('cursor');
+        return response(
+          next
+            ? { ...emptyPage, items: [folder] }
+            : {
+                items: [{ ...folder, id: 'one', name: 'Other' }],
+                has_more: true,
+                next_cursor: 'next',
+              },
+          'valid',
+        );
+      }
+      if (url === '/api/v2/favorite-collections/trips') return response(folder, 'valid');
+      if (url !== path) return;
+      const moved = { ...value, collection_id: folder.id, version: 3 };
+      if (req.method === 'GET')
+        return response(writes.length ? moved : value, 'valid', {
+          ETag: writes.length ? '"moved"' : '"initial"',
+        });
+      writes.push(req.clone());
+      if (writes.length === 1) throw new Error('Lost response');
+      return Response.json(moved);
+    });
+    renderPage('/albums/album-b');
+    await userEvent.click(await screen.findByRole('button', { name: 'Move favorite' }));
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: 'Destination' }),
+      'Other',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Next collections' }));
+    await screen.findByRole('option', { name: 'Trips' });
+    expect(screen.getByRole('button', { name: 'Save move' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Destination' }), 'Trips');
+    expect(writes).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Save move' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry favorite request' }));
+    expect(await screen.findByText('Trips')).toBeVisible();
+    expect(writes).toHaveLength(2);
+    for (const req of writes) {
+      expect(req.method).toBe('PUT');
+      expect(req.headers.get('If-Match')).toBe('"initial"');
+      expect(req.headers.get('Idempotency-Key')).toBe(writes[0]!.headers.get('Idempotency-Key'));
+      expect(await req.json()).toEqual({ collection_id: 'trips' });
+    }
+    const reads = fetch.mock.calls
+      .map(([req]) => req)
+      .filter((req) => req.url.includes('favorite-collections'));
+    expect(reads).toHaveLength(3);
+    for (const req of reads)
+      expect(req.headers.get('X-GalleryGo-Expected-Scope')).toBe(user.scope_id);
+  });
+
+  it.each(['list', 'current'])(
+    'hides the album on a mismatched %s collection echo',
+    async (target) => {
+      const fetch = installFetch(path, 'valid', (_, url) => {
+        if (url === path)
+          return response(
+            { ...value, collection_id: target === 'current' ? 'one' : null },
+            'valid',
+            { ETag: '"personal"' },
+          );
+        const folder = { id: 'one', name: 'Private folder', parent_id: null };
+        if (url.startsWith('/api/v2/favorite-collections'))
+          return response(
+            target === 'list' ? { ...emptyPage, items: [folder] } : folder,
+            'wrong-user',
+          );
+      });
+      renderPage('/albums/album-b');
+      if (target === 'list')
+        await userEvent.click(await screen.findByRole('button', { name: 'Move favorite' }));
+      await waitFor(() => expect(screen.queryByText(album.title)).not.toBeInTheDocument());
+      await screen.findByRole('alert');
+      expect(screen.queryByText('Private folder')).not.toBeInTheDocument();
+      expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+      expect(fetch.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+    },
+  );
+
   it('warns about the collection and hides private data on denied removal', async () => {
     const writes: Request[] = [];
     installFetch(path, 'valid', (req, url) => {
+      if (url === '/api/v2/favorite-collections/trips')
+        return response({ id: 'trips', name: 'Trips', parent_id: null }, 'valid');
       if (url !== path) return;
       if (req.method === 'GET')
         return response({ ...value, collection_id: 'trips' }, 'valid', { ETag: '"filed"' });

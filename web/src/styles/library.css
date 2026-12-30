@@ -270,6 +270,17 @@
   margin-bottom: 1rem;
 }
 
+.favorite-placement {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.favorite-placement .gallery-sort {
+  flex: 1 1 15rem;
+  max-width: min(100%, 28rem);
+}
+
 .rating-panel {
   max-width: 55ch;
   margin-bottom: 2rem;

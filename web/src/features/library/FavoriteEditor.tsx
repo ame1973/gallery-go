@@ -3,6 +3,7 @@ import { FormattedMessage } from 'react-intl';
 import type { APIError, AuthenticatedUser } from '../auth/api';
 import { saveFavorite } from './api';
 import type { FavoriteSnapshot } from './api';
+import { FavoritePlacement } from './FavoritePlacement';
 import { usePersonalCommand } from './use-personal-command';
 
 export function FavoriteEditor({
@@ -78,6 +79,24 @@ export function FavoriteEditor({
         <span id="favorite-assignment">
           <FormattedMessage id="favorite.filed" />
         </span>
+      )}
+      {favorited && !busy && (
+        <FavoritePlacement
+          key={snapshot.etag}
+          user={user}
+          current={collection_id}
+          onAccessLost={onAccessLost}
+          onReload={() => void reload()}
+          onMove={(collectionID) =>
+            submit((key) => ({
+              albumID: album_id,
+              add: true,
+              collectionID,
+              etag: snapshot.etag,
+              key,
+            }))
+          }
+        />
       )}
       {status === 'saved' && (
         <span role="status">

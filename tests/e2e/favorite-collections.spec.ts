@@ -387,6 +387,65 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
         collection_id: null,
         version: 7,
       });
+
+      await page.goto('/collections');
+      await name.fill('Weekend');
+      await create.click();
+      await expect(page.getByText('Weekend', { exact: true })).toBeVisible();
+      await page.goto(`/albums/${album}`);
+      const move = page.getByRole('button', { name: 'Move favorite' });
+      const destination = page.getByRole('combobox', { name: 'Destination' });
+      const save = page.getByRole('button', { name: 'Save move' });
+      for (const [index, label] of ['旅行 & Family', 'Weekend', 'Unfiled'].entries()) {
+        await move.click();
+        await expect(save).toBeDisabled();
+        await destination.selectOption({ label });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+          false,
+        );
+        await save.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByText(`Current collection: ${label}`, { exact: true })).toBeVisible();
+        const currentFavorite = (await (
+          await context.request.get(favoritePath)
+        ).json()) as components['schemas']['AlbumFavorite'];
+        expect(currentFavorite).toMatchObject({ favorited: true, version: 8 + index });
+        if (index === 0) expect(currentFavorite.collection_id).toBe(secondRoot!.id);
+        if (index === 1) expect(currentFavorite.collection_id).not.toBe(secondRoot!.id);
+        if (index === 2) expect(currentFavorite.collection_id).toBeNull();
+        const selector: Record<string, string> = currentFavorite.collection_id
+          ? { favorite_collection_id: currentFavorite.collection_id }
+          : { favorite_unfiled: 'true' };
+        expect((await albums(selector)).items.map((item) => item.id)).toEqual([album]);
+        await page.reload();
+        await expect(page.getByText(`Current collection: ${label}`, { exact: true })).toBeVisible();
+      }
+
+      await move.click();
+      await destination.selectOption({ label: 'Weekend' });
+      const prior = await context.request.get(favoritePath);
+      const concurrent = await context.request.put(favoritePath, {
+        headers: {
+          ...ownHeaders,
+          'If-Match': prior.headers().etag!,
+          'Idempotency-Key': randomUUID(),
+        },
+        data: { collection_id: secondRoot!.id },
+      });
+      expect(concurrent.status()).toBe(200);
+      await save.click();
+      await expect(page.getByText(/Your favorite changed elsewhere/)).toBeVisible();
+      await page.getByRole('button', { name: 'Reload favorite status' }).click();
+      await expect(
+        page.getByText('Current collection: 旅行 & Family', { exact: true }),
+      ).toBeVisible();
+      await move.click();
+      await destination.selectOption({ label: 'Unfiled' });
+      await page.getByRole('button', { name: 'Cancel move' }).click();
+      await expect(destination).toHaveCount(0);
+      expect(await (await context.request.get(favoritePath)).json()).toEqual(
+        await concurrent.json(),
+      );
     } finally {
       const current = await api.get(`/api/v2/admin/groups/${replacement.id}`);
       if (current.status() !== 404) {

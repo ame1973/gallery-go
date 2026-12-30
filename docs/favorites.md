@@ -38,7 +38,16 @@ Choose **Collections** in the gallery or open `/collections`. The list shows
 only your top-level folders, up to 30 per page in ID order. On the first page,
 enter a unique name and choose **Create collection**. This creates an empty
 folder without moving albums or changing access. Unfiled favorites are not a
-folder. Nested folders, renaming, moving favorites and deletion still use the API.
+folder. Nested destinations, renaming and deletion still use the API.
+
+On a favorited album, check **Current collection** and choose **Move favorite**.
+Select a top-level folder or **Unfiled**, then choose **Save move**. This keeps
+the album favorited and replaces only your assignment. Changing destination
+pages or cancelling does not write anything. The list loads up to 30 folders at
+a time. A move uses the displayed favorite version and the destination's ID,
+not its name. A concurrent rename can change the name you see after saving.
+If the destination or album disappears, reopen the album to check access and
+choose again. The browser does not automatically move it elsewhere.
 
 If confirmation is interrupted, **Retry creation** uses the original name and
 request key for up to 15 minutes while the page stays open. **Reload collections**

@@ -160,7 +160,23 @@ export async function listPersonAlbums(
 }
 
 export type FavoriteSnapshot = { value: components['schemas']['AlbumFavorite']; etag: string };
-type FavoriteCommand = { albumID: string; add: boolean; etag: string; key: string };
+type FavoriteCommand = { albumID: string; etag: string; key: string } & (
+  { add: false } | { add: true; collectionID?: string | null }
+);
+
+export async function getCollection(actor: ReadActor, id: string, signal: AbortSignal) {
+  const result = await api.GET('/favorite-collections/{collection_id}', {
+    signal,
+    headers: identityHeaders(actor),
+    params: { path: { collection_id: id } },
+  });
+  if (!result.data) return failure(result);
+  checkReadEcho(result.response, actor);
+  if (result.data.id !== id || typeof result.data.name !== 'string' || !result.data.name.trim()) {
+    throw new APIError('INVALID_COLLECTION_RESPONSE');
+  }
+  return result.data;
+}
 
 export async function getFavorite(
   actor: ReadActor,
@@ -198,15 +214,19 @@ export async function saveFavorite(
     'Idempotency-Key': command.key,
   };
   const options = { signal, params: { path: { album_id: command.albumID }, header } };
+  const destination = command.add ? command.collectionID : undefined;
   const result = command.add
-    ? await api.PUT('/favorites/{album_id}', { ...options, body: {} })
+    ? await api.PUT('/favorites/{album_id}', {
+        ...options,
+        body: destination === undefined ? {} : { collection_id: destination },
+      })
     : await api.DELETE('/favorites/{album_id}', options);
   if (!result.data) return failure(result);
   // A receipt describes this command, not necessarily the current assignment.
   if (
     result.data.album_id !== command.albumID ||
     result.data.favorited !== command.add ||
-    result.data.collection_id !== null
+    result.data.collection_id !== (destination ?? null)
   )
     throw new APIError('INVALID_FAVORITE_RESPONSE');
 }
