@@ -514,8 +514,9 @@ authenticated media route. Preserve request methods, Origin, cookies, ETag,
 Range, If-Range, and streaming response bodies. Forward each `Set-Cookie` field
 separately: rotation issues a new cookie and expires the previous one. Do not
 filter cookies by a fixed session name. Preserve `__Host-gallerygo_logout-`
-markers as well as session credentials. Stripping a marker can restore access
-from a delayed login. Forward `X-GalleryGo-Session-Cookie` on
+markers and `__Host-gallerygo_session-conflict` as well as session credentials.
+Forward `Set-Cookie` even on 401 and 409 responses. Stripping a marker can
+restore access from a delayed login. Forward `X-GalleryGo-Session-Cookie` on
 401 responses unchanged so the browser can distinguish absence from conflict.
 Do not add a public static alias for source or variant storage.
 

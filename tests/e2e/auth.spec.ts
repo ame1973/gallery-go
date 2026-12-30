@@ -587,7 +587,16 @@ test('concurrent anonymous logins fail closed and explain cookie recovery', asyn
     await expect(page.getByRole('alert')).toContainText('Conflicting sign-in cookies');
     await expect(page.locator('form')).toHaveCount(0);
     expect(submissions).toEqual([]);
-    expect((await context.cookies()).filter(isSessionCookie).length).toBe(2);
+    const conflicted = await context.cookies();
+    expect(conflicted.filter(isSessionCookie).length).toBe(2);
+    const marker = conflicted.find((cookie) => cookie.name === '__Host-gallerygo_session-conflict');
+    expect(marker).toMatchObject({
+      value: '1',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+    });
     expect((await context.request.get('/api/v2/auth/me')).status()).toBe(401);
     // A protected read should explain the conflict without asking for credentials again.
     await page.goto('/settings/security');

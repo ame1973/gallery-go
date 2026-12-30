@@ -53,6 +53,9 @@ func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 		// A 401 alone cannot distinguish a clean logout from conflicting or
 		// revoked credentials. Report only what this session read observed.
 		if !ok || cookie.Name == "" {
+			if !ok {
+				rememberSessionConflict(w, r)
+			}
 			if r.URL.Path == "/api/v2/auth/me" {
 				observation := "absent"
 				if !ok {
@@ -99,6 +102,42 @@ func sessionCookieName(token string) string {
 
 const logoutPrefix = "__Host-gallerygo_logout-"
 
+// Reserve a non-credential suffix so even older suffix-aware servers reject it.
+const conflictMarker = sessionCookie + "-conflict"
+
+func sessionCookieCandidate(name string) bool {
+	return name == sessionCookie || strings.HasPrefix(name, sessionCookie+"-")
+}
+
+// Only run after authentication has already refused the header. Preserve the
+// refusal across credential expiry without selecting or expiring either login.
+func rememberSessionConflict(w http.ResponseWriter, r *http.Request) {
+	count := 0
+	for _, line := range r.Header.Values("Cookie") {
+		if !strings.Contains(line, sessionCookie) {
+			continue
+		}
+		cookies, err := http.ParseCookie(line)
+		if err != nil {
+			continue
+		}
+		for _, cookie := range cookies {
+			if cookie.Name == conflictMarker {
+				return // Do not extend the marker on every blocked request.
+			}
+			if sessionCookieCandidate(cookie.Name) {
+				count++
+			}
+		}
+	}
+	if count > 1 {
+		http.SetCookie(w, &http.Cookie{
+			Name: conflictMarker, Value: "1", Path: "/", Secure: true, HttpOnly: true,
+			SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
+		})
+	}
+}
+
 type browserCookies struct {
 	Name, Value string
 	markers     []string
@@ -129,7 +168,10 @@ func readSessionCookie(r *http.Request) (browserCookies, bool) {
 				found.markers = append(found.markers, marker)
 				continue
 			}
-			if cookie.Name != sessionCookie && !strings.HasPrefix(cookie.Name, sessionCookie+"-") {
+			if cookie.Name == conflictMarker {
+				return browserCookies{}, false
+			}
+			if !sessionCookieCandidate(cookie.Name) {
 				continue
 			}
 			if found.Name != "" || (cookie.Name != sessionCookie && cookie.Name != sessionCookieName(cookie.Value)) {
@@ -202,6 +244,9 @@ func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok || !known {
+		if !ok {
+			rememberSessionConflict(w, r)
+		}
 		problem(w, 409, "SESSION_COOKIE_CONFLICT", "Clear this site's conflicting session cookies before signing in.")
 		return
 	}

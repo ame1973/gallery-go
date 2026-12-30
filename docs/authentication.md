@@ -11,8 +11,9 @@ through a private pipe, never a command argument.
 A delayed logout now expires only the credential it revoked, not a later
 login's cookie, even for the same account. This does **not** order all responses.
 A delayed login or password change can still install a credential after another
-operation. With two cookies the server refuses access; if only one remains (for
-example after expiry or eviction), the server cannot infer the browser's intent.
+operation. The server refuses access with two credentials or a retained
+[conflict marker](#remembering-multiple-credentials). If only one credential
+remains and no marker reaches the server, it cannot infer the browser's intent.
 A stale page can still display the wrong sign-in state or act on another account
 if the client fails to check the displayed identity. A sign-in form alone is not
 proof that a shared browser has no active session.
@@ -63,9 +64,25 @@ Drain old servers first: older versions do not understand newly issued cookies.
 The server will not pick the first, newest or only live token among multiple
 session cookies. Protected requests fail with 401. A login with conflicting
 cookies returns `409 SESSION_COOKIE_CONFLICT` without creating a session or
-changing cookies. Close all tabs for this site, clear **all** of its session
+changing credentials. Close all tabs for this site, clear **all** of its
 cookies together, then sign in explicitly. Clearing cookies is not revocation:
 review active sessions for each affected account and revoke any unwanted ones.
+
+### Remembering multiple credentials
+
+A browser can lose one of two credentials before a later session check. To avoid
+silently using the survivor, a protected request or login rejected with multiple
+parsed session cookie names (including duplicates) sets a single host-only
+`__Host-gallerygo_session-conflict=1` cookie. Its reserved suffix cannot name a
+credential. It is Secure, HttpOnly, SameSite=Lax, Path=/, with a 30-day maximum
+age matching the maximum session lifetime. It contains no identity and does not
+revoke or replace credentials. A lone malformed cookie does not set it.
+
+While this marker is present, even with no credentials, protected requests and
+sign-in remain blocked. Checks do not renew it. Clear all site cookies together,
+never just the marker. A delayed marker can also block a newer login. The server
+cannot remember a conflict it never saw, a response the browser did not store,
+or a marker that was stripped, lost or expired.
 
 When a protected page receives `401` with `X-GalleryGo-Session-Cookie: conflict`
 from `/auth/me`, it closes the page and clears its in-memory query cache.

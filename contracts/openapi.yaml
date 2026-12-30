@@ -337,7 +337,7 @@ paths:
     post:
       operationId: login
       summary: Sign in and rotate the current browser session
-      description: If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, an invalid suffix, a malformed session cookie header or an unknown logout marker return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Clear conflicting site cookies before signing in again. This does not order already committed responses or simultaneous anonymous logins.
+      description: If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, a conflict marker, an invalid suffix, a malformed session cookie header or an unknown logout marker return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Multiple parsed credentials can set a denial-only conflict marker. Clear all site cookies together before signing in again. This does not order already committed responses or simultaneous anonymous logins.
       tags: [Authentication]
       parameters: [{ $ref: '#/components/parameters/Origin' }]
       requestBody:
@@ -393,11 +393,15 @@ paths:
         '401':
           description: No authenticated session. A 401 alone does not confirm that the session cookie was removed.
           headers:
+            Set-Cookie:
+              description: On first observing multiple parsed session cookies, a Secure HttpOnly SameSite=Lax host-only __Host-gallerygo_session-conflict marker. This marker cannot authenticate a request.
+              schema: { type: string }
             X-GalleryGo-Session-Cookie:
               description: >-
                 On this request only, absent means no session cookie reached the server;
-                conflict means ambiguous or malformed session cookies. Omitted for a
-                single rejected credential. Never use this observation to authorize access.
+                conflict means ambiguous or malformed session cookies or a retained
+                conflict marker. Omitted for a single rejected credential without a
+                conflict marker. Never use this observation to authorize access.
               schema: { type: string, enum: [absent, conflict] }
           content:
             application/problem+json:
@@ -1925,6 +1929,10 @@ components:
         cannot express dynamic cookie names; use an HTTPS cookie jar, not a
         fixed-name extractor. Send exactly one session cookie. Ambiguous or
         mismatched names fail authentication even if one token would be valid.
+        On a protected 401 or login 409 with multiple parsed session cookie names,
+        retain the denial-only __Host-gallerygo_session-conflict cookie for 30 days.
+        It is not a credential. While present it blocks protected requests and login
+        even after one credential disappears. Clear all site cookies together.
       x-cookie-name-pattern: '^__Host-gallerygo_session(?:-[0-9a-f]{32})?$'
   headers:
     MediaETag:

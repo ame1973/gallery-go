@@ -145,14 +145,69 @@ func TestSessionCookieConflictNeverSelectsOrIssuesCredentials(t *testing.T) {
 			} else {
 				expectCode(t, w, 401, "UNAUTHENTICATED")
 			}
-			if len(w.Header().Values("Set-Cookie")) != 0 {
-				t.Fatal("conflict mutated the jar")
+			if len(cookies) > 1 {
+				assertConflictMarker(t, w)
+			} else if len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatal("single invalid cookie changed the jar")
 			}
 		}
 	}
 	var sessions, active int
 	if err := db.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE revoked_at IS NULL) FROM sessions`).Scan(&sessions, &active); err != nil || sessions != 2 || active != 2 {
 		t.Fatal("unexpected session mutation", err, sessions, active)
+	}
+}
+
+func assertConflictMarker(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || len(w.Header().Values("Set-Cookie")) != 1 {
+		t.Fatal("expected only a conflict marker")
+	}
+	m := cookies[0]
+	if m.Name != "__Host-gallerygo_session-conflict" || m.Value != "1" || m.MaxAge != 30*24*3600 || !m.Secure || !m.HttpOnly || m.SameSite != http.SameSiteLaxMode || m.Path != "/" || m.Domain != "" {
+		t.Fatal("unsafe conflict marker")
+	}
+	return m
+}
+
+func TestSessionCookieConflictSurvivesCredentialLoss(t *testing.T) {
+	_, h := authFixture(t)
+	first, csrf, _ := loginHTTP(t, h)
+	second, _, _ := loginHTTP(t, h)
+	body, _ := json.Marshal(loginRequest{Username: "owner", Password: testPassword})
+	request := func(method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/v2/"+path, strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", testOrigin)
+		r.Header.Set("X-CSRF-Token", csrf)
+		for _, c := range cookies {
+			r.Header.Add("Cookie", c.Name+"="+c.Value)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	w := request("GET", "albums", first, second)
+	expectCode(t, w, 401, "UNAUTHENTICATED")
+	marker := assertConflictMarker(t, w)
+	for _, jar := range [][]*http.Cookie{{first, marker}, {marker, second}, {marker}, {first, marker, second}} {
+		w := request("GET", "auth/me", jar...)
+		expectCode(t, w, 401, "UNAUTHENTICATED")
+		if w.Header().Get("X-GalleryGo-Session-Cookie") != "conflict" || len(w.Result().Cookies()) != 0 {
+			t.Fatal("conflict forgotten or marker renewed")
+		}
+		expectCode(t, request("POST", "auth/logout", jar...), 401, "UNAUTHENTICATED")
+		rejected := request("POST", "auth/login", jar...)
+		expectCode(t, rejected, 409, "SESSION_COOKIE_CONFLICT")
+		if len(rejected.Header().Values("Set-Cookie")) != 0 {
+			t.Fatal("blocked login changed cookies")
+		}
+	}
+	for _, c := range []*http.Cookie{first, second} {
+		if request("GET", "auth/me", c).Code != 200 {
+			t.Fatal("conflict revoked an independent session")
+		}
 	}
 }
 
