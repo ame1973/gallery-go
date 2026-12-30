@@ -56,7 +56,7 @@ export interface paths {
         };
         /**
          * List visible indexed people and creators
-         * @description Requires a current session. After migration 0038, pre-upgrade path-derived people and albums are hidden until a scan confirms their mappings. A source-bound person is visible only through a same-source album that passes the shared library/additional-album policy. Counts and representative cover IDs use that same visible corpus; equal folder labels never merge identities. People without a concrete mapped path or visible album and inactive or inconsistent source relationships are hidden. No source paths or filesystem reads. These read pages support only limit and cursor; creator associations, search and full browsing UI remain separate work. Administrator display-label commands use separate versioned endpoints.
+         * @description Requires a current session. After migration 0038, pre-upgrade path-derived people and albums are hidden until a scan confirms their mappings. A source-bound person is visible only through a same-source album that passes the shared library/additional-album policy. Counts and representative cover IDs use that same visible corpus; equal folder labels never merge identities. People without a concrete mapped path or visible album and inactive or inconsistent source relationships are hidden. No source paths or filesystem reads. Optional name_contains matches the current display override or, without one, the indexed source name. Administrator display-label commands use separate versioned endpoints.
          */
         get: operations["listPeople"];
         put?: never;
@@ -2751,6 +2751,8 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque keyset cursor bound to the current account scope, collection, and canonical filter/sort parameters. Account-policy or filter changes invalidate old cursors. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description One nonblank literal, 1–256 UTF-8 bytes without NUL. Apply gallerygo-search-v2-u15 normalization (NFKC, full case folding, NFKC and whitespace trimming) to both sides. Punctuation is literal. Check up to 4096 visible people per request before result pagination; return 422 SEARCH_LIMIT without partial results if more are needed. Keep the exact input for continuations. */
+                name_contains?: string;
             };
             header?: never;
             path?: never;

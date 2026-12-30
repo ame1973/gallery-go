@@ -9,9 +9,22 @@ The indexed read API supports person listing/detail and same-source album pages.
 Separate administrative commands below manage display-name overrides without
 changing source identities. Versioned [album creator classification](album-creators.md)
 separately supports mapped fallback, same-source manual selection and explicit none.
-Full management UI, richer filters/sorting, search and offline snapshots remain
-separate work; read pages support only
-`limit` and `cursor`, not an ignored search/filter parameter.
+Full management UI, richer filters/sorting and offline snapshots remain separate work.
+
+## Search by name
+
+Choose **Search**, set **Search in** to **People**, enter part of a name and submit.
+Select a result to open its visible albums. Changing the search type clears the
+results and continuation without sending the text to another endpoint.
+
+`GET /api/v2/people?name_contains=陳` matches the current display name or,
+without an override, the indexed name. It never searches the underlying path or
+a replaced label. Only people with an authorized album contribute to results.
+The [same literal rules as album titles](access.md#album-title-search) apply:
+1–256 UTF-8 bytes, nonblank after normalization, literal punctuation, and at most
+4,096 visible candidates per request. Incomplete searches return `422 SEARCH_LIMIT`,
+not partial pages. Repeat the exact input with the cursor. Keep query strings out
+of proxy logs. The person-album endpoint still accepts only `limit` and `cursor`.
 
 ## In the gallery browser
 
@@ -33,7 +46,7 @@ expectations described in [media browsing](media.md#in-the-gallery-browser). Nei
 mechanism binds mutations or resolves delayed authentication-cookie responses.
 
 The people browser is read-only. Display-name and creator-association management,
-search, richer sorting and offline browsing are not yet available in this UI.
+richer sorting and offline browsing are not yet available in this UI.
 
 ## Endpoints and fields
 

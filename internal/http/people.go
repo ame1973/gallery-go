@@ -21,11 +21,20 @@ func personPage(w http.ResponseWriter, r *http.Request) (pagination, bool) {
 }
 
 func (a authorization) people(w http.ResponseWriter, r *http.Request) {
-	page, ok := personPage(w, r)
+	page, ok := readPage(w, r)
 	if !ok {
 		return
 	}
-	items, err := a.service.People(r.Context(), currentSession(r), page.cursor.After, page.limit+1)
+	for key, values := range page.query {
+		if key == "limit" || key == "cursor" {
+			continue
+		}
+		if key != "name_contains" || len(values) != 1 || values[0] == "" {
+			problem(w, 400, "INVALID_FILTER", "Use limit, cursor and one optional nonempty name_contains value.")
+			return
+		}
+	}
+	items, err := a.service.PeopleByName(r.Context(), currentSession(r), page.query.Get("name_contains"), page.cursor.After, page.limit+1)
 	if err != nil {
 		requestError(w, err)
 		return

@@ -60,12 +60,14 @@ test('people browsing follows current grants and preserves scoped page navigatio
         .getByRole('navigation', { name: 'Gallery navigation' })
         .getByRole('link', { name: 'Albums' }),
     ).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Gallery navigation' })
-        .getByRole('link', { name: 'People' }),
-    ).toBeFocused();
+    for (const name of ['Search', 'Collections', 'People']) {
+      await page.keyboard.press('Tab');
+      await expect(
+        page
+          .getByRole('navigation', { name: 'Gallery navigation' })
+          .getByRole('link', { name, exact: true }),
+      ).toBeFocused();
+    }
     await expect(page.locator('.gallery-grid > li > a')).toHaveCount(30);
     await expect(page.getByRole('link', { name: /Same display name/ })).toHaveCount(2);
     await expect(page.getByText('Hidden private person')).toHaveCount(0);
@@ -78,6 +80,28 @@ test('people browsing follows current grants and preserves scoped page navigatio
       .toBe(1);
     expect((await request.get(preview)).status()).toBe(401);
     expect((await page.request.get(preview)).status()).toBe(200);
+
+    await page.getByRole('link', { name: 'Search', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search in' }).selectOption('people');
+    const searchName = async (term: string) => {
+      const input = page.getByRole('searchbox', { name: 'Person name' });
+      await input.fill(term);
+      await input.press('Enter');
+      expect(new URL(page.url()).search).toBe('');
+    };
+    await searchName('hidden');
+    await expect(page.getByText('No matching people.')).toBeVisible();
+    await searchName('ＳＡＭＥ');
+    await expect(page.getByRole('link', { name: /Same display name/ })).toHaveCount(2);
+    await searchName('Creator');
+    await expect(primary.getByText('33 albums')).toBeVisible();
+    await expect(primary.locator('img')).toBeVisible();
+    await searchName('陳 %_&+');
+    await page.getByRole('link', { name: /Person 31 · 陳/ }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Person 31 · 陳 %_&+' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Solo album 31/ })).toBeVisible();
+    await page.getByRole('link', { name: 'People', exact: true }).click();
+    await expect(primary).toBeVisible();
 
     for (const [width, height, scheme] of [
       [375, 812, 'light'],

@@ -46,28 +46,28 @@ func scanPerson(row interface{ Scan(...any) error }) (Person, error) {
 }
 
 func (s *Service) People(ctx context.Context, current auth.Session, after string, limit int) ([]Person, error) {
+	return s.PeopleByName(ctx, current, "", after, limit)
+}
+
+func (s *Service) PeopleByName(ctx context.Context, current auth.Session, name, after string, limit int) ([]Person, error) {
 	if !pageLimit(limit) {
 		return nil, ErrGroupSet
+	}
+	page, err := prepareLiteralPage(name, limit, maxLiteralCandidates)
+	if err != nil {
+		return nil, err
 	}
 	tx, viewer, err := s.readTx(ctx, current)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, personSelect+` WHERE `+PersonVisible+` AND p.id>? ORDER BY p.id LIMIT ?`, viewer.ID, viewer.ID, viewer.ID, after, limit)
+	rows, err := tx.QueryContext(ctx, personSelect+` WHERE `+PersonVisible+` AND p.id>? ORDER BY p.id LIMIT ?`, viewer.ID, viewer.ID, viewer.ID, after, page.candidates)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Person{}
-	for rows.Next() {
-		person, err := scanPerson(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, person)
-	}
-	return items, rows.Err()
+	return collectLiteralPage(ctx, rows, page, scanPerson, func(p Person) string { return p.Name })
 }
 
 func (s *Service) Person(ctx context.Context, current auth.Session, id string) (Person, error) {

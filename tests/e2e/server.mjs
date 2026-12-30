@@ -609,7 +609,11 @@ try {
             id,
             `${prefix}-source`,
             `Private/Person-${number}`,
-            index < 2 ? 'Same display name' : `Person ${number}`,
+            index < 2
+              ? 'Same display name'
+              : index === 31
+                ? 'Person 31 · 陳 %_&+'
+                : `Person ${number}`,
             Date.now(),
           );
         fixtureDB

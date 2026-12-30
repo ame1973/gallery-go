@@ -40,7 +40,7 @@ func TestAlbumTitleSearchBudgetNeverReturnsPartialMatches(t *testing.T) {
 	page := func(limit, budget int) ([]Album, error) {
 		return f.svc.albumPage(t.Context(), f.base, filter, AlbumPosition{}, limit, budget)
 	}
-	if items, err := page(3, 2); !errors.Is(err, ErrTitleSearchLimit) || items != nil {
+	if items, err := page(3, 2); !errors.Is(err, ErrLiteralLimit) || items != nil {
 		t.Fatal("partial search exposed", items, err)
 	}
 	if items, err := page(2, 2); err != nil || len(items) != 2 {

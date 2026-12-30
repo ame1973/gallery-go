@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage } from 'react-intl';
-import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router';
+import { useLocation, useOutletContext, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
@@ -14,7 +14,7 @@ import {
   useRevalidateReadIdentity,
   validCursorSearch,
 } from './common';
-import { Preview } from './Preview';
+import { PeopleGrid } from './PeopleGrid';
 
 export function PeoplePage() {
   const user = useOutletContext<User>();
@@ -78,30 +78,11 @@ export function PeoplePage() {
               )}
             </div>
           ) : (
-            <ul className="gallery-grid">
-              {query.data.items.map((person) => (
-                <li key={person.id}>
-                  <Link
-                    className="gallery-card"
-                    to={`/people/${encodeURIComponent(person.id)}`}
-                    state={{ from: location.pathname + location.search }}
-                  >
-                    <Preview
-                      key={`${user.id}:${user.scope_id}:${person.cover_media_id}`}
-                      mediaID={person.cover_media_id}
-                      user={user}
-                    />
-                    <strong>{person.name || <FormattedMessage id="library.noPersonName" />}</strong>
-                    <span>
-                      <FormattedMessage
-                        id="library.albumCount"
-                        values={{ count: person.album_count }}
-                      />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <PeopleGrid
+              user={user}
+              items={query.data.items}
+              from={location.pathname + location.search}
+            />
           )}
           <PageNavigation first="/people" next={next} cursor={cursor} />
         </>

@@ -104,8 +104,10 @@ func requestError(w http.ResponseWriter, err error) {
 		problem(w, 422, "VALIDATION_FAILED", err.Error())
 	case errors.Is(err, access.ErrRandomAlbumLimit):
 		problem(w, 400, "INVALID_PAGINATION", "Sample limit must be between 1 and 100.")
-	case errors.Is(err, access.ErrTitleSearchLimit):
-		problem(w, 422, "SEARCH_LIMIT", "Too many albums to check. Restrict the selection before searching.")
+	case errors.Is(err, access.ErrLiteralLimit):
+		problem(w, 422, "SEARCH_LIMIT", "Too many records to check. Use normal browsing instead.")
+	case errors.Is(err, access.ErrLiteralFilter):
+		problem(w, 400, "INVALID_FILTER", "Use one nonblank search literal of at most 256 UTF-8 bytes.")
 	case errors.Is(err, access.ErrAlbumSelection):
 		problem(w, 400, "INVALID_FILTER", "Use a nonblank title literal of at most 256 UTF-8 bytes, bounded resource IDs, compatible favorite filters and a supported album order.")
 	case errors.Is(err, access.ErrAlbumPosition):

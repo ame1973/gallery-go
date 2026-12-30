@@ -6,7 +6,8 @@ import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
 import { AlbumGrid } from './AlbumGrid';
-import { listAlbums } from './api';
+import { PeopleGrid } from './PeopleGrid';
+import { listAlbums, listPeople } from './api';
 import {
   GalleryLoading,
   LibraryNavigation,
@@ -18,27 +19,39 @@ import {
 export function SearchPage() {
   const user = useOutletContext<AuthenticatedUser>();
   return (
-    <TitleSearch key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
+    <GallerySearch key={JSON.stringify([user.id, user.scope_id, user.session_id])} user={user} />
   );
 }
 
-function TitleSearch({ user }: { user: AuthenticatedUser }) {
+function GallerySearch({ user }: { user: AuthenticatedUser }) {
   const intl = useIntl();
   const masked = useSessionMasked();
   const [draft, setDraft] = useState('');
   // Keep search text and continuation out of route history. Editing drops the old page.
-  const [selection, setSelection] = useState<{ title_contains: string; cursor?: string } | null>(
-    null,
-  );
+  const [kind, setKind] = useState<'albums' | 'people'>('albums');
+  const people = kind === 'people';
+  const [selection, setSelection] = useState<{ text: string; cursor?: string } | null>(null);
   const invalid = !draft.trim() || new TextEncoder().encode(draft).length > 256;
   const main = usePageFocus(null);
   function changePage(cursor?: string) {
-    setSelection({ title_contains: draft, ...(cursor && { cursor }) });
+    setSelection({ text: draft, ...(cursor && { cursor }) });
     main.current?.focus();
   }
   const query = useQuery({
-    queryKey: [user.id, user.scope_id, 'title-search', selection],
-    queryFn: ({ signal }) => (selection ? listAlbums(user, selection, signal) : null),
+    queryKey: [user.id, user.scope_id, 'search', kind, selection],
+    queryFn: async ({ signal }) => {
+      if (!selection) return null;
+      const { text, cursor } = selection;
+      if (people)
+        return {
+          kind: 'people' as const,
+          ...(await listPeople(user, cursor ?? null, signal, text)),
+        };
+      return {
+        kind: 'albums' as const,
+        ...(await listAlbums(user, { title_contains: text, ...(cursor && { cursor }) }, signal)),
+      };
+    },
     enabled: !masked && !!selection,
     staleTime: 0,
     gcTime: 0,
@@ -62,15 +75,30 @@ function TitleSearch({ user }: { user: AuthenticatedUser }) {
           event.preventDefault();
           if (invalid || masked || query.isFetching) return;
           if (selection && !selection.cursor) void query.refetch();
-          else setSelection({ title_contains: draft });
+          else setSelection({ text: draft });
         }}
       >
+        <label className="gallery-sort">
+          <span>
+            <FormattedMessage id="search.kind" />
+          </span>
+          <select
+            value={kind}
+            onChange={(event) => {
+              setKind(event.target.value === 'people' ? 'people' : 'albums');
+              setSelection(null);
+            }}
+          >
+            <option value="albums">{intl.formatMessage({ id: 'library.albums' })}</option>
+            <option value="people">{intl.formatMessage({ id: 'library.people' })}</option>
+          </select>
+        </label>
         <div className="form-field">
-          <label htmlFor="album-search">
-            <FormattedMessage id="search.field" />
+          <label htmlFor="gallery-search">
+            <FormattedMessage id={people ? 'search.person' : 'search.field'} />
           </label>
           <input
-            id="album-search"
+            id="gallery-search"
             type="search"
             autoComplete="off"
             spellCheck={false}
@@ -93,17 +121,27 @@ function TitleSearch({ user }: { user: AuthenticatedUser }) {
       {selection &&
         !masked &&
         (query.isFetching || query.isPending ? (
-          <GalleryLoading message="library.loading" />
+          <GalleryLoading message={people ? 'library.loadingPeople' : 'library.loading'} />
         ) : code === 'SEARCH_LIMIT' || code === 'INVALID_FILTER' ? (
           <p role="alert">
-            <FormattedMessage id={code === 'SEARCH_LIMIT' ? 'search.limit' : 'search.invalid'} />
+            <FormattedMessage
+              id={
+                code === 'INVALID_FILTER'
+                  ? 'search.invalid'
+                  : people
+                    ? 'search.peopleLimit'
+                    : 'search.limit'
+              }
+            />
           </p>
         ) : query.isError || !query.data ? (
           <PageError error={query.error} onRetry={() => void query.refetch()} first="/search" />
         ) : query.data.items.length === 0 ? (
           <p role="status">
-            <FormattedMessage id="search.empty" />
+            <FormattedMessage id={people ? 'search.peopleEmpty' : 'search.empty'} />
           </p>
+        ) : query.data.kind === 'people' ? (
+          <PeopleGrid items={query.data.items} user={user} from="/people" />
         ) : (
           <AlbumGrid items={query.data.items} user={user} from="/albums" />
         ))}

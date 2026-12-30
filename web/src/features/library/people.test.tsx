@@ -119,6 +119,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('person search', () => {
+  it('pages by the submitted person name and resets results on switching to albums', async () => {
+    const requests: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      requests.push(url);
+      const more = !url.searchParams.has('cursor');
+      return Response.json({
+        items: [{ ...person, name: more ? '陳 1' : '陳 2', cover_media_id: null }],
+        next_cursor: more ? 'after' : null,
+        has_more: more,
+      });
+    });
+    renderPage('/search');
+    const type = await screen.findByRole('combobox', { name: 'Search in' });
+    await userEvent.selectOptions(type, 'people');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Person name' }), '陳{Enter}');
+    await screen.findByText('陳 1');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('陳 2');
+    expect(requests.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+      ['/api/v2/people', { name_contains: '陳', limit: '30' }],
+      ['/api/v2/people', { name_contains: '陳', limit: '30', cursor: 'after' }],
+    ]);
+    await userEvent.selectOptions(type, 'albums');
+    expect(screen.queryByText('陳 2')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'First page' })).not.toBeInTheDocument();
+    expect(requests).toHaveLength(2);
+  });
+});
+
 describe('people browsing', () => {
   it.each(['/people', '/people/person-one', '/albums'])(
     'does not refresh %s or covers on a changed gallery return',
