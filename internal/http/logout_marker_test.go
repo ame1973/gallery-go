@@ -104,3 +104,63 @@ func TestLogoutMarkerRollback(t *testing.T) {
 		t.Fatal("partial logout event", err)
 	}
 }
+
+func TestLogoutMarkerLoginIntent(t *testing.T) {
+	_, h := authFixture(t)
+	prepare := func() string {
+		t.Helper()
+		w := requestAuth(h, "GET", "/api/v2/auth/login-intent", "", "", "", nil)
+		var fields map[string]string
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" || len(w.Result().Cookies()) != 0 || json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 1 || len(fields["intent"]) != 59 {
+			t.Fatal("expected only a private form snapshot")
+		}
+		return fields["intent"]
+	}
+	before := prepare()
+	cookie, csrf, _ := loginHTTP(t, h)
+	logout := requestAuth(h, "POST", "/api/v2/auth/logout", "", testOrigin, csrf, cookie)
+	if logout.Code != 204 {
+		t.Fatal(logout.Code)
+	}
+	marker := assertLogoutCookies(t, logout, cookie)
+	after := prepare()
+	submit := func(value string, attached *http.Cookie, status int) *http.Cookie {
+		t.Helper()
+		body, _ := json.Marshal(loginRequest{Username: "owner", Password: testPassword, Intent: &value})
+		w := requestAuth(h, "POST", "/api/v2/auth/login", string(body), testOrigin, "", attached)
+		if w.Code != status {
+			t.Fatalf("expected login %d, got %d", status, w.Code)
+		}
+		cookies := w.Result().Cookies()
+		if status == 409 {
+			if len(cookies) != 0 || !strings.Contains(w.Body.String(), "VERSION_CONFLICT") {
+				t.Fatal("expected a conflict without cookies")
+			}
+			return nil
+		}
+		if len(cookies) != 1 {
+			t.Fatal("expected one session")
+		}
+		return cookies[0]
+	}
+	for _, v := range []string{"", strings.Repeat("a", 59), before} {
+		submit(v, marker, 409)
+	}
+	// The credential POST was sent without the later marker. Authentication
+	// must still compare the earlier form snapshot when the marker is present.
+	late := submit(before, nil, 200)
+	fresh := submit(after, marker, 200)
+	for _, tc := range []struct {
+		cookie *http.Cookie
+		status int
+	}{{late, 401}, {fresh, 200}} {
+		r := httptest.NewRequest("GET", "/api/v2/auth/me", nil)
+		r.AddCookie(marker)
+		r.AddCookie(tc.cookie)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("expected session status %d, got %d", tc.status, w.Code)
+		}
+	}
+}

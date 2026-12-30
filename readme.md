@@ -63,7 +63,9 @@ unchanged. [Check the proxy](deploy/readme.md#check-the-https-proxy-before-signi
 before entering credentials.
 
 - A logout marker blocks sessions reserved before logout, including a password
-  rotation delivered later. With a logout marker, sessions from `0039` or
+  rotation delivered later. The [web sign-in form](docs/authentication.md#decision-prepare-the-sign-in-form-before-submission)
+  now establishes this order before submission. Reload the form after 15 minutes,
+  a server restart or a sign-out. With a logout marker, sessions from `0039` or
   earlier require a fresh sign-in.
 - A conflict marker blocks access even if only one of the conflicting credentials
   remains. Follow [conflict recovery](docs/authentication.md#remembering-multiple-credentials):
@@ -79,8 +81,8 @@ available. Clients must compare the displayed account, scope and session with
 the CSRF response before writing. Protected transactions recheck authorization.
 Browser preview URLs also check account, scope and revision, but those extra
 checks do not apply if all three parameters are removed. A missed identity
-change, lost marker or login first received after logout can still leave an
-unintended session. Server expiry also depends on a reliable clock and durable
+change, lost marker or delayed login from a client omitting `intent` can still
+leave an unintended session. Server expiry also depends on a reliable clock and durable
 revocation. See [authentication limitations](docs/authentication.md#known-limitations)
 and [why this is still a preview](docs/1.0-preview.md#why-this-is-still-a-preview).
 
@@ -325,6 +327,7 @@ Only implemented endpoints are advertised:
 - `GET /api/v2/health/ready`: database, required committed worker heartbeat, and
   recent observed source readiness; source warnings degrade without disabling metadata.
 - `GET /api/v2/public/config`: non-sensitive version and capability information.
+- `GET /api/v2/auth/login-intent`: prepare a short-lived sign-in form.
 - `POST /api/v2/auth/login`, `/auth/logout`, `/auth/password`: authentication and
   password changes with strict JSON, Origin, and session-bound CSRF protections.
 - `GET /api/v2/auth/me`, `/auth/csrf`, `/auth/sessions`: current account, CSRF token,

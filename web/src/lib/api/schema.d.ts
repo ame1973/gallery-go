@@ -291,6 +291,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prepare a sign-in form before accepting submission
+         * @description Returns a private no-store ordering snapshot, not a credential. Valid for 15 minutes on this server instance. Never refresh it on behalf of a pending submission.
+         */
+        get: operations["loginIntent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -302,7 +322,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in and rotate the current browser session
-         * @description If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, a conflict marker, an invalid suffix, a malformed session cookie header or an unknown logout marker return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Multiple parsed credentials can set a denial-only conflict marker. Clear all site cookies together before signing in again. This does not order already committed responses or simultaneous anonymous logins.
+         * @description Supply the intent prepared before submission to bound the session reservation by the earlier form snapshot. A malformed, expired or stale intent (including a newer logout marker on the POST) returns 409 VERSION_CONFLICT. Omission preserves legacy reservation order. A marker delivered later can still block the issued session. If an unrevoked previous session was observed at login reservation, its token must still identify that unrevoked session at replacement. A concurrent revocation, replacement or rotation can return 409 VERSION_CONFLICT without setting a cookie. Check the current session before retrying. Multiple session cookies, a conflict marker, an invalid suffix, a malformed session cookie header or an unknown logout marker return 409 SESSION_COOKIE_CONFLICT without issuing or selecting a session. Multiple parsed credentials can set a denial-only conflict marker. Clear all site cookies together before signing in again. This does not order already committed responses or simultaneous anonymous logins.
          */
         post: operations["login"];
         delete?: never;
@@ -2268,7 +2288,11 @@ export interface components {
             next_cursor: string | null;
             has_more: boolean;
         };
+        LoginIntent: {
+            intent: string;
+        };
         LoginRequest: {
+            intent?: components["schemas"]["LoginIntent"]["intent"];
             username: string;
             /** @description At most 72 UTF-8 bytes. Passwords are never trimmed. */
             password: string;
@@ -3078,6 +3102,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    loginIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A short-lived opaque form value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginIntent"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -3126,7 +3172,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker denies access unless the login reservation already observed this logout, even if password verification finished later. Sessions from before migration 0040 lack reservation evidence and require a fresh sign-in when a marker is present. A marker cannot authenticate a request or revoke other browser sessions. */
+            /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker denies access unless both the login reservation and any supplied form snapshot already observed this logout, even if the POST arrived later. Sessions from before migration 0040 lack reservation evidence and require a fresh sign-in when a marker is present. A marker cannot authenticate a request or revoke other browser sessions. */
             204: {
                 headers: {
                     [name: string]: unknown;

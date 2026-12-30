@@ -73,6 +73,7 @@ type Service struct {
 	now           func() time.Time
 	dummyHash     string
 	passwordSlots chan struct{}
+	intents       *loginIntents
 }
 
 var dummyPasswordHash = sync.OnceValues(func() (string, error) { return HashPassword(token()) })
@@ -86,7 +87,11 @@ func New(db *sql.DB, policy Policy) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: db, policy: policy, now: time.Now, dummyHash: dummy, passwordSlots: make(chan struct{}, 4)}, nil
+	intents, err := newLoginIntents()
+	if err != nil {
+		return nil, err
+	}
+	return &Service{db: db, intents: intents, policy: policy, now: time.Now, dummyHash: dummy, passwordSlots: make(chan struct{}, 4)}, nil
 }
 
 func (s *Service) passwordSlot(ctx context.Context) (func(), error) {
@@ -138,13 +143,33 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (Use
 }
 
 func (s *Service) Login(ctx context.Context, username, password, ip, userAgent, oldToken string) (Session, error) {
-	username, err := NormalizeUsername(username)
+	return s.BrowserLogin(ctx, username, password, ip, userAgent, oldToken, nil, nil)
+}
+
+// BrowserLogin also checks any logout markers already present on the POST.
+// A marker missing from an in-flight request is enforced on subsequent reads.
+func (s *Service) BrowserLogin(ctx context.Context, username, password, ip, userAgent, oldToken string, markers []string, intent *string) (Session, error) {
+	boundary, err := s.logoutBoundary(ctx, markers)
+	if err != nil {
+		return Session{}, err
+	}
+	var head int64
+	if intent != nil {
+		head, err = s.intentHead(*intent)
+		if err != nil || head < boundary {
+			return Session{}, ErrConflict
+		}
+	}
+	username, err = NormalizeUsername(username)
 	if err != nil {
 		return Session{}, ErrCredentials
 	}
 	reservation, err := s.reserveLoginAttempt(ctx, username, ip, oldToken)
 	if err != nil {
 		return Session{}, err
+	}
+	if intent != nil {
+		reservation.journalHead = min(reservation.journalHead, head)
 	}
 	release, err := s.passwordSlot(ctx)
 	if err != nil {

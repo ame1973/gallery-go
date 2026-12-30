@@ -75,6 +75,8 @@ function setup(path = '/settings/security') {
         ),
       );
     }
+    if (pathname.endsWith('/auth/login-intent'))
+      return Promise.resolve(Response.json({ intent: 'a'.repeat(59) }));
     if (pathname.endsWith('/auth/login')) {
       return new Promise<Response>((resolve) => {
         finishLogin = resolve;

@@ -34,11 +34,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(initial?: User | null) {
+function setup(
+  initial?: User | null,
+  prepare = async () => Response.json({ intent: 'a'.repeat(59) }),
+) {
   let server: User | null = original;
   const pending: Array<(response: Response) => void> = [];
   const fetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
+    if (path.endsWith('/auth/login-intent')) return prepare();
     if (path.endsWith('/auth/login')) {
       return new Promise<Response>((resolve) => pending.push(resolve));
     }
@@ -125,9 +129,43 @@ function holdCancellation(client: QueryClient) {
 }
 
 describe('login completion identity', () => {
+  it('does not submit credentials while preparation is pending or after a timeout', async () => {
+    vi.useFakeTimers();
+    let finish!: (response: Response) => void;
+    const app = setup(
+      null,
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => {
+      await import('./LoginPage');
+    });
+    const button = screen.getByRole('button', { name: 'Sign in' });
+    expect(button).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not prepare sign-in');
+    await act(async () => finish(Response.json({ intent: 'a'.repeat(59) })));
+    expect(button).toBeDisabled();
+    expect(app.fetch.mock.calls.map(([req]) => req.method)).toEqual(['GET']);
+    expect(app.fetch.mock.calls[0]![0].signal.aborted).toBe(true);
+  });
+
+  it('does not fall back to legacy login when the form value is missing', async () => {
+    const app = setup(null, async () => Response.json({}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reload this page');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    expect(app.fetch.mock.calls.map(([req]) => req.method)).toEqual(['GET']);
+  });
+
   it('accepts an ordinary login when the known session has not changed', async () => {
     const app = setup();
     await startLogin(app.fetch);
+    const post = app.fetch.mock.calls.find(([request]) => request.method === 'POST')![0];
+    expect((await post.clone().json()).intent).toBe('a'.repeat(59));
     await app.finish(Response.json(original));
     expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument();
     expect(app.client.getQueryData(['auth', 'me'])).toEqual(original);
@@ -164,6 +202,7 @@ describe('login completion identity', () => {
       expect(screen.getByRole('link', { name: 'Check current session' })).toBeInTheDocument();
       expect(app.client.getQueryData(['auth', 'me'])).toBeUndefined();
       expect(app.fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
+        '/api/v2/auth/login-intent',
         '/api/v2/auth/login',
         '/api/v2/auth/me',
       ]);
@@ -196,7 +235,7 @@ describe('login completion identity', () => {
       expect(app.client.getQueryData(['auth', 'me'])).toBeUndefined();
       expect(app.client.getQueryData(marker)).toBeUndefined();
       expect(app.fetch.mock.calls.map(([req]) => req.method)).toEqual(
-        stage === 'confirmation' ? ['POST', 'GET'] : ['POST'],
+        stage === 'confirmation' ? ['GET', 'POST', 'GET'] : ['GET', 'POST'],
       );
     },
   );

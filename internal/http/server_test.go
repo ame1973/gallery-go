@@ -358,6 +358,8 @@ func TestOpenAPIRegisteredOperationsAndResponses(t *testing.T) {
 		schemaName := "Health"
 		if op.ID == "publicConfig" {
 			schemaName = "PublicConfig"
+		} else if op.ID == "loginIntent" {
+			schemaName = "LoginIntent"
 		} else if op.ID == "ready" {
 			schemaName = "Readiness"
 		}

@@ -57,15 +57,6 @@ func (s *Service) checkLogoutOrder(ctx context.Context, sessionID string, marker
 	return nil
 }
 
-// Refuse to issue an unusable credential after a database restore or marker loss.
-func (s *Service) KnownLogoutMarkers(ctx context.Context, markers []string) (bool, error) {
-	_, err := s.logoutBoundary(ctx, markers)
-	if errors.Is(err, ErrUnauthenticated) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func (s *Service) logoutBoundary(ctx context.Context, markers []string) (int64, error) {
 	if len(markers) > MaxLogoutMarkers {
 		return 0, ErrUnauthenticated

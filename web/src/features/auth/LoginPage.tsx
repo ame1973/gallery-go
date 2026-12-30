@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { Field } from '../../components/ui/field';
-import { APIError, errorMessage, signIn, validSessionActor } from './api';
+import { APIError, errorMessage, prepareLogin, signIn, validSessionActor } from './api';
 import type { components } from '../../lib/api/schema';
 import { loginSchema } from './forms';
 import { refreshAfterStaleCompletion } from './session-completion';
@@ -51,8 +51,37 @@ type LoginAttempt = {
   observation: ReturnType<typeof observeAuth>;
 };
 
+// Prepare before enabling submission, not in the submit handler: even the
+// first request carrying credentials may be delayed until after sign-out.
+function useLoginIntent() {
+  const [intent, setIntent] = useState<string | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setIntent(null);
+    }, 15_000);
+    void prepareLogin(controller.signal)
+      .then(
+        (value) => {
+          if (!controller.signal.aborted) setIntent(value);
+        },
+        () => {
+          if (!controller.signal.aborted) setIntent(null);
+        },
+      )
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return intent;
+}
+
 export function LoginPage() {
   const intl = useIntl();
+  const intent = useLoginIntent();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [contextChanged, setContextChanged] = useState(false);
@@ -105,6 +134,7 @@ export function LoginPage() {
     onSettled: (_user, _error, { observation }) => observation.dispose(),
   });
   if (cookieConflict) return <Navigate to="/login/conflict" replace />;
+  const staleForm = login.error instanceof APIError && login.error.code === 'VERSION_CONFLICT';
   const label = (id: string) => intl.formatMessage({ id });
 
   return (
@@ -119,8 +149,9 @@ export function LoginPage() {
         <form
           noValidate
           onSubmit={form.handleSubmit((input) => {
+            if (!intent || staleForm || login.isPending) return;
             setContextChanged(false);
-            login.mutate({ input, observation: observeAuth(queryClient) });
+            login.mutate({ input: { ...input, intent }, observation: observeAuth(queryClient) });
           })}
         >
           <Field
@@ -150,7 +181,13 @@ export function LoginPage() {
           />
           {(login.isError || contextChanged) && (
             <p className="error-message" role="alert">
-              {label(contextChanged ? 'auth.conflict' : errorMessage(login.error))}
+              {label(
+                contextChanged
+                  ? 'auth.conflict'
+                  : staleForm
+                    ? 'auth.staleForm'
+                    : errorMessage(login.error),
+              )}
               {!contextChanged &&
                 login.error instanceof APIError &&
                 login.error.code === 'LOGIN_UNCERTAIN' && (
@@ -161,7 +198,21 @@ export function LoginPage() {
                 )}
             </p>
           )}
-          <button className="button" disabled={login.isPending} type="submit">
+          {intent === null && (
+            <p className="error-message" role="alert">
+              <FormattedMessage id="auth.prepareFailed" />
+            </p>
+          )}
+          {intent === undefined && (
+            <p role="status">
+              <FormattedMessage id="auth.preparing" />
+            </p>
+          )}
+          <button
+            className="button"
+            disabled={!intent || staleForm || login.isPending}
+            type="submit"
+          >
             <FormattedMessage id={login.isPending ? 'auth.signingIn' : 'auth.signIn'} />
           </button>
         </form>

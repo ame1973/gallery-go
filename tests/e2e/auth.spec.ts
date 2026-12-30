@@ -555,52 +555,83 @@ test('a delayed password change cannot restore access after a later logout', asy
   }
 });
 
-test('a delayed login cannot restore access after a later logout', async ({
+test('a prepared sign-in form must be reopened after another logout', async ({
   page,
   context,
-  request,
   account,
   secondAccount,
 }) => {
   await page.goto('/login');
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let ready = false;
-  await page.route(
-    '**/api/v2/auth/login',
-    async (route) => {
-      const upstream = await request.fetch(route.request());
-      expect(upstream.status()).toBe(200);
-      ready = true;
-      await held;
-      await route.fulfill({ response: upstream });
-    },
-    { times: 1 },
-  );
-  try {
-    await page.getByLabel('Username', { exact: true }).fill(account.user.username);
-    await page.getByLabel('Password', { exact: true }).fill(account.password);
-    const arrived = page.waitForResponse('**/api/v2/auth/login');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect.poll(() => ready).toBe(true);
-    await signInAndOutWithoutHint(context, secondAccount);
-    release();
-    expect((await arrived).status()).toBe(200);
-    expect((await context.cookies()).filter(isSessionCookie).length).toBe(1);
-    for (const path of ['/auth/me', '/auth/csrf', '/albums']) {
-      expect((await context.request.get(`/api/v2${path}`)).status()).toBe(401);
-    }
-    await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
-    await login(page, secondAccount);
-    expect((await (await context.request.get('/api/v2/auth/me')).json()).id).toBe(
-      secondAccount.user.id,
-    );
-  } finally {
-    release();
-  }
+  const submit = page.getByRole('button', { name: 'Sign in', exact: true });
+  await expect(submit).toBeEnabled();
+  await signInAndOutWithoutHint(context, secondAccount);
+  await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+  await page.getByLabel('Password', { exact: true }).fill(account.password);
+  const rejected = page.waitForResponse('**/api/v2/auth/login');
+  await submit.click();
+  expect((await rejected).status()).toBe(409);
+  await expect(page.getByRole('alert')).toContainText('Reload this page');
+  await expect(submit).toBeDisabled();
+  expect((await context.cookies()).filter(isSessionCookie).length).toBe(0);
+  await login(page, account);
 });
+
+for (const delay of ['request', 'response']) {
+  test(`a delayed login cannot restore access after a later logout (${delay})`, async ({
+    page,
+    context,
+    request,
+    account,
+    secondAccount,
+  }) => {
+    await page.goto('/login');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let ready = false;
+    await page.route(
+      '**/api/v2/auth/login',
+      async (route) => {
+        // Preserve the submitted request in an independent fixture jar. In the
+        // request case even rate reservation happens after the other logout.
+        if (delay === 'request') {
+          ready = true;
+          await held;
+        }
+        const upstream = await request.fetch(route.request());
+        expect(upstream.status()).toBe(200);
+        if (delay === 'response') {
+          ready = true;
+          await held;
+        }
+        await route.fulfill({ response: upstream });
+      },
+      { times: 1 },
+    );
+    try {
+      await page.getByLabel('Username', { exact: true }).fill(account.user.username);
+      await page.getByLabel('Password', { exact: true }).fill(account.password);
+      const arrived = page.waitForResponse('**/api/v2/auth/login');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect.poll(() => ready).toBe(true);
+      await signInAndOutWithoutHint(context, secondAccount);
+      release();
+      expect((await arrived).status()).toBe(200);
+      expect((await context.cookies()).filter(isSessionCookie).length).toBe(1);
+      for (const path of ['/auth/me', '/auth/csrf', '/albums']) {
+        expect((await context.request.get(`/api/v2${path}`)).status()).toBe(401);
+      }
+      await expect(page.getByRole('alert')).toContainText('Sign-in could not be confirmed');
+      await login(page, secondAccount);
+      expect((await (await context.request.get('/api/v2/auth/me')).json()).id).toBe(
+        secondAccount.user.id,
+      );
+    } finally {
+      release();
+    }
+  });
+}
 
 test('concurrent anonymous logins fail closed and explain cookie recovery', async ({
   page,

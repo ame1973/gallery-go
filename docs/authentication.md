@@ -125,11 +125,37 @@ new sign-ins. Follow the cookie conflict recovery instructions above, clearing
 both the credential and marker cookies together. Never remove only the marker.
 
 This protects a cooperating cookie jar, not other browsers or a copied token.
-It cannot order a request that first reaches rate reservation after logout,
-cover a lost logout response, or survive stripping, expiry or eviction of the
-marker. Account changes other than explicit session revocation do not issue a
+It cannot cover a lost logout response or survive stripping, expiry or eviction
+of the marker. Account changes other than explicit session revocation do not issue a
 marker. Retain login journal entries for live sessions; missing evidence with a
 marker denies access.
+
+### Decision: prepare the sign-in form before submission
+
+The web app calls `GET /api/v2/auth/login-intent` before enabling **Sign in**.
+The public response contains only an opaque `intent`. It sets no cookies and
+is not a credential or CSRF token. The app keeps it in memory for this form.
+A failed or stalled preparation leaves submission disabled; reload the page.
+The app schedules a separate 15-second deadline for this read. It never fetches
+another intent to complete an earlier submission.
+
+The server seals the journal position and issue time with an ephemeral key.
+The snapshot expires after 15 minutes or a server restart. It can only move
+`login_reserved_seq` earlier: the stored value is the lesser of the form and
+rate reservation positions. The clock limits form lifetime; journal order still
+decides which logout came later. No migration or per-form record is needed.
+
+- If the POST carries a logout marker newer than the form, the server rejects it
+  with `409 VERSION_CONFLICT` and no credential. An invalid or expired intent
+  string has the same result. Reload and sign in explicitly.
+- If the POST was already in transit without that marker, it may still issue a
+  session. Even if the POST first reaches the server after logout, a browser
+  retaining the marker cannot use that session. Check the current session before
+  starting a new sign-in. The server does not revoke unrelated browser sessions.
+- Older clients can omit `intent` and retain rate reservation ordering only.
+  They do **not** have this delayed-request protection. Deploy the web app and
+  server together. The snapshot is not proof of a person's identity or the exact
+  time they pressed the button, and cannot replace password or session checks.
 
 ## Passwords and usernames
 
@@ -142,7 +168,8 @@ underscores, or hyphens, starting with a letter or digit.
 ## Browser flow
 
 1. Use the exact HTTPS origin in `base_url` through a trusted TLS reverse proxy.
-2. `POST /api/v2/auth/login` with JSON `{username,password}`. The request must have
+2. [Prepare the form](#decision-prepare-the-sign-in-form-before-submission), then
+   `POST /api/v2/auth/login` with JSON `{username,password,intent}`. The request must have
    that same `Origin`; login does not require an existing session or CSRF token.
 3. The response sets `__Host-gallerygo_session-<suffix>` with Secure, HttpOnly,
    SameSite=Lax, Path=/, no Domain, and a random 256-bit value. The database stores

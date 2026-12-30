@@ -154,6 +154,18 @@ async function sessionChange<T>(send: () => Promise<T>): Promise<T> {
   }
 }
 
+export async function prepareLogin(signal: AbortSignal) {
+  const { data, response } = await api.GET('/auth/login-intent', { signal });
+  if (
+    response.status !== 200 ||
+    typeof data?.intent !== 'string' ||
+    !/^[A-Za-z0-9_-]{59}$/.test(data.intent)
+  ) {
+    throw new APIError('LOGIN_PREPARATION_FAILED');
+  }
+  return data.intent;
+}
+
 export function signIn(body: components['schemas']['LoginRequest']) {
   return sessionChange(() => sendLogin(body));
 }

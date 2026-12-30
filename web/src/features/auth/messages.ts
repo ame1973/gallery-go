@@ -1,5 +1,9 @@
 const en = {
   'auth.signIn': 'Sign in',
+  'auth.staleForm':
+    'The sign-in form expired or the session changed. Reload this page before signing in again.',
+  'auth.preparing': 'Preparing sign-in…',
+  'auth.prepareFailed': 'Could not prepare sign-in. Reload this page to try again.',
   'auth.signInDescription':
     'Your gallery is private. Sign in with an account created by your administrator.',
   'auth.username': 'Username',
@@ -89,6 +93,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   en,
   'zh-TW': {
     'auth.signIn': '登入',
+    'auth.staleForm': '登入表單已過期或工作階段已變更。請重新載入此頁後再登入。',
+    'auth.preparing': '正在準備登入…',
+    'auth.prepareFailed': '無法準備登入，請重新載入此頁後再試。',
     'auth.signInDescription': '你的圖庫是私密的。請使用管理員建立的帳號登入。',
     'auth.username': '使用者名稱',
     'auth.password': '密碼',
@@ -165,6 +172,9 @@ export const authMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   },
   'zh-CN': {
     'auth.signIn': '登录',
+    'auth.staleForm': '登录表单已过期或会话已更改。请重新加载此页后再登录。',
+    'auth.preparing': '正在准备登录…',
+    'auth.prepareFailed': '无法准备登录，请重新加载此页后再试。',
     'auth.signInDescription': '你的图库是私密的。请使用管理员创建的账号登录。',
     'auth.username': '用户名',
     'auth.password': '密码',

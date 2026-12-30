@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -22,8 +23,9 @@ type authentication struct {
 }
 
 type loginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username string  `json:"username"`
+	Password string  `json:"password"`
+	Intent   *string `json:"intent,omitempty"`
 }
 type passwordRequest struct {
 	OldPassword string `json:"old_password"`
@@ -220,6 +222,15 @@ func peerIP(r *http.Request) string {
 	return ip.String()
 }
 
+func (a authentication) loginIntent(w http.ResponseWriter, r *http.Request) {
+	intent, err := a.service.LoginIntent(r.Context())
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"intent": intent})
+}
+
 func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 	if !a.sameOrigin(w, r) {
 		return
@@ -238,19 +249,16 @@ func (a authentication) login(w http.ResponseWriter, r *http.Request) {
 	}
 	userAgent = strings.ToValidUTF8(userAgent, "")
 	cookie, ok := readSessionCookie(r)
-	known, err := a.service.KnownLogoutMarkers(r.Context(), cookie.markers)
-	if err != nil {
-		requestError(w, err)
-		return
-	}
-	if !ok || !known {
-		if !ok {
-			rememberSessionConflict(w, r)
-		}
+	if !ok {
+		rememberSessionConflict(w, r)
 		problem(w, 409, "SESSION_COOKIE_CONFLICT", "Clear this site's conflicting session cookies before signing in.")
 		return
 	}
-	session, err := a.service.Login(r.Context(), input.Username, input.Password, peerIP(r), userAgent, cookie.Value)
+	session, err := a.service.BrowserLogin(r.Context(), input.Username, input.Password, peerIP(r), userAgent, cookie.Value, cookie.markers, input.Intent)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		problem(w, 409, "SESSION_COOKIE_CONFLICT", "Clear this site's conflicting session cookies before signing in.")
+		return
+	}
 	if err != nil {
 		requestError(w, err)
 		return

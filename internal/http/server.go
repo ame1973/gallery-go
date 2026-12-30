@@ -34,6 +34,7 @@ var Operations = []Operation{
 	{Method: "GET", Path: "/health/live", ID: "live", Public: true},
 	{Method: "GET", Path: "/health/ready", ID: "ready", Public: true},
 	{Method: "GET", Path: "/public/config", ID: "publicConfig", Public: true},
+	{Method: "GET", Path: "/auth/login-intent", ID: "loginIntent", Public: true},
 	{Method: "POST", Path: "/auth/login", ID: "login", Public: true},
 	{Method: "POST", Path: "/auth/logout", ID: "logout"},
 	{Method: "GET", Path: "/auth/me", ID: "me"},
@@ -156,6 +157,7 @@ func New(db *sql.DB, assets fs.FS, version string, service *auth.Service, origin
 	searchMaintenance := searchMaintenanceHandler{service: maintenance}
 	tagBatches := albumBatchHandler{service: batches}
 	handlers := map[string]http.HandlerFunc{
+		"loginIntent":                 authentication.loginIntent,
 		"login":                       authentication.login,
 		"logout":                      authentication.logout,
 		"me":                          authentication.me,
