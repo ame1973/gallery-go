@@ -43,7 +43,7 @@ export function SecurityPage() {
   const navigate = useNavigate();
   const logout = useMutation({
     mutationFn: ({ actor }: { actor: SessionActor; hint: number }) => signOut(actor),
-    onSuccess: async (_result, { actor, hint }) => {
+    onSuccess: async (receipt, { actor, hint }) => {
       const isCurrent = () =>
         sessionHintRevision() === hint &&
         sameSession(queryClient.getQueryData<AuthenticatedUser | null>(['auth', 'me']), actor);
@@ -62,6 +62,7 @@ export function SecurityPage() {
       }
       queryClient.clear();
       queryClient.setQueryData(['auth', 'me'], null);
+      if (receipt) queryClient.setQueryData(['auth', 'logout-receipt'], receipt);
       await navigate('/logout/check', { replace: true });
     },
   });

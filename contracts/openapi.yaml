@@ -391,6 +391,10 @@ paths:
             snapshot already observed this logout, even if the POST arrived later.
             Sessions from before migration 0040 lack reservation evidence and require a fresh sign-in when a marker is present.
             A marker cannot authenticate a request or revoke other browser sessions.
+          headers:
+            X-GalleryGo-Logout-Receipt:
+              description: Non-credential receipt for checking this logout marker on the next GET /auth/me. Not a cookie or proof of delivery.
+              schema: { type: string, pattern: '^[a-f0-9]{64}$' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/me:
     get:
@@ -398,6 +402,11 @@ paths:
       summary: Read the current account from a valid server-side session
       tags: [Authentication]
       security: [{ sessionCookie: [] }]
+      parameters:
+        - in: header
+          name: X-GalleryGo-Logout-Receipt
+          description: Optional receipt from a successful logout. Missing, invalid or repeated receipts cannot confirm marker delivery and never affect authorization.
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
       responses:
         '200':
           description: Current account state, checked on this request.
@@ -410,6 +419,9 @@ paths:
             Set-Cookie:
               description: On first observing multiple parsed session cookies, a Secure HttpOnly SameSite=Lax host-only __Host-gallerygo_session-conflict marker. This marker cannot authenticate a request.
               schema: { type: string }
+            X-GalleryGo-Logout-Confirmed:
+              description: Only with an absent session cookie, one matching logout receipt and known logout markers. Confirms delivery on this request only, not authorization or future browser state.
+              schema: { type: string, enum: ['true'] }
             X-GalleryGo-Session-Cookie:
               description: >-
                 On this request only, absent means no session cookie reached the server;

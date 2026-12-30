@@ -29,6 +29,9 @@ const otherSession: User = { ...first, session_id: 'replacement-session' };
 const otherScope: User = { ...first, scope_id: 'later-scope', version: 3 };
 const confirmation = 'Password changed. Other sessions have been signed out.';
 const marker = ['private-cache', 'newer-identity'];
+const receipt = 'a'.repeat(64);
+const completedLogout = () =>
+  new Response(null, { status: 204, headers: { 'X-GalleryGo-Logout-Receipt': receipt } });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -48,7 +51,13 @@ function setup() {
         ? Response.json(current)
         : Response.json(
             { code: 'UNAUTHENTICATED' },
-            { status: 401, headers: { 'X-GalleryGo-Session-Cookie': 'absent' } },
+            {
+              status: 401,
+              headers: {
+                'X-GalleryGo-Session-Cookie': 'absent',
+                'X-GalleryGo-Logout-Confirmed': 'true',
+              },
+            },
           );
     }
     if (path.endsWith('/auth/csrf')) {
@@ -149,7 +158,7 @@ describe('authentication completion identity', () => {
       await startLogout(app.fetch);
       app.client.setQueryData(marker, 'old private data');
       app.setServer(next);
-      await app.finish(new Response(null, { status: 204 }));
+      await app.finish(completedLogout());
       expect(await screen.findByRole('alert')).toHaveTextContent('This browser is still signed in');
       expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
       expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
@@ -169,7 +178,7 @@ describe('authentication completion identity', () => {
     await startLogout(app.fetch);
     app.setCurrent(next);
     app.client.setQueryData(marker, 'newer private data');
-    await app.finish(new Response(null, { status: 204 }));
+    await app.finish(completedLogout());
     expect(app.client.getQueryData(['auth', 'me'])).toEqual(next);
     expect(app.client.getQueryData(marker)).toBe('newer private data');
     expect(screen.queryByRole('heading', { name: /^Sign in$/ })).not.toBeInTheDocument();
@@ -177,6 +186,16 @@ describe('authentication completion identity', () => {
 
   it.each([
     ['missing observation', {}, 'We could not confirm'],
+    [
+      'missing marker confirmation',
+      { 'X-GalleryGo-Session-Cookie': 'absent' },
+      'We could not confirm',
+    ],
+    [
+      'duplicate marker confirmation',
+      { 'X-GalleryGo-Session-Cookie': 'absent', 'X-GalleryGo-Logout-Confirmed': 'true, true' },
+      'We could not confirm',
+    ],
     ['conflict', { 'X-GalleryGo-Session-Cookie': 'conflict' }, 'Conflicting sign-in cookies'],
     [
       'duplicate observation',
@@ -190,13 +209,42 @@ describe('authentication completion identity', () => {
     app.fetch.mockResolvedValueOnce(
       Response.json({ code: 'UNAUTHENTICATED' }, { status: 401, headers }),
     );
-    await app.finish(new Response(null, { status: 204 }));
+    await app.finish(completedLogout());
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(app.fetch.mock.calls.filter(([r]) => r.url.endsWith('/auth/logout'))).toHaveLength(1);
+    const checks = app.fetch.mock.calls.filter(([r]) =>
+      r.headers.has('X-GalleryGo-Logout-Receipt'),
+    );
+    expect(checks).toHaveLength(2);
+    for (const [request] of checks) {
+      expect(request.url.endsWith('/auth/me')).toBe(true);
+      expect(request.headers.get('X-GalleryGo-Logout-Receipt')).toBe(receipt);
+    }
+    expect(app.client.getQueryData(['auth', 'logout-receipt'])).toBeUndefined();
   });
+
+  it.each(['', 'bad', `${receipt}, ${receipt}`])(
+    'does not trust confirmation without a valid receipt (%#)',
+    async (value) => {
+      const app = setup();
+      await startLogout(app.fetch);
+      app.setServer(null);
+      await app.finish(
+        new Response(null, {
+          status: 204,
+          headers: value ? { 'X-GalleryGo-Logout-Receipt': value } : {},
+        }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('We could not confirm');
+      expect(app.fetch.mock.calls.some(([r]) => r.headers.has('X-GalleryGo-Logout-Receipt'))).toBe(
+        false,
+      );
+      expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
+    },
+  );
 
   it('revalidates a changed session and clears private data if its cookie is gone', async () => {
     const app = setup();
@@ -204,7 +252,7 @@ describe('authentication completion identity', () => {
     app.setCurrent(otherSession);
     app.client.setQueryData(marker, 'private data');
     app.setServer(null);
-    await app.finish(new Response(null, { status: 204 }));
+    await app.finish(completedLogout());
     expect(app.client.getQueryData(['auth', 'me'])).toBeNull();
     expect(app.client.getQueryData(marker)).toBeUndefined();
     expect(await screen.findByRole('heading', { name: /^Sign in$/ })).toBeInTheDocument();
@@ -216,7 +264,7 @@ describe('authentication completion identity', () => {
     app.setCurrent(otherScope);
     app.client.setQueryData(marker, 'private data');
     app.setServer(null);
-    await app.finish(new Response(null, { status: 204 }));
+    await app.finish(completedLogout());
     expect(app.client.getQueryData(['auth', 'me'])).toBeNull();
     expect(app.client.getQueryData(marker)).toBeUndefined();
     expect(await screen.findByRole('heading', { name: /^Sign in$/ })).toBeInTheDocument();

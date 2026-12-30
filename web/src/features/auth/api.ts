@@ -41,17 +41,23 @@ export async function currentUser(signal?: AbortSignal) {
 }
 
 // Do not seed the account cache or open another identity on a logout check.
-export async function checkLogout(signal: AbortSignal) {
-  const { response, data, error } = await readSession(signal);
+export async function checkLogout(signal: AbortSignal, receipt: string | undefined) {
+  const { response, data, error } = await readSession(signal, receipt);
   if (response.status === 200 && data && validSessionActor(data)) return 'active';
   if (response.status === 401 && error?.code === 'UNAUTHENTICATED') {
     const observed = response.headers.get('X-GalleryGo-Session-Cookie');
-    if (observed === 'absent' || observed === 'conflict') return observed;
+    if (observed === 'conflict') return observed;
+    if (
+      observed === 'absent' &&
+      receipt &&
+      response.headers.get('X-GalleryGo-Logout-Confirmed') === 'true'
+    )
+      return 'absent';
   }
   return 'unknown';
 }
 
-async function readSession(signal?: AbortSignal) {
+async function readSession(signal?: AbortSignal, receipt?: string) {
   const abortError = () => new DOMException('The request was aborted', 'AbortError');
   if (signal?.aborted) throw abortError();
   const controller = new AbortController();
@@ -70,7 +76,13 @@ async function readSession(signal?: AbortSignal) {
     }, sessionReadDeadline);
   });
   try {
-    return await Promise.race([api.GET('/auth/me', { signal: controller.signal }), interrupted]);
+    return await Promise.race([
+      api.GET('/auth/me', {
+        signal: controller.signal,
+        ...(receipt ? { params: { header: { 'X-GalleryGo-Logout-Receipt': receipt } } } : {}),
+      }),
+      interrupted,
+    ]);
   } finally {
     window.clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
@@ -257,6 +269,10 @@ export function signOut(actor: SessionActor) {
   return protectedSessionChange(actor, async (header, signal) => {
     const result = await api.POST('/auth/logout', { params: { header }, signal });
     if (!result.response.ok) throw failure(result.error);
+    const receipt = result.response.headers.get('X-GalleryGo-Logout-Receipt');
+    return result.response.status === 204 && receipt && /^[a-f0-9]{64}$/.test(receipt)
+      ? receipt
+      : undefined;
   });
 }
 

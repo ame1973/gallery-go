@@ -40,6 +40,60 @@ func TestSessionCookieLogoutObservation(t *testing.T) {
 	}
 }
 
+func TestSessionCookieConfirmSpecificLogout(t *testing.T) {
+	db, h := authFixture(t)
+	const receipt = "X-GalleryGo-Logout-Receipt"
+	const confirmed = "X-GalleryGo-Logout-Confirmed"
+	logout := func() (*http.Cookie, string, *http.Cookie) {
+		t.Helper()
+		cookie, csrf, _ := loginHTTP(t, h)
+		w := requestAuth(h, "POST", "/api/v2/auth/logout", "", testOrigin, csrf, cookie)
+		marker := assertLogoutCookies(t, w, cookie)
+		value := w.Header().Get(receipt)
+		if w.Code != 204 || len(value) != 64 || strings.Contains(marker.Name, value) || strings.Contains(value, cookie.Value) {
+			t.Fatal("expected a separate non-credential logout receipt")
+		}
+		return marker, value, cookie
+	}
+	old, previous, _ := logout()
+	marker, current, revoked := logout()
+	check := func(want bool, values []string, cookies ...*http.Cookie) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/api/v2/auth/me", nil)
+		for _, value := range values {
+			r.Header.Add(receipt, value)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 || w.Header().Get(receipt) != "" || len(w.Result().Cookies()) != 0 {
+			t.Fatal("check changed session or returned a receipt")
+		}
+		if want {
+			if w.Header().Get(confirmed) != "true" || w.Header().Get("X-GalleryGo-Session-Cookie") != "absent" {
+				t.Fatal("missing logout confirmation")
+			}
+		} else if w.Header().Get(confirmed) != "" {
+			t.Fatal("unexpected logout confirmation")
+		}
+	}
+	check(false, nil, marker)
+	check(false, []string{current})
+	check(false, []string{current}, old)
+	check(false, []string{previous}, marker)
+	check(false, []string{current, current}, marker)
+	check(false, []string{current}, marker, revoked)
+	check(false, []string{current}, marker, &http.Cookie{Name: conflictMarker, Value: "1"})
+	check(true, []string{current}, old, marker)
+	check(true, []string{current}, marker)
+	if _, err := db.Exec(`DELETE FROM logout_markers`); err != nil {
+		t.Fatal(err)
+	}
+	check(false, []string{current}, marker)
+}
+
 func assertLogoutCookies(t *testing.T, w *httptest.ResponseRecorder, old *http.Cookie) *http.Cookie {
 	t.Helper()
 	cookies := w.Result().Cookies()

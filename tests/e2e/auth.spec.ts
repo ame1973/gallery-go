@@ -142,6 +142,42 @@ test('an uncertain login offers a fresh session check without automatically retr
   expect(attempts).toBe(1);
 });
 
+test('an absent credential without logout confirmation does not finish sign-out', async ({
+  page,
+  account,
+}) => {
+  await login(page, account);
+  let writes = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/auth/logout')) writes++;
+  });
+  // Model a proxy that loses the confirmation header, without changing the cookie jar.
+  await page.route(
+    '**/api/v2/auth/me',
+    async (route) => {
+      await route.fulfill({
+        status: 401,
+        headers: {
+          'X-GalleryGo-Session-Cookie': 'absent',
+          'Content-Type': 'application/problem+json',
+        },
+        body: JSON.stringify({ code: 'UNAUTHENTICATED' }),
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('We could not confirm');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+  const checked = page.waitForResponse('**/api/v2/auth/me');
+  await page.getByRole('button', { name: 'Check again' }).click();
+  const result = await checked;
+  expect(result.status()).toBe(401);
+  expect(result.headers()['x-gallerygo-logout-confirmed']).toBe('true');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+});
+
 test('an interrupted logout check retries the read without repeating sign-out', async ({
   page,
   account,

@@ -3175,6 +3175,8 @@ export interface operations {
             /** @description Revoke the current session, expire its credential and set a separate Secure HttpOnly host-only logout marker for 30 days. Preserve each Set-Cookie field independently. A marker denies access unless both the login reservation and any supplied form snapshot already observed this logout, even if the POST arrived later. Sessions from before migration 0040 lack reservation evidence and require a fresh sign-in when a marker is present. A marker cannot authenticate a request or revoke other browser sessions. */
             204: {
                 headers: {
+                    /** @description Non-credential receipt for checking this logout marker on the next GET /auth/me. Not a cookie or proof of delivery. */
+                    "X-GalleryGo-Logout-Receipt"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3185,7 +3187,10 @@ export interface operations {
     me: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional receipt from a successful logout. Missing, invalid or repeated receipts cannot confirm marker delivery and never affect authorization. */
+                "X-GalleryGo-Logout-Receipt"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3205,6 +3210,8 @@ export interface operations {
                 headers: {
                     /** @description On first observing multiple parsed session cookies, a Secure HttpOnly SameSite=Lax host-only __Host-gallerygo_session-conflict marker. This marker cannot authenticate a request. */
                     "Set-Cookie"?: string;
+                    /** @description Only with an absent session cookie, one matching logout receipt and known logout markers. Confirms delivery on this request only, not authorization or future browser state. */
+                    "X-GalleryGo-Logout-Confirmed"?: "true";
                     /** @description On this request only, absent means no session cookie reached the server; conflict means ambiguous or malformed session cookies or a retained conflict marker. Omitted for a single rejected credential without a conflict marker. Never use this observation to authorize access. */
                     "X-GalleryGo-Session-Cookie"?: "absent" | "conflict";
                     [name: string]: unknown;

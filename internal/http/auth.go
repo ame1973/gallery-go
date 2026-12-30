@@ -62,6 +62,9 @@ func (a authentication) protect(next http.HandlerFunc) http.HandlerFunc {
 				observation := "absent"
 				if !ok {
 					observation = "conflict"
+				} else if receipts := r.Header.Values("X-GalleryGo-Logout-Receipt"); len(receipts) == 1 &&
+					a.service.ConfirmLogout(r.Context(), cookie.markers, receipts[0]) {
+					w.Header().Set("X-GalleryGo-Logout-Confirmed", "true")
 				}
 				w.Header().Set("X-GalleryGo-Session-Cookie", observation)
 			}
@@ -284,6 +287,7 @@ func (a authentication) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	finishLogout(w, r, session)
+	w.Header().Set("X-GalleryGo-Logout-Receipt", session.LogoutReceipt())
 	w.WriteHeader(204)
 }
 

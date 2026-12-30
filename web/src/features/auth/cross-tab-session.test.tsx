@@ -178,7 +178,12 @@ describe('returning to account security', () => {
     await waitFor(() => expect(app.pendingReads).toHaveLength(1));
     await app.finishRead(0, Response.json(first));
     expect(await screen.findByRole('button', { name: 'Signing out…' })).toBeDisabled();
-    await app.finishWrite(new Response(null, { status: 204 }));
+    await app.finishWrite(
+      new Response(null, {
+        status: 204,
+        headers: { 'X-GalleryGo-Logout-Receipt': 'a'.repeat(64) },
+      }),
+    );
     await waitFor(() => expect(app.pendingReads).toHaveLength(2));
     await app.finishRead(
       1,
@@ -186,7 +191,10 @@ describe('returning to account security', () => {
         { code: 'UNAUTHENTICATED' },
         {
           status: 401,
-          headers: { 'X-GalleryGo-Session-Cookie': 'absent' },
+          headers: {
+            'X-GalleryGo-Session-Cookie': 'absent',
+            'X-GalleryGo-Logout-Confirmed': 'true',
+          },
         },
       ),
     );
@@ -364,7 +372,12 @@ describe('cross-tab session revalidation', () => {
       expect(app.fetch.mock.calls.some(([r]) => r.url.endsWith('/auth/logout'))).toBe(true),
     );
     app.hold();
-    await app.finishWrite(new Response(null, { status: 204 }));
+    await app.finishWrite(
+      new Response(null, {
+        status: 204,
+        headers: { 'X-GalleryGo-Logout-Receipt': 'a'.repeat(64) },
+      }),
+    );
     await waitFor(() => expect(app.pendingReads).toHaveLength(1));
     app.hint();
     await waitFor(() => expect(app.pendingReads).toHaveLength(2));
@@ -375,7 +388,10 @@ describe('cross-tab session revalidation', () => {
         { code: 'UNAUTHENTICATED' },
         {
           status: 401,
-          headers: { 'X-GalleryGo-Session-Cookie': 'absent' },
+          headers: {
+            'X-GalleryGo-Session-Cookie': 'absent',
+            'X-GalleryGo-Logout-Confirmed': 'true',
+          },
         },
       ),
     );

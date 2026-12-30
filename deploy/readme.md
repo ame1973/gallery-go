@@ -536,6 +536,10 @@ markers and `__Host-gallerygo_session-conflict` as well as session credentials.
 Forward `Set-Cookie` even on 401 and 409 responses. Stripping a marker can
 restore access from a delayed login. Forward `X-GalleryGo-Session-Cookie` on
 401 responses unchanged so the browser can distinguish absence from conflict.
+Also preserve `X-GalleryGo-Logout-Receipt` on the `204` logout response and
+subsequent `/auth/me` request, and `X-GalleryGo-Logout-Confirmed` on its `401`
+response. Do not log these headers or add them at the proxy. The anonymous
+proxy check cannot test this exchange; verify a real logout with a test account.
 Do not add a public static alias for source or variant storage.
 
 For local development, install Caddy through your operating system's trusted

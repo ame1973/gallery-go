@@ -58,8 +58,9 @@ do not establish the provenance of all historical data or retract prior client c
 new server. Use an HTTPS cookie jar. A lone legacy credential is accepted, but
 login and password changes now issue a distinct name per credential. A delayed
 logout expires only its own credential. Preserve all cookie fields separately,
-including `Set-Cookie` on errors, and forward `X-GalleryGo-Session-Cookie`
-unchanged. [Check the proxy](deploy/readme.md#check-the-https-proxy-before-signing-in)
+including `Set-Cookie` on errors. Forward `X-GalleryGo-Session-Cookie`,
+`X-GalleryGo-Logout-Receipt` and `X-GalleryGo-Logout-Confirmed` unchanged.
+[Check the proxy](deploy/readme.md#check-the-https-proxy-before-signing-in)
 before entering credentials.
 
 - A logout marker blocks sessions reserved before logout, including a password

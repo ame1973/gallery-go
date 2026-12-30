@@ -16,6 +16,31 @@ func (s Session) LogoutMarker() string {
 	return digest("gallerygo:v2:logout-marker\x00" + s.Token)
 }
 
+// LogoutReceipt lets the UI check one marker without exposing its cookie name,
+// database verifier or session identity. It cannot authorize a request.
+func (s Session) LogoutReceipt() string {
+	return logoutReceipt(s.LogoutMarker())
+}
+
+func logoutReceipt(marker string) string {
+	return digest("gallerygo:v2:logout-receipt\x00" + marker)
+}
+
+// ConfirmLogout reports delivery only. Missing history or an unavailable
+// database leaves the original unauthenticated response unconfirmed.
+func (s *Service) ConfirmLogout(ctx context.Context, markers []string, receipt string) bool {
+	if len(receipt) != 64 || len(markers) > MaxLogoutMarkers {
+		return false
+	}
+	for _, marker := range markers {
+		if logoutReceipt(marker) == receipt {
+			_, err := s.logoutBoundary(ctx, markers)
+			return err == nil
+		}
+	}
+	return false
+}
+
 // Called just after the session delete event, under the same SQLite writer.
 func recordLogout(ctx context.Context, tx *sql.Tx, current Session, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM logout_markers WHERE marker_hash IN (

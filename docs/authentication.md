@@ -458,14 +458,23 @@ it before sending another request.
 Before applying a successful logout completion, the security page checks that the
 known account and session still match the action; it checks again after cancelling
 queries. If both checks match, the page clears the old private cache and opens a
-sign-out check without showing account data. It reads `/auth/me` with the usual
-15-second deadline. Only `401 UNAUTHENTICATED` with `X-GalleryGo-Session-Cookie:
-absent` returns to the sign-in form automatically. This means no session cookie
-reached the server on that request, not that later responses cannot add one.
-Proxies must forward cookies and this response header unchanged. A `conflict`
-observation shows cookie recovery instructions. A rejected single credential,
-a missing observation or a failed check leaves sign-out unconfirmed. **Check
-again** repeats the read, never the logout. If an active session remains, the
+sign-out check without showing account data. A `204` from `/auth/logout` includes
+`X-GalleryGo-Logout-Receipt`, a non-credential digest specific to the new marker.
+The app keeps it in memory for this check and sends it as the same request
+header on `GET /auth/me` with the usual 15-second deadline. It never places the
+receipt in a URL or browser storage. The receipt cannot authorize any request.
+
+Only `401 UNAUTHENTICATED` with `X-GalleryGo-Session-Cookie: absent` and
+`X-GalleryGo-Logout-Confirmed: true` for that receipt returns to the sign-in
+form automatically. The server must observe the corresponding marker, known
+marker history and no session credential. This does not prevent later cookie
+changes or marker loss. Proxies must preserve these headers and cookies.
+A `conflict` observation shows cookie recovery instructions. A rejected single credential,
+a missing receipt or observation, or a failed check leaves sign-out unconfirmed.
+**Check again** repeats the read, never the logout. A reload discards the receipt;
+a read cannot reconstruct it. If confirmation remains unavailable on a shared
+device, close all tabs for the site and clear all its cookies together. Review
+other active sessions from a trusted device. If an active session remains, the
 page warns without displaying the account. **Check current session** opens the
 security page with a fresh read. Cross-tab hints restart the pending check.
 

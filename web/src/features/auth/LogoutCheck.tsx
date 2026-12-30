@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { FormattedMessage } from 'react-intl';
 import { Link, useNavigate } from 'react-router';
 import { checkLogout } from './api';
@@ -8,6 +9,12 @@ type Status = 'checking' | 'active' | 'conflict' | 'unknown';
 
 export function LogoutCheck() {
   const navigate = useNavigate();
+  const client = useQueryClient();
+  // Keep this handoff in memory, never in the URL, history or browser storage.
+  const [receipt] = useState(() => client.getQueryData<string>(['auth', 'logout-receipt']));
+  useEffect(() => {
+    client.removeQueries({ queryKey: ['auth', 'logout-receipt'], exact: true });
+  }, [client]);
   const [status, setStatus] = useState<Status>('checking');
   const [attempt, setAttempt] = useState(0);
 
@@ -18,7 +25,7 @@ export function LogoutCheck() {
       setStatus('checking');
       setAttempt((n) => n + 1);
     });
-    void checkLogout(controller.signal).then(
+    void checkLogout(controller.signal, receipt).then(
       (result) => {
         if (controller.signal.aborted) return;
         if (result === 'absent') void navigate('/login', { replace: true });
@@ -32,7 +39,7 @@ export function LogoutCheck() {
       controller.abort();
       unwatch();
     };
-  }, [attempt, navigate]);
+  }, [attempt, navigate, receipt]);
 
   return (
     <main>
