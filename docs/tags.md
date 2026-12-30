@@ -5,7 +5,19 @@ inspect, rename and remove **unassigned** tags without touching source files,
 album associations, access policy or account scopes. Separate versioned album
 association commands below assign existing IDs, and authorized readers can inspect
 only the labels associated with visible albums. Batch media management, rich search/
-filter options, offline sync and management UI remain separate required work.
+filter options and offline sync are separate from this catalog.
+
+## Create a tag in the browser
+
+As an administrator, open **Tag catalog** (`/admin/tags`). On the first page,
+enter a tag name and choose **Create tag**. The catalog shows up to 30 labels
+per page in ID order, so the new label may be on a later page. An exact duplicate
+is rejected. If confirmation is lost, retry the same creation while available
+or reload the catalog. No write is retried automatically. The refreshed list,
+not a historical receipt, shows the current labels.
+
+Creating a label does not assign it to an album. Assignment, renaming and
+removal still use the API. Readers cannot open the administrative catalog.
 
 All catalog routes below are relative to `/api/v2` and require a current administrator HTTPS
 session. Ordinary users receive 403, including for unused/private labels and unknown

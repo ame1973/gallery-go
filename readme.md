@@ -374,7 +374,8 @@ Only implemented endpoints are advertised:
 - `GET/POST /api/v2/admin/tags` and `GET/PATCH/DELETE /admin/tags/{tag_id}`:
   bounded administrator-only exact-label catalog, versioned command receipts and
   no implicit deletion of assigned tags. No association/content grant or source I/O.
-  See [docs/tags.md](docs/tags.md).
+  Administrators can open **Tag catalog** (`/admin/tags`) to browse labels and
+  create unassigned tags. See [docs/tags.md](docs/tags.md).
 - `GET/PUT /api/v2/admin/albums/{album_id}/tags` and
   `GET /api/v2/albums/{album_id}/tags`: versioned explicit association replacement
   and shared-policy authorized label pages. Empty clears only links; complete album

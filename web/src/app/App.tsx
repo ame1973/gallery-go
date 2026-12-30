@@ -53,6 +53,9 @@ const GroupsPage = lazy(() =>
 const GroupPage = lazy(() =>
   import('../features/groups/GroupsPage').then((module) => ({ default: module.GroupPage })),
 );
+const TagsPage = lazy(() =>
+  import('../features/library/TagsPage').then((module) => ({ default: module.TagsPage })),
+);
 const SearchPage = lazy(() =>
   import('../features/library/SearchPage').then((module) => ({ default: module.SearchPage })),
 );
@@ -134,6 +137,7 @@ export function App() {
               <Route path="/settings/security" element={<SecurityPage />} />
               <Route path="/admin/jobs" element={<JobsPage />} />
               <Route path="/admin/jobs/:jobId/details" element={<JobPage />} />
+              <Route path="/admin/tags" element={<TagsPage />} />
               <Route path="/admin/libraries" element={<LibrariesPage />} />
               <Route path="/admin/sources" element={<SourcesPage />} />
               <Route path="/admin/sources/new" element={<CreateSourcePage />} />
