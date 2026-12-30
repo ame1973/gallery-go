@@ -8,7 +8,10 @@ const {
   origin,
   certificate,
   device,
+  username,
   password,
+  collections,
+  albumID,
   fixtureRoot,
   mixed,
   pages,
@@ -1116,8 +1119,95 @@ async function run() {
   );
 }
 
+// Compose launches this in separate browser processes on either side of recreation.
+async function collectionFlow() {
+  const page = await newPage();
+  await login(page, username, password);
+  const draft = 'Weekend';
+  const retained = '旅行 & Family';
+  const name = page.getByRole('textbox', { name: 'Collection name' });
+  const card = page.locator(`a.gallery-card[href="/albums/${albumID}"]`);
+  const current = (label) => page.getByText(`Current collection: ${label}`, { exact: true });
+  const open = async (label) => {
+    await link(page, label).press('Enter');
+    await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+  };
+  const move = async (label) => {
+    await button(page, 'Move favorite').click();
+    await page.getByRole('combobox', { name: 'Destination' }).selectOption({ label });
+    await button(page, 'Save move').press('Enter');
+    await expect(current(label)).toBeVisible();
+  };
+  await link(page, 'Albums').click();
+  if (collections === 'edit') {
+    await card.click();
+    await expect(page.getByRole('radio', { name: 'No rating' })).toBeChecked();
+    for (const stars of [2, 4]) {
+      await page.getByRole('radio', { name: `${stars} stars` }).check();
+      await button(page, 'Save rating').click();
+      await expect(page.getByText(`Average rating: ${stars} of 5`)).toBeVisible();
+    }
+    await button(page, 'Add to favorites').click();
+    await expect(current('Unfiled')).toBeVisible();
+    await open('Collections');
+    for (const label of [draft, 'Family']) {
+      await name.fill(label);
+      await button(page, 'Create collection').click();
+      await expect(link(page, label)).toBeVisible();
+    }
+    await open('Unfiled favorites');
+    await card.click();
+    await move(draft);
+    await open('Collections');
+    await open(draft);
+    await expect(card).toBeVisible();
+    await button(page, 'Delete collection').click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(button(dialog, 'Review deletion')).toBeDisabled();
+    await dialog.getByRole('radio', { name: 'Keep favorites as unfiled' }).check();
+    await button(dialog, 'Review deletion').click();
+    await button(dialog, 'Delete and keep favorites').press('Enter');
+    await open('Unfiled favorites');
+    await card.click();
+    await expect(current('Unfiled')).toBeVisible();
+    await move('Family');
+    await open('Collections');
+    await open('Family');
+    await button(page, 'Rename collection').click();
+    await name.fill(retained);
+    await button(page, 'Save name').click();
+    await expect(page.getByRole('heading', { name: retained, exact: true })).toBeVisible();
+  } else {
+    expect(collections).toBe('verify');
+    await open('Collections');
+    await expect(link(page, retained)).toBeVisible();
+    await expect(link(page, draft)).toHaveCount(0);
+    await open(retained);
+  }
+  const album = await get(page, `/albums/${albumID}`);
+  const media = await get(page, `/albums/${albumID}/media`);
+  const cover = media.items.find((item) => item.id === album.cover_media_id);
+  const url = await decoded(
+    card.locator('img'),
+    cover.file_name === 'first.png' ? [12, 7] : [7, 12],
+  );
+  const variants = await get(page, `/media/${cover.id}/variants`);
+  expect(url.pathname).toBe(
+    variants.items.find((item) => item.preset_key === 'thumb_320').content_url,
+  );
+  await card.click();
+  await expect(current(retained)).toBeVisible();
+  await expect(page.getByRole('radio', { name: '4 stars' })).toBeChecked();
+  await expect(page.getByText('Average rating: 4 of 5')).toBeVisible();
+  await fitsViewport(page);
+  await logout(page);
+  await denied(page, url.pathname + url.search, 401);
+  expect(errors).toEqual([]);
+}
+
 try {
-  await run();
+  if (collections) await collectionFlow();
+  else await run();
 } finally {
   await browser.close();
 }

@@ -316,7 +316,7 @@ def check_hidden_previews(api, previews):
                 assert json.loads(body)["code"] == "NOT_FOUND"
 
 
-def save_reader_history(admin, reader, policy, album):
+def create_reader(admin, policy):
     credentials = {"username": "history-reader", "password": secrets.token_urlsafe(32)}
     account, _ = admin.request("POST", "/admin/users", credentials, status=201)
     group, _ = admin.request("POST", "/admin/groups", {"name": "Readers"}, status=201)
@@ -324,8 +324,13 @@ def save_reader_history(admin, reader, policy, album):
         current, headers = admin.request("GET", path)
         assert current["group_ids"] == []
         admin.request("PUT", path, {"group_ids": [group["id"]]}, headers={"If-Match": headers["ETag"]})
+    return credentials, account["id"]
+
+
+def save_reader_history(admin, reader, policy, album):
+    credentials, account_id = create_reader(admin, policy)
     session, _ = reader.request("POST", "/auth/login", credentials)
-    assert session["id"] == account["id"] and session["role"] == "user"
+    assert session["id"] == account_id and session["role"] == "user"
     return save_album_history(reader, album)
 
 
@@ -683,7 +688,49 @@ def check_proxy_cli(proxy, origin, certificate):
     print("PASS: HTTPS proxy check and detection of TLS, HSTS, cache, marker and Origin failures")
 
 
-def compose_drill(image, source, config, proxy, origin, certificate, previews, embedded):
+def collection_restart(admin, library, album, origin, certificate, embedded, recreate):
+    credentials, account_id = create_reader(admin, f"/admin/libraries/{library['id']}/access")
+    reader = API(origin, certificate)
+    session, _ = reader.request("POST", "/auth/login", credentials)
+    assert session["id"] == account_id and session["role"] == "user"
+    device = "Desktop Chrome" if embedded else "Pixel 7"
+
+    def browser(phase):
+        fixture = {"origin": origin, "certificate": certificate.read_text(), "device": device,
+                   **credentials, "collections": phase, "albumID": album}
+        subprocess.run(["node", str(Path(__file__).with_name("container-previews.mjs"))],
+                       input=json.dumps(fixture), text=True, timeout=60, check=True)
+
+    def snapshot():
+        def read(path):
+            value, headers = reader.request("GET", path)
+            assert headers["ETag"]
+            return value, headers["ETag"]
+
+        (root,) = reader.request("GET", "/favorite-collections?root=true")[0]["items"]
+        folder = f"/favorite-collections/{root['id']}"
+        rating, favorite = f"/albums/{album}/rating", f"/favorites/{album}"
+        personal = [read(path) for path in (folder, rating, favorite)]
+        assert personal[0][0] == root and root["version"] == 2
+        assert personal[1][0]["rating"] == 4 and personal[1][0]["version"] == 3
+        assert personal[2][0]["favorited"] and personal[2][0]["collection_id"] == root["id"]
+        assert admin.request("GET", f"/albums/{album}")[0]["rating_avg"] == 4
+        assert admin.request("GET", rating)[0]["rating"] is None
+        assert not admin.request("GET", favorite)[0]["favorited"]
+        assert not admin.request("GET", "/albums?favorite=true")[0]["items"]
+        admin.request("GET", folder, status=404)
+        return personal
+
+    browser("edit")
+    before = snapshot()
+    recreate()
+    browser("verify")
+    assert snapshot() == before
+    reader.request("POST", "/auth/logout", status=204)
+    print(f"PASS ({device}): recreated Compose gallery retained private rating, favorite and renamed folder versions")
+
+
+def compose_drill(image, source, config, proxy, origin, certificate, previews, embedded, collections):
     # Always use the checked-in model, never a local override, .env or existing project.
     project = "gallerygo-check-" + uuid.uuid4().hex
     base = Path(__file__).resolve().parents[2] / "deploy" / "compose.yaml"
@@ -819,10 +866,8 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
         password = secrets.token_urlsafe(32)
         compose(*cli, "bootstrap-admin", "--config", settings, "--username", "owner", "--password-stdin",
                 input=password + "\n")
-        if embedded:
-            start("app")
-        else:
-            start("app", "worker")
+        services = ("app",) if embedded else ("app", "worker")
+        start(*services)
         if not previews:
             check_proxy_cli(proxy, origin, certificate)
         api = API(origin, certificate)
@@ -846,8 +891,19 @@ def compose_drill(image, source, config, proxy, origin, certificate, previews, e
             assert not list((gallery / "tmp").iterdir())
             published = list((gallery / "variants").rglob("*.webp"))
             assert len(published) == 4 and not list(private["/cache"].rglob("*.webp"))
-            assert sorted(file.read_bytes() for file in published) == sorted(
-                api.request("GET", url, raw=True)[0] for url in urls)
+            saved = sorted(file.read_bytes() for file in published)
+            if collections:
+                def recreate():
+                    previous = compose("ps", "--quiet", "app")
+                    compose("down")
+                    start(*services)
+                    assert compose("ps", "--quiet", "app") != previous
+
+                collection_restart(api, library, album["id"], origin, certificate, embedded, recreate)
+                assert api.request("GET", path)[0] == media
+                assert not list((gallery / "tmp").iterdir())
+                assert saved == sorted(file.read_bytes() for file in (gallery / "variants").rglob("*.webp"))
+            assert saved == sorted(api.request("GET", url, raw=True)[0] for url in urls)
         else:
             compose("down")  # Recreate both processes, preserving only this project's named volumes.
             standalone = config.with_name("worker.yaml")
@@ -1068,7 +1124,7 @@ def nginx_browser(image, directory, embedded):
 
 
 def run(image, directory, embedded, previews, browser, recovery=False, upgrade_from=None, compose=False,
-        volume=None, inputs=None, nginx=None):
+        volume=None, inputs=None, nginx=None, collections=False):
     source = directory / "source"
     if volume:
         uid, gid = 65532, 65532
@@ -1117,7 +1173,7 @@ def run(image, directory, embedded, previews, browser, recovery=False, upgrade_f
     try:
         if recovery or upgrade_from or compose:
             if compose:
-                compose_drill(image, source, config, proxy, origin, certificate, previews, embedded)
+                compose_drill(image, source, config, proxy, origin, certificate, previews, embedded, collections)
             else:
                 result = recovery_drill(image, source, config, proxy, origin, certificate, upgrade_from, volume)
                 if volume:
@@ -1400,12 +1456,13 @@ def main():
     upgrades = ("--upgrade-from", "--upgrade-previews-from")
     upgrade = options[1] if len(options) == 2 and options[0] in upgrades else None
     browser_modes = (["--browser"], ["--browser-mixed"], ["--browser-storage"], ["--browser-pages"], ["--browser-nginx"])
+    compose_modes = (["--compose-previews"], ["--compose-collections"])
     modes = ([], ["--previews"], ["--default-user-previews"], *browser_modes, ["--recovery"],
-             ["--compose"], ["--compose-previews"])
+             ["--compose"], *compose_modes)
     if image.startswith("-") or (options not in modes and (not upgrade or upgrade.startswith("-"))):
         raise SystemExit("usage: docker_ingest.py [local-image [--previews | --default-user-previews | --browser | --browser-mixed | "
                          "--browser-storage | --browser-pages | --browser-nginx | --compose | --compose-previews | --recovery | "
-                         "--upgrade-from old-image | "
+                         "--compose-collections | --upgrade-from old-image | "
                          "--upgrade-previews-from old-image]]")
     if options in (["--recovery"], ["--compose"]) or upgrade:
         with tempfile.TemporaryDirectory(prefix="gallerygo-container-check-") as temporary:
@@ -1426,13 +1483,13 @@ def main():
                 default_user_previews(image, Path(temporary), embedded)
                 continue
             browser = options[0] if options in browser_modes else None
-            if (options == ["--compose-previews"] or browser) and not __debug__:
+            if (options in compose_modes or browser) and not __debug__:
                 raise SystemExit("require enabled verification assertions")
             if browser == "--browser-nginx":
                 nginx_browser(image, Path(temporary), embedded)
                 continue
             run(image, Path(temporary), embedded, bool(options), browser,
-                compose=options == ["--compose-previews"])
+                compose=options in compose_modes, collections=options == ["--compose-collections"])
 
 
 if __name__ == "__main__":

@@ -207,6 +207,23 @@ paths, mounted permissions, generated WebPs, authenticated reads, anonymous and
 post-logout denial, and unchanged originals. It does not run a production proxy
 or test other host filesystems.
 
+To check that personal changes survive container recreation, use the same
+fixture with Chromium installed on the host:
+
+```sh
+python3 -I tests/integration/docker_ingest.py gallerygo:local --compose-collections
+```
+
+In each worker mode a regular reader replaces a rating, adds a favorite, moves
+it into a collection and deletes that collection **keeping favorites unfiled**.
+The reader then files the album again and renames the destination. The test
+recreates the Compose services with the same temporary storage, without a
+rescan. A new browser signs in, opens the renamed collection and checks the
+cover, rating and assignment. Separate API reads compare personal data and
+ETags across the restart and check that the administrator sees the shared
+average but not the reader's private folder. This is a same-image restart,
+not a version upgrade or backup restore.
+
 ## Source-local image storage limitation
 
 **Opt-in Docker preview.** Use only a small,
