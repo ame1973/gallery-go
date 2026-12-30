@@ -40,8 +40,8 @@ lets scans queue a thumbnail and display WebP for each eligible JPEG/PNG. Check
 **Jobs** for image preview results separately from scan completion, then reload
 the album. This is off by default. Temporary files and outputs stay in the
 owning source's `.gallerygo/tmp/` and `.gallerygo/variants/`. The scanner excludes
-that source-root tree and confined symlinks into it. Legacy ready variants
-still use `cache_root`; it is not a fallback for source-local files.
+that source-root tree and confined symlinks into it. The separate `cache_root`
+is never a fallback for missing source-local images.
 Previously indexed direct `.gallerygo/` album/media paths are hidden from normal
 reads. Original downloads, preview reads and static-image preparation reject symlinks
 into that tree and originals with a link count other than one. **Upgrade note:**
@@ -49,49 +49,40 @@ after migrations `0037` and `0038`, run a full scan of every source. Old indexed
 albums, people and source-entry media, including READY listings, are hidden until
 verified. Migration `0041` [withholds old separate-cache images](docs/media.md#private-source-local-staging)
 even after rescanning. It does not remove the files or affect source-local WebPs.
-Change records and prior client copies can remain. Review of historical
-indexes remains a release blocker. See
-[source scanning](docs/sources.md).
+An album containing only unverified hard links can remain hidden after a scan.
+Do not remove links or clear verification flags. Keep old indexes, journals and
+backups private. The [tested upgrade paths](docs/1.0-preview.md#upgrading-an-existing-development-installation)
+do not establish the provenance of all historical data or retract prior client copies.
 
-**Authentication upgrade:** Login and password changes issue a new cookie name
-per credential. Old fixed-name cookies are still accepted alone. Use a cookie jar
-and preserve separate `Set-Cookie` headers. A delayed logout cannot expire a newer
-login's cookie. Run migrations through `0041` before starting the new server.
-Preserve the separate logout marker: it blocks logins reserved before logout,
-even if password verification finished later. A browser with a marker needs a
-fresh login after upgrading from `0039` or earlier. See [compatibility and conflict recovery](docs/authentication.md#decision-credential-specific-cookie-names).
+**Authentication upgrade:** Run migrations through `0041` before starting the
+new server. Use an HTTPS cookie jar. A lone legacy credential is accepted, but
+login and password changes now issue a distinct name per credential. A delayed
+logout expires only its own credential. Preserve all cookie fields separately,
+including `Set-Cookie` on errors, and forward `X-GalleryGo-Session-Cookie`
+unchanged. [Check the proxy](deploy/readme.md#check-the-https-proxy-before-signing-in)
+before entering credentials.
 
-**Known authentication issues:** Delayed login or password responses can still
-leave conflicting cookies or an unintended session, even for the same account.
-Stale pages can also act against a different current account in the same browser.
-Security-page and rating actions compare their displayed account, scope, and session
-with the CSRF response. The token is bound to that session and scope, and protected
-transactions also recheck the authenticated snapshot. A client that obtains a new
-token after an identity change without comparing it to its displayed page can still
-act on stale context. Login, logout and password completions also avoid overwriting
-certain newer known session-cache updates and request revalidation instead. Other
-clients and future mutation screens can remain affected, and delayed cookie
-responses are not fixed. Browser preview URLs separately carry optional account,
-scope and revision checks; they do not fix delayed cookies or protect requests whose
-query expectations are completely removed. Cooperating tabs also send best-effort session-change
-hints and revalidate with the server. Where Web Locks are available, those tabs
-reject overlapping sign-in, sign-out and password changes instead of queuing them.
-The server also rejects a competing login with `409 VERSION_CONFLICT` if the
-previous session observed at reservation was replaced, revoked or rotated during
-password verification. This does not order already committed responses or
-concurrent logins without a recognized previous session.
-Before opening the account page, sign-in checks that `/auth/me` matches the
-returned account, session and scope. If sign-in cannot be confirmed, use
-**Check current session** before deciding whether to retry; the server may
-already have signed in.
-After signing out, the browser checks `/auth/me` again. If a session is still
-active, **Check current session** opens it explicitly. If the check fails, use
-**Check again** before leaving the device. This never resends the logout request.
-Forward cookies and the `X-GalleryGo-Session-Cookie` response header unchanged.
-These ordering issues remain unresolved; do not use sensitive accounts or media. Confirmed
-expiry now persists revocation, but deadlines still depend on the server clock and
-cannot cover unobserved rollback or failed persistence. See [authentication
-limitations](docs/authentication.md#known-limitations).
+- A logout marker blocks sessions reserved before logout, including a password
+  rotation delivered later. With a logout marker, sessions from `0039` or
+  earlier require a fresh sign-in.
+- A conflict marker blocks access even if only one of the conflicting credentials
+  remains. Follow [conflict recovery](docs/authentication.md#remembering-multiple-credentials):
+  close all tabs for the site, clear **all** its cookies together and sign in
+  explicitly. Clearing cookies does not revoke server sessions.
+- If a sign-in or password change cannot be confirmed, use **Check current
+  session** before repeating it. After signing out, use **Check again** if the
+  check fails. This repeats the read, not the logout. A sign-in form alone does
+  not prove that the browser is signed out.
+
+**Known limits:** Cooperating tabs recheck identity and use Web Locks where
+available. Clients must compare the displayed account, scope and session with
+the CSRF response before writing. Protected transactions recheck authorization.
+Browser preview URLs also check account, scope and revision, but those extra
+checks do not apply if all three parameters are removed. A missed identity
+change, lost marker or login first received after logout can still leave an
+unintended session. Server expiry also depends on a reliable clock and durable
+revocation. See [authentication limitations](docs/authentication.md#known-limitations)
+and [why this is still a preview](docs/1.0-preview.md#why-this-is-still-a-preview).
 
 ## Requirements
 
