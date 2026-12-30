@@ -93,6 +93,7 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
     if (
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/albums') ||
+        url.pathname === '/api/v2/search/sources' ||
         url.pathname === '/api/v2/media' ||
         url.pathname.startsWith('/api/v2/media/') ||
         url.pathname.startsWith('/api/v2/favorite-collections/')) &&
@@ -112,6 +113,81 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
 afterEach(() => {
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
+});
+
+describe('source filter', () => {
+  it('only retries the choices after a failed read, even with a draft search', async () => {
+    const calls: string[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      calls.push(url.pathname);
+      if (calls.length === 1) return problem(503, 'SOURCE_UNAVAILABLE');
+      return Response.json({ items: [], has_more: false, next_cursor: null });
+    });
+    renderPage('/search');
+    await userEvent.type(await screen.findByRole('searchbox'), 'holiday');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Filter by source' }));
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('private path');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('No visible sources on this page.');
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(calls).toEqual(['/api/v2/search/sources', '/api/v2/search/sources']);
+  });
+
+  it.each(['albums', 'tags'])(
+    'pages choices separately from %s results and never silently broadens a search',
+    async (kind) => {
+      const calls: URL[] = [];
+      installFetch((url) => {
+        if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+        calls.push(url);
+        const more = !url.searchParams.has('cursor');
+        if (url.pathname === '/api/v2/search/sources')
+          return Response.json({
+            items: [{ id: more ? 'one' : 'two', library_name: 'Family', example_title: '旅行' }],
+            has_more: more,
+            next_cursor: more ? 'sources' : null,
+          });
+        return Response.json({
+          items: [{ ...album, cover_media_id: null }],
+          has_more: more,
+          next_cursor: more ? 'albums' : null,
+        });
+      });
+      renderPage('/search');
+      const scope = await screen.findByRole('combobox', { name: 'Search in' });
+      await userEvent.selectOptions(scope, kind);
+      const input = screen.getByRole('searchbox');
+      await userEvent.type(input, '旅');
+      expect(calls).toHaveLength(0);
+      const toggle = screen.getByRole('checkbox', { name: 'Filter by source' });
+      await userEvent.click(toggle);
+      await userEvent.click(await screen.findByRole('button', { name: 'More sources' }));
+      await screen.findByRole('option', { name: /Family.*旅行.*two/ });
+      expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Source' }), 'two');
+      await userEvent.type(input, '{Enter}');
+      await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+      await screen.findByText(album.title);
+      await userEvent.click(screen.getByRole('button', { name: 'First sources' }));
+      await screen.findByRole('option', { name: /Family.*旅行.*one/ });
+      expect(screen.queryByText(album.title)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+      await userEvent.click(toggle);
+      await userEvent.type(input, '{Enter}');
+      await screen.findByText(album.title);
+      const text = kind === 'tags' ? { tag_contains: '旅' } : { title_contains: '旅' };
+      expect(calls.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
+        ['/api/v2/search/sources', { limit: '30' }],
+        ['/api/v2/search/sources', { limit: '30', cursor: 'sources' }],
+        ['/api/v2/albums', { ...text, source_id: 'two', limit: '30' }],
+        ['/api/v2/albums', { ...text, source_id: 'two', limit: '30', cursor: 'albums' }],
+        ['/api/v2/search/sources', { limit: '30' }],
+        ['/api/v2/albums', { ...text, limit: '30' }],
+      ]);
+    },
+  );
 });
 
 describe('filename search', () => {

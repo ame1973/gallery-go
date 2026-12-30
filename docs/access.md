@@ -294,6 +294,23 @@ entire result. A timeout can occur earlier. Restrict the API selection (for
 example by `source_id`) or use normal browsing. Keep the exact original search
 text and filters on continuation, even for normalized equivalents.
 
+### Search by source
+
+For **Albums** or **Tags**, check **Filter by source** on the search page. Pick
+one source, then submit your search. Choices show the library, an example album
+and the source ID so you can distinguish similar sources. The example can change
+when titles or access change. Browse choices 30 at a time, separately from result
+pages. Changing the source clears the results but keeps the text. Uncheck the
+filter to search across all accessible albums, including those without a source.
+
+`GET /api/v2/search/sources` accepts only `limit` (default 30, maximum 100) and
+`cursor`. Each active source with a currently visible album appears once, ordered
+by source ID. Each item contains `id`, `library_name` and `example_title` (the
+effective title of the first visible album by ID). No root label, path, health
+or mapping settings are returned. This reads the index, not live storage.
+Use the ID as `source_id` on the album query. Each search checks current access
+independently; the choice itself grants no access.
+
 ### Album collection selection
 
 For [tag name search](tags.md#find-albums-by-tag), use `tag_contains` instead of

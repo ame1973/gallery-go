@@ -39,6 +39,11 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
   await searchLink.click();
   await search('Real PNG');
   await expect(page.getByText('No matching albums.')).toBeVisible();
+  const filterSource = page.getByRole('checkbox', { name: 'Filter by source' });
+  const source = page.getByRole('combobox', { name: 'Source', exact: true });
+  await filterSource.check();
+  await expect(page.getByText('No visible sources on this page.')).toBeVisible();
+  await expect(source).toHaveCount(0);
   const mediaType = page.getByRole('combobox', { name: 'Media type' });
   const findFile = async () => {
     await searchLink.click();
@@ -86,11 +91,25 @@ test('authenticated album browsing uses private previews, scoped pages, and curr
     await searchLink.click();
     await search('hidden');
     await expect(page.getByText('No matching albums.')).toBeVisible();
+    await filterSource.press('Space');
+    await expect(source.getByRole('option')).toHaveCount(2);
+    await expect(source).toContainText('Real PNG fixture');
+    await source.selectOption(`${prefix}-source`);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
     await search('ＰＡＧＥＤ');
     await expect(page.locator('a.gallery-card')).toHaveCount(30);
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.locator('a.gallery-card')).toHaveCount(2);
     await expect(page.getByText('Paged album 31')).toBeVisible();
+    const paged = requests
+      .map((entry) => new URL(entry))
+      .filter((url) => url.searchParams.get('title_contains') === 'ＰＡＧＥＤ');
+    expect(paged.map((url) => url.searchParams.get('source_id'))).toEqual([
+      `${prefix}-source`,
+      `${prefix}-source`,
+    ]);
     await search('旅行 %_&+');
     await expect(page.locator('a.gallery-card')).toHaveCount(1);
     await page.getByRole('link', { name: /旅行/ }).press('Enter');

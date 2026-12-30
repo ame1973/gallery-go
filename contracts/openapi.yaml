@@ -1470,6 +1470,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AlbumSample' }
         default: { $ref: '#/components/responses/Problem' }
+  /search/sources:
+    get:
+      operationId: listSearchSources
+      summary: List source choices for gallery search
+      description: Return active sources with at least one currently visible album, by ascending source ID. Labels use the visible library name and the effective title of the first visible album by ID, never source configuration. This is not a filesystem health check or an access grant. Only limit and cursor are accepted.
+      tags: [Library]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Bounded page of authorized source choices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchSourcePage' }
+        default: { $ref: '#/components/responses/Problem' }
   /albums:
     get:
       operationId: listAlbums
@@ -2491,6 +2508,22 @@ components:
           }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SearchSource:
+      type: object
+      additionalProperties: false
+      required: [id, library_name, example_title]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 64 }
+        library_name: { type: string, maxLength: 400 }
+        example_title: { type: string, maxLength: 4096 }
+    SearchSourcePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SearchSource' } }
+        next_cursor: { type: [string, 'null'] }
+        has_more: { type: boolean }
     SourcePage:
       type: object
       additionalProperties: false

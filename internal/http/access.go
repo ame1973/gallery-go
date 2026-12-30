@@ -286,6 +286,29 @@ func (a authorization) library(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, library)
 }
 
+func (a authorization) searchSources(w http.ResponseWriter, r *http.Request) {
+	page, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	if page.cursor.Position != "" || (page.query.Has("cursor") && page.query.Get("cursor") == "") {
+		problem(w, 400, "INVALID_CURSOR", "Use a valid source continuation.")
+		return
+	}
+	for key := range page.query {
+		if key != "limit" && key != "cursor" {
+			problem(w, 400, "INVALID_FILTER", "Only limit and cursor are supported for source choices.")
+			return
+		}
+	}
+	items, err := a.service.SearchSources(r.Context(), currentSession(r), page.cursor.After, page.limit+1)
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	writePage(w, page, items, func(source access.SearchSource) string { return source.ID })
+}
+
 func (a authorization) album(w http.ResponseWriter, r *http.Request) {
 	album, err := a.service.Album(r.Context(), currentSession(r), r.PathValue("album_id"))
 	if err != nil {

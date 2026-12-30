@@ -84,10 +84,40 @@ export async function createRootCollection(
   }
 }
 
+export async function listSearchSources(
+  actor: ReadActor,
+  cursor: string | undefined,
+  signal: AbortSignal,
+) {
+  const result = await api.GET('/search/sources', {
+    signal,
+    headers: identityHeaders(actor),
+    params: { query: { limit: 30, ...(cursor && { cursor }) } },
+  });
+  if (!result.data) return failure(result);
+  checkReadEcho(result.response, actor);
+  const page = result.data;
+  if (
+    page.items.length > 30 ||
+    page.items.some(
+      (item) =>
+        !safeID(item.id) ||
+        item.id.trim() !== item.id ||
+        new TextEncoder().encode(item.id).length > 64 ||
+        typeof item.library_name !== 'string' ||
+        typeof item.example_title !== 'string',
+    ) ||
+    (page.has_more ? !page.next_cursor || page.next_cursor.length > 512 : page.next_cursor !== null)
+  )
+    throw new APIError('INVALID_SOURCE_RESPONSE');
+  return page;
+}
+
 export async function listAlbums(
   actor: ReadActor,
   filters: Pick<
     AlbumQuery,
+    | 'source_id'
     | 'title_contains'
     | 'tag_contains'
     | 'sort'

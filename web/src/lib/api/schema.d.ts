@@ -1192,6 +1192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List source choices for gallery search
+         * @description Return active sources with at least one currently visible album, by ascending source ID. Labels use the visible library name and the effective title of the first visible album by ID, never source configuration. This is not a filesystem health check or an access grant. Only limit and cursor are accepted.
+         */
+        get: operations["listSearchSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/albums": {
         parameters: {
             query?: never;
@@ -1649,6 +1669,16 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        SearchSource: {
+            id: string;
+            library_name: string;
+            example_title: string;
+        };
+        SearchSourcePage: {
+            items: components["schemas"]["SearchSource"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         SourcePage: {
             items: components["schemas"]["Source"][];
@@ -4733,6 +4763,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlbumSample"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSearchSources: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque keyset cursor bound to the current account scope, collection, and canonical filter/sort parameters. Account-policy or filter changes invalidate old cursors. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded page of authorized source choices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchSourcePage"];
                 };
             };
             default: components["responses"]["Problem"];

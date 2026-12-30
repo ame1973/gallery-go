@@ -7,6 +7,7 @@ import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
 import { AlbumGrid } from './AlbumGrid';
 import { PeopleGrid } from './PeopleGrid';
+import { SearchSourceFilter, useSearchSources, type SourceChoice } from './SearchSourceFilter';
 import { MediaGrid } from './MediaGrid';
 import { listAlbums, listPeople, searchMedia, type Media } from './api';
 import {
@@ -62,16 +63,19 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
   // Keep search text and continuation out of route history. Editing drops the old page.
   const [kind, setKind] = useState<keyof typeof searchKinds>('albums');
   const [mediaKind, setMediaKind] = useState<Media['kind'] | ''>('');
+  const [source, setSource] = useState<SourceChoice>(null);
+  const sources = useSearchSources(user, source);
   const labels = searchKinds[kind];
   const [selection, setSelection] = useState<{ text: string; cursor?: string } | null>(null);
   const invalid = !draft.trim() || new TextEncoder().encode(draft).length > 256;
+  const blocked = invalid || masked || !sources.ready;
   const main = usePageFocus(null);
   function changePage(cursor?: string) {
     setSelection({ text: draft, ...(cursor && { cursor }) });
     main.current?.focus();
   }
   const query = useQuery({
-    queryKey: [user.id, user.scope_id, 'search', kind, mediaKind, selection],
+    queryKey: [user.id, user.scope_id, 'search', kind, mediaKind, source?.id, selection],
     queryFn: async ({ signal }) => {
       if (!selection) return null;
       const { text, cursor } = selection;
@@ -88,10 +92,14 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
       const literal = kind === 'tags' ? { tag_contains: text } : { title_contains: text };
       return {
         kind: 'albums' as const,
-        ...(await listAlbums(user, { ...literal, ...(cursor && { cursor }) }, signal)),
+        ...(await listAlbums(
+          user,
+          { ...literal, ...(source && { source_id: source.id }), ...(cursor && { cursor }) },
+          signal,
+        )),
       };
     },
-    enabled: !masked && !!selection,
+    enabled: !blocked && !!selection,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -112,7 +120,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
         className="collection-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (invalid || masked || query.isFetching) return;
+          if (blocked || query.isFetching) return;
           if (selection && !selection.cursor) void query.refetch();
           else setSelection({ text: draft });
         }}
@@ -129,6 +137,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
                 value === 'people' || value === 'tags' || value === 'files' ? value : 'albums',
               );
               setMediaKind('');
+              setSource(null);
               setSelection(null);
             }}
           >
@@ -138,6 +147,16 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
             <option value="files">{intl.formatMessage({ id: 'search.files' })}</option>
           </select>
         </label>
+        {(kind === 'albums' || kind === 'tags') && (
+          <SearchSourceFilter
+            choice={source}
+            sources={sources}
+            onChange={(choice) => {
+              setSource(choice);
+              setSelection(null);
+            }}
+          />
+        )}
         {kind === 'files' && (
           <label className="gallery-sort">
             <span>
@@ -175,7 +194,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
             }}
           />
         </div>
-        <button type="submit" className="button" disabled={invalid || masked || query.isFetching}>
+        <button type="submit" className="button" disabled={blocked || query.isFetching}>
           <FormattedMessage id="search.action" />
         </button>
         <p className="form-note" id="search-help">
@@ -183,7 +202,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
         </p>
       </form>
       {selection &&
-        !masked &&
+        !blocked &&
         (query.isFetching || query.isPending ? (
           <GalleryLoading message={labels.loading} />
         ) : code === 'SEARCH_LIMIT' || code === 'INVALID_FILTER' ? (
@@ -203,7 +222,7 @@ function GallerySearch({ user }: { user: AuthenticatedUser }) {
         ) : (
           <AlbumGrid items={query.data.items} user={user} from="/albums" />
         ))}
-      {selection && !masked && !query.isFetching && (selection.cursor || next) && (
+      {selection && !blocked && !query.isFetching && (selection.cursor || next) && (
         <nav
           className="gallery-pagination"
           aria-label={intl.formatMessage({ id: 'library.pagination' })}

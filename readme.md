@@ -182,7 +182,8 @@ albums, with separate bounded pages and retained back links. Equal names do not 
 identities. See [people browsing and visibility](docs/people.md#in-the-gallery-browser).
 Choose [**Search**](docs/access.md#album-title-search) to find visible albums by
 title or [assigned tag](docs/tags.md#find-albums-by-tag), [people by name](docs/people.md#search-by-name),
-or [media by filename](docs/media.md#filename-search). Short Chinese text and literal
+or [media by filename](docs/media.md#filename-search). Narrow album title or tag
+searches to [one visible source](docs/access.md#search-by-source). Short Chinese text and literal
 punctuation are supported. `GET /api/v2/albums?title_contains=Family`,
 `GET /api/v2/albums?tag_contains=旅行`, `GET /api/v2/people?name_contains=陳` and
 `GET /api/v2/media?filename_contains=.png&kind=image`
