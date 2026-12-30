@@ -273,9 +273,18 @@ Chromium (embedded worker) and mobile emulation (standalone worker), one at a
 time. Each browser trusts the temporary test certificate key for that run. It
 creates a library and source, starts a scan, checks decoded JPEG/PNG previews,
 then changes the administrator password and verifies that a second session loses
-preview access. It signs in with the new password, exercises regular-account
-grants, original denial and revocation, and checks the cookie absence response
-after logout. Disabling the reader account blocks its session from reading
+preview access. It checks the cookie absence response after logout and signs
+in with the new password in a separate browser context to manage grants.
+
+The reader uses the administrator's signed-out browser, not a fresh context.
+For a sample image, the album, album contents, media details, variant list,
+display and original must be unavailable both after sign-out (`401`) and
+before the reader receives access (`404`). The reader's album list must be
+empty before the grant. After the grant, the reader must decode the same
+display using the reader's own URL, not the administrator's bound URL.
+Original downloads remain denied.
+
+Disabling the reader account blocks its session from reading
 previews even after reactivation. A fresh login restores access through the
 retained grant, but old scope-bound preview URLs and original downloads remain
 unavailable.

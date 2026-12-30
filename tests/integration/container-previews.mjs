@@ -105,6 +105,21 @@ async function denied(page, path, status) {
   }, path);
   expect(results).toEqual(Array(4).fill([status, false, false]));
 }
+async function checkHiddenAlbum(page, album, item, display, status) {
+  const albumPath = `/api/v2/albums/${album.id}`;
+  const mediaPath = `/api/v2/media/${item.id}`;
+  for (const path of [albumPath, `${albumPath}/media`, mediaPath, `${mediaPath}/variants`]) {
+    const result = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      return [response.status, response.headers.has('etag'), (await response.json()).code];
+    }, path);
+    expect(result).toEqual([status, false, status === 401 ? 'UNAUTHENTICATED' : 'NOT_FOUND']);
+  }
+  await denied(page, display, status);
+  await denied(page, display.split('?')[0], status);
+  await denied(page, `${mediaPath}/original`, status);
+}
+
 async function checkDisplayHeaders(page, path) {
   const result = await page.evaluate(async (url) => {
     const head = await fetch(url, { method: 'HEAD' });
@@ -734,7 +749,7 @@ async function checkStorageFailure(admin) {
 }
 
 async function run() {
-  const admin = await newPage();
+  let admin = await newPage();
   await login(admin, 'owner', password);
   await link(admin, 'Libraries').click();
   await admin.getByLabel('Library name').fill('Browser gallery');
@@ -795,7 +810,7 @@ async function run() {
   const preview = (await browse(admin, album, items)).at(-1);
   const unbound = preview.split('?')[0];
   await logout(admin);
-  await denied(admin, preview, 401);
+  await checkHiddenAlbum(admin, album, items.at(-1), preview, 401);
 
   await login(admin, 'owner', password);
   const other = await newPage();
@@ -805,6 +820,9 @@ async function run() {
   await denied(other, unbound, 401);
   await other.context().close();
   await logout(admin);
+  // Hand the signed-out browser to the reader. Manage grants from a separate browser.
+  const regular = admin;
+  admin = await newPage();
   await login(admin, 'owner', updated);
   await link(admin, 'Accounts').click();
   await link(admin, 'Create account').click();
@@ -813,9 +831,11 @@ async function run() {
   await admin.getByLabel('Account password', { exact: true }).fill(secret);
   await admin.getByLabel('Confirm account password').fill(secret);
   const reader = await submit(admin, 'Create account', '/admin/users');
-  const regular = await newPage();
   await login(regular, 'reader', secret);
-  await denied(regular, unbound, 404);
+  await expect(regular.getByText('Signed in as reader')).toBeVisible();
+  await expect(link(regular, 'Accounts')).toHaveCount(0);
+  expect((await get(regular, '/albums')).items).toEqual([]);
+  await checkHiddenAlbum(regular, album, items.at(-1), preview, 404);
   await link(admin, 'Groups').click();
   await link(admin, 'Set up access').click();
   await admin.getByLabel('New group name').fill('Readers');
@@ -835,6 +855,10 @@ async function run() {
   await denied(regular, preview, 404);
   const paths = await browse(regular, album, items);
   await checkDisplayHeaders(regular, paths.at(-1));
+  expect(paths.at(-1).split('?')[0]).toBe(unbound);
+  console.log(
+    `PASS (${device}): signed-out owner browser denied private reads before reader grant, then decoded the same display`,
+  );
   if (mixed) {
     const status = await regular.evaluate(
       async (url) => (await fetch(url)).status,
