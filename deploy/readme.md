@@ -276,6 +276,14 @@ then changes the administrator password and verifies that a second session loses
 preview access. It checks the cookie absence response after logout and signs
 in with the new password in a separate browser context to manage grants.
 
+Both `--browser` and `--browser-mixed` leave an administrator sign-in form
+open in another tab before sign-out. Submitting that form after sign-out must
+return `409 VERSION_CONFLICT` without another form preparation or automatic
+password retry. The tab must still receive `401` for the sample album, media,
+display and original. A fresh sign-in must decode the same display again. This
+checks a stale form submitted with the logout marker, not a request delayed in
+transit or a browser that lost the marker.
+
 The reader uses the administrator's signed-out browser, not a fresh context.
 For a sample image, the album, album contents, media details, variant list,
 display and original must be unavailable both after sign-out (`401`) and

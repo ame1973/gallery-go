@@ -120,6 +120,50 @@ async function checkHiddenAlbum(page, album, item, display, status) {
   await denied(page, `${mediaPath}/original`, status);
 }
 
+async function checkStaleOwnerForm(page, album, item, display) {
+  const detail = page.url();
+  const form = await page.context().newPage();
+  form.on('pageerror', (error) => errors.push(error.message));
+  try {
+    const requests = [];
+    form.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/v2/auth/login-intent' || request.method() === 'POST') {
+        requests.push([request.method(), path]);
+      }
+    });
+    const prepared = form.waitForResponse(`${origin}/api/v2/auth/login-intent`);
+    await fillLogin(form, 'owner', password);
+    const snapshot = await prepared;
+    expect(snapshot.status()).toBe(200);
+    expect(snapshot.headers()['cache-control']).toBe('private, no-store');
+    const signIn = button(form, 'Sign in');
+    await expect(signIn).toBeEnabled();
+    await logout(page);
+    await checkHiddenAlbum(page, album, item, display, 401);
+
+    const rejection = await submit(form, 'Sign in', '/auth/login', 409);
+    expect(rejection.code).toBe('VERSION_CONFLICT');
+    await expect(form.getByRole('alert')).toContainText('Reload this page');
+    await expect(signIn).toBeDisabled();
+    await checkHiddenAlbum(form, album, item, display, 401);
+    expect(requests).toEqual([
+      ['GET', '/api/v2/auth/login-intent'],
+      ['POST', '/api/v2/auth/login'],
+    ]);
+  } finally {
+    await form.close();
+  }
+  await login(page, 'owner', password);
+  await page.goto(detail);
+  const size = item.file_name === 'first.png' ? [480, 240] : [7, 12];
+  expect((await decoded(page.locator('.gallery-preview img'), size)).href).toBe(origin + display);
+  await link(page, 'Account security').click();
+  console.log(
+    `PASS (${device}): stale owner form rejected after logout, fresh login decoded the same display`,
+  );
+}
+
 async function checkDisplayHeaders(page, path) {
   const result = await page.evaluate(async (url) => {
     const head = await fetch(url, { method: 'HEAD' });
@@ -919,10 +963,7 @@ async function run() {
   }
   const preview = (await browse(admin, album, items)).at(-1);
   const unbound = preview.split('?')[0];
-  await logout(admin);
-  await checkHiddenAlbum(admin, album, items.at(-1), preview, 401);
-
-  await login(admin, 'owner', password);
+  await checkStaleOwnerForm(admin, album, items.at(-1), preview);
   const other = await newPage();
   await login(other, 'owner', password);
   expect(await other.evaluate(async (url) => (await fetch(url)).status, unbound)).toBe(200);
