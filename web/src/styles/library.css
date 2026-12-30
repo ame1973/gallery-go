@@ -53,9 +53,15 @@
 }
 
 .collection-list li {
-  padding-block: 0.85rem;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+
+.collection-list a {
+  display: block;
+  min-height: 44px;
+  padding-block: 0.85rem;
+  white-space: pre-wrap;
 }
 
 .gallery-heading {

@@ -157,7 +157,8 @@ Open an album to see its media items and any ready, session-protected image
 previews. Choose **Add to favorites** to save an unfiled favorite, or **Remove
 from favorites** to clear it and any collection assignment for your account.
 Choose [**Collections**](docs/favorites.md#your-collections) to list or create
-personal top-level folders. On a favorited album, choose **Move favorite**,
+personal top-level folders. Open a folder to see its albums, or choose
+**All favorites** or **Unfiled favorites**. On a favorited album, choose **Move favorite**,
 select a folder or **Unfiled**, then choose **Save move**.
 Choose an item to inspect its indexed dimensions, codec, capture time,
 orientation, and available timing information. Unknown values remain unknown;

@@ -40,6 +40,13 @@ enter a unique name and choose **Create collection**. This creates an empty
 folder without moving albums or changing access. Unfiled favorites are not a
 folder. Nested destinations, renaming and deletion still use the API.
 
+Open a folder name to browse visible albums assigned directly to it. **Unfiled
+favorites** excludes both cleared favorites and albums in folders. **All favorites**
+includes unfiled albums and every collection, including nested folders. Sorting,
+paging and **Back to albums** retain the selection. Changing **Favorite status**
+replaces the folder filter. The browser checks ownership before listing a named
+folder; a missing or another account's folder shows the same unavailable message.
+
 On a favorited album, check **Current collection** and choose **Move favorite**.
 Select a top-level folder or **Unfiled**, then choose **Save move**. This keeps
 the album favorited and replaces only your assignment. Changing destination

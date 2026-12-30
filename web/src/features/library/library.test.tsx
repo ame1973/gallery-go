@@ -92,7 +92,9 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
     const response = emptyFavorite(request) ?? (await handler(url));
     if (
       request.method === 'GET' &&
-      (url.pathname.startsWith('/api/v2/albums') || url.pathname.startsWith('/api/v2/media/')) &&
+      (url.pathname.startsWith('/api/v2/albums') ||
+        url.pathname.startsWith('/api/v2/media/') ||
+        url.pathname.startsWith('/api/v2/favorite-collections/')) &&
       response.ok
     ) {
       for (const name of ['X-GalleryGo-Expected-User', 'X-GalleryGo-Expected-Scope']) {
@@ -294,7 +296,91 @@ describe('album browsing', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps a collection across paging and sorting, then switches to unfiled and all favorites', async () => {
+    const calls: URL[] = [];
+    installFetch((url) => {
+      if (url.pathname.endsWith('/auth/me')) return Response.json(user);
+      if (url.pathname.endsWith('/favorite-collections/folder-one'))
+        return Response.json({ id: 'folder-one', name: 'Family trips', parent_id: null });
+      if (!url.pathname.endsWith('/albums')) return problem(404, 'NOT_FOUND');
+      calls.push(url);
+      const next = url.searchParams.has('cursor') ? null : 'opaque';
+      return Response.json({
+        items: [{ ...album, cover_media_id: null }],
+        has_more: !!next,
+        next_cursor: next,
+      });
+    });
+    renderPage('/albums?favorite_collection_id=folder-one');
+    await userEvent.click(await screen.findByRole('link', { name: 'Next page' }));
+    expect(await screen.findByRole('link', { name: 'First page' })).toHaveAttribute(
+      'href',
+      '/albums?favorite_collection_id=folder-one',
+    );
+    expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+      limit: '30',
+      favorite_collection_id: 'folder-one',
+      cursor: 'opaque',
+    });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Sort albums' }), 'latest');
+    await screen.findByRole('link', { name: 'Next page' });
+    expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+      limit: '30',
+      favorite_collection_id: 'folder-one',
+      sort: 'latest',
+    });
+    expect(screen.getByText('Family trips')).toBeVisible();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Favorite status' }),
+      'unfiled',
+    );
+    await waitFor(() =>
+      expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+        limit: '30',
+        favorite_unfiled: 'true',
+        sort: 'latest',
+      }),
+    );
+    expect(screen.queryByText('Family trips')).not.toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Favorite status' }),
+      'true',
+    );
+    await waitFor(() =>
+      expect(Object.fromEntries(calls.at(-1)!.searchParams)).toEqual({
+        limit: '30',
+        favorite: 'true',
+        sort: 'latest',
+      }),
+    );
+  });
+
+  it('does not read albums for a missing or foreign collection', async () => {
+    const fetch = installFetch((url) =>
+      url.pathname.endsWith('/auth/me') ? Response.json(user) : problem(404, 'NOT_FOUND'),
+    );
+    renderPage('/albums?favorite_collection_id=other');
+    expect(await screen.findByRole('link', { name: 'Back to collections' })).toHaveAttribute(
+      'href',
+      '/collections',
+    );
+    expect(fetch.mock.calls.map(([req]) => new URL(req.url).pathname)).toEqual([
+      '/api/v2/auth/me',
+      '/api/v2/favorite-collections/other',
+    ]);
+  });
+
   it.each([
+    '/albums?favorite_collection_id=',
+    '/albums?favorite_collection_id=%2F',
+    '/albums?favorite_collection_id=%20id',
+    `/albums?favorite_collection_id=${'旅'.repeat(22)}`,
+    '/albums?favorite_collection_id=x&favorite_collection_id=y',
+    '/albums?favorite_collection_id=x&favorite_unfiled=true',
+    '/albums?favorite_collection_id=x&favorite=false',
+    '/albums?favorite_unfiled=false',
+    '/albums?favorite_unfiled=true&favorite_unfiled=true',
+    '/albums?favorite_unfiled=true&favorite=false',
     '/albums?cursor=',
     '/albums?sort=',
     '/albums?sort=unknown',

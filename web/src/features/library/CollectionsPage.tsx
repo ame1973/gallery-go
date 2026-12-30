@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FormattedMessage } from 'react-intl';
-import { useOutletContext, useSearchParams } from 'react-router';
+import { Link, useOutletContext, useSearchParams } from 'react-router';
 import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
@@ -170,11 +170,21 @@ function CollectionContent({ user, cursor }: { user: AuthenticatedUser; cursor: 
           )}
         </>
       )}
+      <div className="gallery-controls">
+        <Link className="button button-secondary" to="/albums?favorite=true">
+          <FormattedMessage id="collections.all" />
+        </Link>
+        <Link className="button button-secondary" to="/albums?favorite_unfiled=true">
+          <FormattedMessage id="collections.unfiled" />
+        </Link>
+      </div>
       {query.data.items.length ? (
         <ul className="collection-list">
           {query.data.items.map((item) => (
             <li key={item.id}>
-              <bdi>{item.name}</bdi>
+              <Link to={`/albums?${new URLSearchParams({ favorite_collection_id: item.id })}`}>
+                <bdi>{item.name}</bdi>
+              </Link>
             </li>
           ))}
         </ul>

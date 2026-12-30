@@ -66,7 +66,18 @@ describe('personal collections', () => {
         { headers: echo },
       ),
     );
-    expect(await screen.findByText(folder.name)).toBeVisible();
+    expect(await screen.findByRole('link', { name: folder.name })).toHaveAttribute(
+      'href',
+      '/albums?favorite_collection_id=one',
+    );
+    expect(screen.getByRole('link', { name: 'All favorites' })).toHaveAttribute(
+      'href',
+      '/albums?favorite=true',
+    );
+    expect(screen.getByRole('link', { name: 'Unfiled favorites' })).toHaveAttribute(
+      'href',
+      '/albums?favorite_unfiled=true',
+    );
     await userEvent.click(screen.getByRole('link', { name: 'Next page' }));
     expect(await screen.findByRole('link', { name: 'First page' })).toHaveAttribute(
       'href',

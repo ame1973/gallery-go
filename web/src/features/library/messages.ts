@@ -1,5 +1,10 @@
 const en = {
   'collections.title': 'Collections',
+  'collections.all': 'All favorites',
+  'collections.unfiled': 'Unfiled favorites',
+  'collections.direct': 'This collection',
+  'collections.back': 'Back to collections',
+  'collections.missing': 'This collection is unavailable.',
   'collections.description':
     'Your top-level favorite collections. Creating one does not move any albums.',
   'collections.loading': 'Loading collections…',
@@ -154,6 +159,11 @@ export const libraryMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   en,
   'zh-TW': {
     'collections.title': '收藏夾',
+    'collections.all': '全部已收藏相簿',
+    'collections.unfiled': '未分類收藏',
+    'collections.direct': '此收藏夾',
+    'collections.back': '返回收藏夾',
+    'collections.missing': '無法存取此收藏夾。',
     'collections.description': '這裡列出你的頂層收藏夾。建立收藏夾不會移動相簿。',
     'collections.loading': '正在載入收藏夾…',
     'collections.name': '收藏夾名稱',
@@ -297,6 +307,11 @@ export const libraryMessages: Record<'en' | 'zh-TW' | 'zh-CN', Messages> = {
   },
   'zh-CN': {
     'collections.title': '收藏夹',
+    'collections.all': '全部已收藏相册',
+    'collections.unfiled': '未分类收藏',
+    'collections.direct': '此收藏夹',
+    'collections.back': '返回收藏夹',
+    'collections.missing': '无法访问此收藏夹。',
     'collections.description': '这里列出您的顶层收藏夹。创建收藏夹不会移动相册。',
     'collections.loading': '正在加载收藏夹…',
     'collections.name': '收藏夹名称',

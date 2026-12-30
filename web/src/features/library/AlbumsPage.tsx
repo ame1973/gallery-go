@@ -4,7 +4,7 @@ import { Link, useLocation, useOutletContext, useSearchParams } from 'react-rout
 import { APIError } from '../auth/api';
 import type { User } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
-import { listAlbums } from './api';
+import { getCollection, listAlbums } from './api';
 import { albumSelection, sorts } from './album-selection';
 import {
   GalleryLoading,
@@ -21,13 +21,24 @@ export function AlbumsPage() {
   const intl = useIntl();
   const location = useLocation();
   const [search, setSearch] = useSearchParams();
-  const { selected, favorite, cursor, valid } = albumSelection(search);
+  const { selected, status, collectionID, filters, cursor, valid } = albumSelection(search);
   const main = usePageFocus(cursor);
   const masked = useSessionMasked();
+  const collection = useQuery({
+    queryKey: [user.id, user.scope_id, 'favorite-collection', collectionID],
+    queryFn: ({ signal }) => (collectionID ? getCollection(user, collectionID, signal) : null),
+    enabled: valid && !masked && !!collectionID,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    networkMode: 'always',
+    refetchOnReconnect: true,
+  });
+  useRevalidateReadIdentity(collection.error);
   const query = useQuery({
-    queryKey: [user.id, user.scope_id, 'albums', selected, favorite, cursor],
-    queryFn: ({ signal }) => listAlbums(user, selected, favorite, cursor, signal),
-    enabled: !masked && valid,
+    queryKey: [user.id, user.scope_id, 'albums', filters],
+    queryFn: ({ signal }) => listAlbums(user, filters, signal),
+    enabled: !masked && valid && (!collectionID || collection.isSuccess),
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -38,11 +49,20 @@ export function AlbumsPage() {
   const firstParams = new URLSearchParams();
   if (selected) firstParams.set('sort', selected);
   const all = `/albums${firstParams.size ? `?${firstParams}` : ''}`;
-  if (favorite !== undefined) firstParams.set('favorite', String(favorite));
+  if (valid && filters.favorite !== undefined)
+    firstParams.set('favorite', String(filters.favorite));
+  if (valid && collectionID) firstParams.set('favorite_collection_id', collectionID);
+  if (valid && filters.favorite_unfiled) firstParams.set('favorite_unfiled', 'true');
   function changeSelection(key: 'sort' | 'favorite', value: string) {
     const params = new URLSearchParams(firstParams);
-    if (value) params.set(key, value);
-    else params.delete(key);
+    if (key === 'favorite') {
+      params.delete('favorite');
+      params.delete('favorite_collection_id');
+      params.delete('favorite_unfiled');
+      if (value === 'unfiled') params.set('favorite_unfiled', 'true');
+      else if (value === 'true' || value === 'false') params.set('favorite', value);
+    } else if (value) params.set('sort', value);
+    else params.delete('sort');
     setSearch(params);
   }
   const first = `/albums${firstParams.size ? `?${firstParams}` : ''}`;
@@ -55,7 +75,18 @@ export function AlbumsPage() {
       <div className="gallery-heading">
         <div>
           <h1 id="gallery-page-title">
-            <FormattedMessage id="library.albums" />
+            {valid &&
+            collectionID &&
+            collection.isSuccess &&
+            !collection.isFetching &&
+            !query.isError &&
+            collection.data ? (
+              <bdi>{collection.data.name}</bdi>
+            ) : (
+              <FormattedMessage
+                id={valid && status === 'unfiled' ? 'collections.unfiled' : 'library.albums'}
+              />
+            )}
           </h1>
           <p>
             <FormattedMessage id="library.description" />
@@ -67,11 +98,17 @@ export function AlbumsPage() {
               <FormattedMessage id="library.favoriteStatus" />
             </span>
             <select
-              value={favorite?.toString() ?? ''}
+              value={valid ? status : ''}
               onChange={(event) => changeSelection('favorite', event.target.value)}
             >
               <option value="">{intl.formatMessage({ id: 'library.allAlbums' })}</option>
               <option value="true">{intl.formatMessage({ id: 'library.favorites' })}</option>
+              {valid && collectionID && (
+                <option value="collection">
+                  {intl.formatMessage({ id: 'collections.direct' })}
+                </option>
+              )}
+              <option value="unfiled">{intl.formatMessage({ id: 'collections.unfiled' })}</option>
               <option value="false">{intl.formatMessage({ id: 'library.notFavorites' })}</option>
             </select>
           </label>
@@ -94,7 +131,17 @@ export function AlbumsPage() {
       </div>
       {!valid ? (
         <PageError error={new APIError('INVALID_CURSOR')} onRetry={() => {}} first="/albums" />
-      ) : query.isPending || query.isFetching ? (
+      ) : collectionID && collection.isError ? (
+        <PageError
+          error={collection.error}
+          first="/collections"
+          notFoundMessage="collections.missing"
+          notFoundLabel="collections.back"
+          onRetry={() => void collection.refetch()}
+        />
+      ) : (collectionID && (collection.isPending || collection.isFetching)) ||
+        query.isPending ||
+        query.isFetching ? (
         <GalleryLoading message="library.loading" />
       ) : query.isError ? (
         <PageError error={query.error} onRetry={() => void query.refetch()} first={first} />
@@ -103,11 +150,9 @@ export function AlbumsPage() {
           {query.data.items.length === 0 ? (
             <div className="gallery-message">
               <p>
-                <FormattedMessage
-                  id={favorite === undefined ? 'library.noAlbums' : 'library.noMatches'}
-                />
+                <FormattedMessage id={status ? 'library.noMatches' : 'library.noAlbums'} />
               </p>
-              {favorite !== undefined ? (
+              {status ? (
                 <Link to={all}>
                   <FormattedMessage id="library.showAll" />
                 </Link>

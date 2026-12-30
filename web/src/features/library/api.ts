@@ -86,22 +86,16 @@ export async function createRootCollection(
 
 export async function listAlbums(
   actor: ReadActor,
-  sort: AlbumSort | '',
-  favorite: boolean | undefined,
-  cursor: string | null,
+  filters: Pick<
+    AlbumQuery,
+    'sort' | 'favorite' | 'favorite_collection_id' | 'favorite_unfiled' | 'cursor'
+  >,
   signal: AbortSignal,
 ) {
   const result = await api.GET('/albums', {
     signal,
     headers: identityHeaders(actor),
-    params: {
-      query: {
-        limit: 30,
-        ...(sort && { sort }),
-        ...(favorite !== undefined && { favorite }),
-        ...(cursor && { cursor }),
-      },
-    },
+    params: { query: { ...filters, limit: 30 } },
   });
   if (!result.data) return failure(result);
   checkReadEcho(result.response, actor);

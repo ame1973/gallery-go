@@ -392,7 +392,15 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
       await name.fill('Weekend');
       await create.click();
       await expect(page.getByText('Weekend', { exact: true })).toBeVisible();
-      await page.goto(`/albums/${album}`);
+      const openFolder = async (label: string) => {
+        const folder = page.getByRole('link', { name: label, exact: true });
+        await folder.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
+      };
+      await openFolder('Unfiled favorites');
+      const card = page.locator(`a.gallery-card[href="/albums/${album}"]`);
+      await card.click();
       const move = page.getByRole('button', { name: 'Move favorite' });
       const destination = page.getByRole('combobox', { name: 'Destination' });
       const save = page.getByRole('button', { name: 'Save move' });
@@ -419,6 +427,17 @@ test('HTTPS personal collections keep owned hierarchy, receipts and favorite ass
         expect((await albums(selector)).items.map((item) => item.id)).toEqual([album]);
         await page.reload();
         await expect(page.getByText(`Current collection: ${label}`, { exact: true })).toBeVisible();
+        await page.getByRole('link', { name: 'Back to albums' }).click();
+        await expect(page.getByRole('link', { name: 'Show all albums' })).toBeVisible();
+        await expect(card).toHaveCount(0);
+        await page.getByRole('link', { name: 'Collections', exact: true }).click();
+        await openFolder(index === 2 ? 'Unfiled favorites' : label);
+        await page.getByRole('combobox', { name: 'Sort albums' }).selectOption('latest');
+        await expect(card).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+          false,
+        );
+        await card.click();
       }
 
       await move.click();
