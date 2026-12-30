@@ -3,7 +3,7 @@
 Administrators can override an indexed album's display label and preferred cover
 without renaming, copying, deleting or writing any source file. This current online
 API is metadata-only: tags, creator/source/library reassignment, access policy,
-batch reprocessing and management screens remain separate operations/work.
+and batch reprocessing are separate operations.
 For explicit durable multi-album cover preferences, use [cover batches](cover-batches.md);
 they share the same eligibility/sticky-clear metadata semantics and do not render bytes.
 
@@ -13,6 +13,20 @@ prevent indexed metadata edits; an inactive/inconsistent source or library is hi
 Ordinary users receive 403 and anonymous/expired/disabled/revoked sessions receive 401
 before resource existence is revealed. Source health and decoder/READY capability
 are not inferred from a successful edit.
+
+## Edit a name in the browser
+
+Open the album as an administrator and choose **Edit album name**. Enter a
+name and choose **Save album name**. Everyone with access sees the new title,
+including in subsequent title searches. The folder, cover preference, ratings
+and favorites stay unchanged. To remove an override, select **Use indexed name**
+and save. Deleting the text alone does not reset the name.
+
+If the album changed while the editor was open, choose **Reload album** before
+editing again. If the outcome is uncertain, reload to check the current title
+or use **Retry same edit** while available. The retry reuses the original
+version and command key, then fetches the current title. Nothing is retried
+automatically. Cover preference editing still uses the API.
 
 ## Read preferences
 

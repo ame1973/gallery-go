@@ -100,6 +100,17 @@
   margin-bottom: 2rem;
 }
 
+.gallery-heading .collection-form {
+  flex-basis: 100%;
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.gallery-heading .collection-form label {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 .gallery-heading h1 {
   overflow-wrap: anywhere;
 }

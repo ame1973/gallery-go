@@ -86,10 +86,10 @@ function ratingResponse() {
   );
 }
 
-function installFetch(handler: (url: URL) => Response | Promise<Response>) {
+function installFetch(handler: (url: URL, request: Request) => Response | Promise<Response>) {
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
-    const response = emptyFavorite(request) ?? (await handler(url));
+    const response = emptyFavorite(request) ?? (await handler(url, request));
     if (
       request.method === 'GET' &&
       (url.pathname.startsWith('/api/v2/albums') ||
@@ -114,6 +114,111 @@ function installFetch(handler: (url: URL) => Response | Promise<Response>) {
 afterEach(() => {
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
+});
+
+describe('album display name', () => {
+  const etag = '"album:album-one:1"';
+  function setup(
+    options: { tag?: string; session?: string; lost?: boolean; role?: 'admin' | 'user' } = {},
+  ) {
+    const writes: Request[] = [];
+    const fetch = installFetch(({ pathname }, request) => {
+      if (pathname.endsWith('/auth/me'))
+        return Response.json({ ...user, role: options.role ?? 'admin' });
+      if (pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          user_id: user.id,
+          scope_id: user.scope_id,
+          session_id: options.session ?? user.session_id,
+          token: 'a'.repeat(43),
+        });
+      if (pathname.endsWith('/rating')) return ratingResponse();
+      if (pathname.endsWith('/media'))
+        return Response.json({ items: [], has_more: false, next_cursor: null });
+      if (pathname.endsWith('/admin/albums/album-one')) {
+        const value = {
+          id: album.id,
+          source_name: 'Trip',
+          display_name: album.title,
+          version: 1,
+          cover_media_id: album.cover_media_id,
+          cover_override_id: album.cover_media_id,
+        };
+        if (request.method === 'PATCH') {
+          writes.push(request);
+          if (writes.length === 1 && options.lost) throw new Error('Lost reply');
+          return Response.json(
+            { ...value, display_name: '旅行', version: 2 },
+            { headers: { ETag: '"album:album-one:2"' } },
+          );
+        }
+        return Response.json(value, {
+          headers: {
+            ETag: options.tag ?? etag,
+            'X-GalleryGo-Expected-User': user.id,
+            'X-GalleryGo-Expected-Scope': user.scope_id,
+          },
+        });
+      }
+      if (pathname.endsWith('/albums/album-one'))
+        return Response.json(
+          writes.length ? { ...album, version: 3, title: 'Latest title' } : album,
+        );
+      throw new Error('Unexpected album request');
+    });
+    renderPage('/albums/album-one');
+    return { writes, fetch };
+  }
+  const open = async () =>
+    userEvent.click(await screen.findByRole('button', { name: 'Edit album name' }));
+  async function enterName() {
+    await open();
+    const input = await screen.findByRole('textbox', { name: 'Album display name' });
+    expect(input).toHaveValue(album.title);
+    await userEvent.clear(input);
+    expect(screen.getByRole('button', { name: 'Save album name' })).toBeDisabled();
+    await userEvent.type(input, ' 旅行 {Enter}');
+  }
+  it('limits edits to administrators and does not request preferences for readers', async () => {
+    const { fetch } = setup({ role: 'user' });
+    await screen.findByRole('heading', { name: album.title });
+    expect(screen.queryByRole('button', { name: 'Edit album name' })).toBeNull();
+    expect(fetch.mock.calls.some(([req]) => req.url.includes('/admin/'))).toBe(false);
+  });
+  it.each(['W/"album:album-one:1"', '"album:other:1"', '"album:album-one:2"'])(
+    'does not edit with invalid validator %s',
+    async (tag) => {
+      const { writes } = setup({ tag });
+      await open();
+      await screen.findByRole('button', { name: 'Reload album' });
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(writes).toHaveLength(0);
+    },
+  );
+  it('refuses a silent session replacement before writing', async () => {
+    const { writes } = setup({ session: 'new-session' });
+    await enterName();
+    await screen.findByRole('alert');
+    expect(writes).toHaveLength(0);
+    expect(screen.queryByRole('heading', { name: album.title })).toBeNull();
+  });
+  it('retries only on request with the displayed version and refreshes after a historical receipt', async () => {
+    const { writes } = setup({ lost: true });
+    await enterName();
+    const retry = await screen.findByRole('button', { name: 'Retry same edit' });
+    expect(writes).toHaveLength(1);
+    await userEvent.click(retry);
+    await screen.findByRole('heading', { name: 'Latest title' });
+    expect(writes).toHaveLength(2);
+    const key = writes[0]!.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    for (const request of writes) {
+      expect(request.headers.get('If-Match')).toBe(etag);
+      expect(request.headers.get('Idempotency-Key')).toBe(key);
+      expect(request.headers.get('X-CSRF-Token')).toBe('a'.repeat(43));
+      expect(await request.clone().json()).toEqual({ display_name: '旅行' });
+    }
+  });
 });
 
 describe('album scan', () => {

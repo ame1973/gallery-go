@@ -818,6 +818,42 @@ isolatedTest(
       await writeFile(path, original, { flag: 'wx', mode: 0o400 });
     const targetID = albums.items[0]!.id;
     await page.goto(`/albums/${targetID}`);
+    const edit = page.getByRole('button', { name: 'Edit album name' });
+    const title = page.getByRole('textbox', { name: 'Album display name' });
+    await edit.press('Enter');
+    await expect(title).toHaveValue('Album');
+    await title.fill('Cancelled');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await edit.click();
+    await expect(title).toHaveValue('Album');
+    const metadataPath = `/api/v2/admin/albums/${targetID}`;
+    const metadata = await api.get(metadataPath);
+    const changed = await api.patch(metadataPath, {
+      headers: {
+        ...headers,
+        'If-Match': metadata.headers().etag!,
+        'Idempotency-Key': randomUUID(),
+      },
+      data: { display_name: 'Concurrent name' },
+    });
+    expect(changed.status()).toBe(200);
+    await title.fill('Stale edit');
+    await title.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('The album changed elsewhere');
+    await page.getByRole('button', { name: 'Reload album' }).click();
+    await expect(page.getByRole('heading', { name: 'Concurrent name' })).toBeVisible();
+    await edit.press('Enter');
+    const displayName = '冬季旅行 & Family';
+    await title.fill(displayName);
+    await title.press('Enter');
+    await expect(page.getByRole('heading', { name: displayName })).toBeVisible();
+    const searchResult = await request.get(
+      `/api/v2/albums?title_contains=${encodeURIComponent('冬季')}`,
+    );
+    expect(searchResult.status()).toBe(200);
+    expect(await searchResult.json()).toMatchObject({
+      items: [{ id: targetID, title: displayName }],
+    });
     const targetReply = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -844,6 +880,17 @@ isolatedTest(
         { timeout: 15_000, intervals: [100, 250, 500] },
       )
       .toBe('succeeded');
+    await page.reload();
+    await expect(page.getByRole('heading', { name: displayName })).toBeVisible();
+    await edit.click();
+    await page.getByRole('checkbox', { name: 'Use indexed name: Album' }).check();
+    await expect(title).toHaveValue('Album');
+    await page.getByRole('button', { name: 'Save album name' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Album', exact: true })).toBeVisible();
+    expect(await (await api.get(metadataPath)).json()).toMatchObject({
+      source_name: 'Album',
+      display_name: null,
+    });
     const selected = await api.get(`/api/v2/albums/${targetID}/media`);
     expect(selected.status()).toBe(200);
     const items = ((await selected.json()) as components['schemas']['MediaPage']).items;

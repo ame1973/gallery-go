@@ -385,7 +385,9 @@ Only implemented endpoints are advertised:
   sources. See [docs/album-creators.md](docs/album-creators.md).
 - `GET/PATCH /api/v2/admin/albums/{album_id}`: versioned display/cover overrides
   with actor-bound command receipts, same-album cover ownership and retained source
-  labels/preferences across scans. No source writes. See [docs/album-metadata.md](docs/album-metadata.md).
+  labels/preferences across scans. Administrators can choose **Edit album name**
+  on album details to set or restore the shared title without renaming the folder.
+  See [docs/album-metadata.md](docs/album-metadata.md).
 - `GET/PUT /api/v2/admin/libraries/{library_id}/access` and
   `/admin/albums/{album_id}/access`: fail-closed grants and additive restrictions.
 - `GET /api/v2/libraries`, `/libraries/{library_id}`, `/albums`, `/albums/{album_id}`:
