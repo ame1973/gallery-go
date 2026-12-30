@@ -299,11 +299,16 @@ conditional reads without validators. Reloading that page shows sign-in. The
 first session can still open and decode the same display. This does not remove
 pixels already displayed before revocation.
 
-In `--browser`, the authorized reader also switches from English to Traditional
-and Simplified Chinese. After each reload, the check uses localized labels and
-Enter to navigate the album and open both images. It checks focus, horizontal
-overflow and the same protected preview URLs and decoded sizes as in English.
-The mobile Chinese checks use a 320 × 640 CSS pixel viewport.
+In `--browser`, the administrator follows the first-album guide in Traditional
+Chinese on desktop and Simplified Chinese in mobile emulation. The check uses
+Enter to open library creation and source registration, submits both forms and
+starts a full scan. It switches back to English after the scan job link appears.
+
+The authorized reader tries both Chinese locales on each device. After each
+reload, the check opens **Account security**, verifies there are no administrator
+links, then uses **Open my albums** and Enter to browse both images. It checks
+focus, horizontal overflow and the same protected preview URLs and decoded
+sizes as in English. The mobile reader checks use a 320 × 640 CSS pixel viewport.
 
 In another isolated browser context, `--browser` simulates a tab switch on a
 real display preview (PNG on desktop, oriented JPEG in mobile emulation).

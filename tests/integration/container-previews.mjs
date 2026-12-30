@@ -576,6 +576,8 @@ const galleryLabels = {
   },
   'zh-TW': {
     language: '語言',
+    account: '帳號安全',
+    shortcut: '開啟我的相簿',
     albums: '相簿',
     sort: '相簿排序',
     open: (file) => `檢視 ${file} 的詳細資料`,
@@ -585,6 +587,8 @@ const galleryLabels = {
   },
   'zh-CN': {
     language: '语言',
+    account: '账号安全',
+    shortcut: '打开我的相册',
     albums: '相册',
     sort: '相册排序',
     open: (file) => `查看 ${file} 的详情`,
@@ -611,7 +615,13 @@ async function browse(page, album, items, locale = 'en') {
     await expect(page.getByRole('main')).toBeFocused();
   };
   const user = await get(page, '/auth/me');
-  await open(link(page, labels.albums));
+  if (labels.shortcut) {
+    await link(page, labels.account).click();
+    await expect(link(page, labels.shortcut)).toBeVisible();
+    await expect(page.locator('a[href^="/admin/"]')).toHaveCount(0);
+    await fitsViewport(page);
+  }
+  await open(link(page, labels.shortcut ?? labels.albums));
   await expect(page.getByRole('heading', { name: labels.albums, exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: labels.sort })).toBeVisible();
   const cover = page.locator('.gallery-grid').getByRole('link', { name: /Album/ });
@@ -655,24 +665,23 @@ async function browse(page, album, items, locale = 'en') {
   return paths;
 }
 
+async function selectLanguage(page, current, locale) {
+  await page.getByRole('combobox', { name: galleryLabels[current].language }).selectOption(locale);
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+}
+
 async function browseChinese(page, album, items, paths) {
   if (device === 'Pixel 7') await page.setViewportSize({ width: 320, height: 640 });
-  const select = async (current, locale) => {
-    await page
-      .getByRole('combobox', { name: galleryLabels[current].language })
-      .selectOption(locale);
-    await expect(page.locator('html')).toHaveAttribute('lang', locale);
-  };
   let current = 'en';
   for (const locale of ['zh-TW', 'zh-CN']) {
-    await select(current, locale);
+    await selectLanguage(page, current, locale);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
     if (device === 'Pixel 7') expect(await page.evaluate(() => innerWidth)).toBe(320);
     expect(await browse(page, album, items, locale)).toEqual(paths);
     current = locale;
   }
-  await select(current, 'en');
+  await selectLanguage(page, current, 'en');
   if (device === 'Pixel 7') await page.setViewportSize(devices[device].viewport);
   console.log(`PASS (${device}): zh-TW and zh-CN gallery navigation, focus and protected images`);
 }
@@ -776,20 +785,93 @@ async function checkStorageFailure(admin) {
   );
 }
 
+const setupLabels = {
+  en: {
+    name: 'Library name',
+    create: 'Create library',
+    created: 'Created library Browser gallery.',
+    root: 'Declared source',
+    library: 'Active library',
+    register: 'Register source',
+    details: 'View source details',
+    scan: 'Start full scan',
+  },
+  'zh-TW': {
+    guide: '設定第一本相簿',
+    source: '在圖庫中註冊來源',
+    name: '圖庫名稱',
+    create: '建立圖庫',
+    created: '已建立圖庫 Browser gallery。',
+    root: '已宣告的來源',
+    library: '啟用的圖庫',
+    register: '註冊來源',
+    details: '查看來源詳情',
+    scan: '開始完整掃描',
+    job: '查看掃描工作',
+  },
+  'zh-CN': {
+    guide: '设置第一个相册',
+    source: '在图库中注册来源',
+    name: '图库名称',
+    create: '创建图库',
+    created: '已创建图库 Browser gallery。',
+    root: '已声明的来源',
+    library: '启用的图库',
+    register: '注册来源',
+    details: '查看来源详情',
+    scan: '开始完整扫描',
+    job: '查看扫描任务',
+  },
+};
+
+async function startFirstScan(admin) {
+  // The failure and pagination drills retain the English navigation path.
+  const locale = mixed || pages || storageFailure ? 'en' : device === 'Pixel 7' ? 'zh-CN' : 'zh-TW';
+  const labels = setupLabels[locale];
+  const shortcut = async (name) => {
+    const guide = admin.locator('details').filter({ hasText: labels.guide });
+    await guide.locator('summary').press('Enter');
+    await expect(guide.getByRole('link')).toHaveCount(4);
+    await fitsViewport(admin);
+    await link(guide, name).press('Enter');
+    await expect(admin.getByRole('main')).toBeFocused();
+  };
+  if (labels.guide) {
+    await selectLanguage(admin, 'en', locale);
+    await shortcut(labels.create);
+  } else await link(admin, 'Libraries').click();
+  await admin.getByLabel(labels.name).fill('Browser gallery');
+  await fitsViewport(admin);
+  const library = await submit(admin, labels.create, '/admin/libraries');
+  await expect(admin.getByText(labels.created)).toBeVisible();
+  if (labels.guide) {
+    await link(admin, galleryLabels[locale].account).click();
+    await shortcut(labels.source);
+  } else {
+    await link(admin, 'Sources').click();
+    await link(admin, labels.register).click();
+  }
+  await admin.getByLabel(labels.root).selectOption('fixture');
+  await admin.getByLabel(labels.library).selectOption(library.id);
+  await fitsViewport(admin);
+  await submit(admin, labels.register, '/admin/sources');
+  await link(admin, labels.details).click();
+  const scan = await submit(admin, labels.scan, '/admin/scans', 202);
+  if (labels.guide) {
+    await expect(link(admin, labels.job)).toBeVisible();
+    await fitsViewport(admin);
+    await selectLanguage(admin, locale, 'en');
+    console.log(
+      `PASS (${device}): ${locale} setup shortcuts, library, source and full scan request`,
+    );
+  }
+  return { library, scan };
+}
+
 async function run() {
   let admin = await newPage();
   await login(admin, 'owner', password);
-  await link(admin, 'Libraries').click();
-  await admin.getByLabel('Library name').fill('Browser gallery');
-  const library = await submit(admin, 'Create library', '/admin/libraries');
-  await expect(admin.getByText('Created library Browser gallery.')).toBeVisible();
-  await link(admin, 'Sources').click();
-  await link(admin, 'Register source').click();
-  await admin.getByLabel('Declared source').selectOption('fixture');
-  await admin.getByLabel('Active library').selectOption(library.id);
-  await submit(admin, 'Register source', '/admin/sources');
-  await link(admin, 'View source details').click();
-  const scan = await submit(admin, 'Start full scan', '/admin/scans', 202);
+  const { library, scan } = await startFirstScan(admin);
   await expect
     .poll(async () => (await get(admin, `/admin/jobs/${scan.id}`)).status, { timeout: 15000 })
     .toBe(mixed ? 'failed' : 'succeeded');
