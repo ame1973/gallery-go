@@ -26,7 +26,21 @@ If the album changed while the editor was open, choose **Reload album** before
 editing again. If the outcome is uncertain, reload to check the current title
 or use **Retry same edit** while available. The retry reuses the original
 version and command key, then fetches the current title. Nothing is retried
-automatically. Cover preference editing still uses the API.
+automatically.
+
+## Choose a cover in the browser
+
+As an administrator, open the album page containing the image and choose
+**Edit cover**. Select an image from that page and choose **Save cover**.
+The picker lists images only, not videos or items from other pages. It can
+show a protected thumbnail if one is available; it never downloads the original.
+Setting a cover does not create a preview or grant access to an album.
+
+To remove a manual preference, choose **Automatic** and save. The automatic
+choice can keep the same image. If the preferred image is not on this page,
+the picker does not fetch that image or show its ID. Opening the editor or
+cancelling does not change the preference. Version conflicts and manual retries
+work as for display names.
 
 ## Read preferences
 

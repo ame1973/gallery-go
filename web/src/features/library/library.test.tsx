@@ -116,6 +116,100 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('album cover', () => {
+  function setup(rejection?: number) {
+    const writes: Request[] = [];
+    const second = { ...media, id: 'second', file_name: 'second.png' };
+    const fetch = installFetch(({ pathname }, request) => {
+      if (pathname.endsWith('/auth/me')) return Response.json({ ...user, role: 'admin' });
+      if (pathname.endsWith('/auth/csrf'))
+        return Response.json({
+          user_id: user.id,
+          scope_id: user.scope_id,
+          session_id: user.session_id,
+          token: 'a'.repeat(43),
+        });
+      if (pathname.endsWith('/rating')) return ratingResponse();
+      if (pathname.endsWith('/media'))
+        return Response.json({
+          items: [second, { ...media, id: 'movie', kind: 'video', file_name: 'movie.mp4' }],
+          has_more: false,
+          next_cursor: null,
+        });
+      if (pathname.endsWith('/variants')) return Response.json({ items: [] });
+      if (pathname.endsWith('/admin/albums/album-one')) {
+        const meta = {
+          id: album.id,
+          version: 1,
+          source_name: album.title,
+          display_name: null,
+          cover_media_id: media.id,
+          cover_override_id: 'off-page',
+        };
+        if (request.method === 'PATCH') {
+          writes.push(request);
+          if (rejection)
+            return problem(rejection, rejection === 422 ? 'VALIDATION_FAILED' : 'VERSION_CONFLICT');
+          return request
+            .clone()
+            .json()
+            .then(({ cover_media_id }) =>
+              Response.json({
+                ...meta,
+                version: 2,
+                cover_media_id: cover_media_id || media.id,
+                cover_override_id: cover_media_id || null,
+              }),
+            );
+        }
+        return Response.json(meta, {
+          headers: {
+            ETag: '"album:album-one:1"',
+            'X-GalleryGo-Expected-User': user.id,
+            'X-GalleryGo-Expected-Scope': user.scope_id,
+          },
+        });
+      }
+      if (pathname.endsWith('/albums/album-one'))
+        return Response.json({ ...album, version: writes.length + 1 });
+      throw new Error('Unexpected request');
+    });
+    renderPage('/albums/album-one?cursor=second-page');
+    return { fetch, writes };
+  }
+  async function choose(label: string) {
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit cover' }));
+    const select = await screen.findByRole('combobox', { name: 'Album cover' });
+    expect(screen.getByRole('button', { name: 'Save cover' })).toBeDisabled();
+    expect(select).not.toHaveTextContent('off-page');
+    expect(select).not.toHaveTextContent('movie.mp4');
+    await userEvent.selectOptions(select, screen.getByRole('option', { name: new RegExp(label) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save cover' }));
+  }
+  it.each([
+    ['second.png', 'second'],
+    ['Automatic', ''],
+  ])(
+    'explicitly saves %s without reading off-page preferences or originals',
+    async (label, expected) => {
+      const { fetch, writes } = setup();
+      await choose(label);
+      await screen.findByRole('button', { name: 'Edit cover' });
+      expect(writes).toHaveLength(1);
+      expect(writes[0]!.headers.get('If-Match')).toBe('"album:album-one:1"');
+      expect(await writes[0]!.clone().json()).toEqual({ cover_media_id: expected });
+      expect(fetch.mock.calls.some(([req]) => /off-page|original/.test(req.url))).toBe(false);
+    },
+  );
+  it.each([422, 409])('does not retry or clear a rejected cover (%i)', async (status) => {
+    const { writes } = setup(status);
+    await choose('second.png');
+    await screen.findByRole('button', { name: 'Reload album' });
+    expect(screen.queryByRole('button', { name: 'Retry same edit' })).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+});
+
 describe('album display name', () => {
   const etag = '"album:album-one:1"';
   function setup(
@@ -183,6 +277,7 @@ describe('album display name', () => {
     const { fetch } = setup({ role: 'user' });
     await screen.findByRole('heading', { name: album.title });
     expect(screen.queryByRole('button', { name: 'Edit album name' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit cover' })).toBeNull();
     expect(fetch.mock.calls.some(([req]) => req.url.includes('/admin/'))).toBe(false);
   });
   it.each(['W/"album:album-one:1"', '"album:other:1"', '"album:album-one:2"'])(

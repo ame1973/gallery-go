@@ -6,7 +6,7 @@ import { APIError } from '../auth/api';
 import type { AuthenticatedUser } from '../auth/api';
 import { useSessionMasked } from '../auth/session-mask';
 import { ScanAlbum } from '../sources/ScanSource';
-import { AlbumNameEditor } from './AlbumNameEditor';
+import { AlbumPreferences } from './AlbumPreferences';
 import { getAlbum, getFavorite, getRating, listMedia } from './api';
 import {
   GalleryLoading,
@@ -188,11 +188,16 @@ export function AlbumPage() {
             </p>
           </div>
           {valid && !masked && user.role === 'admin' && (
-            <AlbumNameEditor
-              key={`${identity}:${album.data.version}`}
+            <AlbumPreferences
+              key={JSON.stringify([identity, album.data.version, cursor])}
               user={user}
               album={album.data}
-              refresh={async () => (await album.refetch()).isSuccess}
+              cursor={cursor}
+              items={media.isSuccess && !media.isFetching ? media.data.items : null}
+              refresh={async (cover) => {
+                if (cover) void media.refetch();
+                return (await album.refetch()).isSuccess;
+              }}
               onAccessLost={(error) => setDenial({ identity, error })}
             />
           )}

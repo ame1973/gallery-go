@@ -14,7 +14,11 @@ function checkAccess(status: number) {
   if (status === 404) throw new APIError('NOT_FOUND');
 }
 
-export async function getAlbumName(user: AuthenticatedUser, album: Album, signal: AbortSignal) {
+export async function getAlbumPreferences(
+  user: AuthenticatedUser,
+  album: Album,
+  signal: AbortSignal,
+) {
   requireAdmin(user, album.id);
   const { data, response } = await api.GET('/admin/albums/{album_id}', {
     signal,
@@ -39,14 +43,21 @@ export async function getAlbumName(user: AuthenticatedUser, album: Album, signal
     (data.display_name ?? data.source_name) !== album.title
   )
     throw new APIError('INVALID_ALBUM_RESPONSE');
-  return { source: data.source_name, override: data.display_name, etag };
+  return {
+    source: data.source_name,
+    override: data.display_name,
+    coverPreference: data.cover_override_id,
+    etag,
+  };
 }
 
-export type NameCommand = { id: string; name: string; etag: string; key: string };
+export type PreferenceCommand = { id: string; etag: string; key: string } & (
+  { name: string } | { cover: string; revision: string | null }
+);
 
-export async function saveAlbumName(
+export async function saveAlbumPreference(
   user: AuthenticatedUser,
-  command: NameCommand,
+  command: PreferenceCommand,
   signal: AbortSignal,
   isCurrent: () => boolean,
 ) {
@@ -61,9 +72,11 @@ export async function saveAlbumName(
       path: { album_id: command.id },
       header: { ...headers, 'If-Match': command.etag, 'Idempotency-Key': command.key },
     },
-    body: { display_name: command.name },
+    body: 'cover' in command ? { cover_media_id: command.cover } : { display_name: command.name },
   });
   checkAccess(response.status);
+  if ('cover' in command && response.status === 422 && error?.code === 'VALIDATION_FAILED')
+    throw new APIError('INVALID_ALBUM_COVER');
   if (response.status === 409)
     throw new APIError(
       error?.code === 'VERSION_CONFLICT' ? 'VERSION_CONFLICT' : 'IDEMPOTENCY_CONFLICT',
@@ -72,7 +85,9 @@ export async function saveAlbumName(
   if (
     response.status !== 200 ||
     data?.id !== command.id ||
-    data.display_name !== (command.name || null)
+    ('cover' in command
+      ? data.cover_override_id !== (command.cover || null)
+      : data.display_name !== (command.name || null))
   ) {
     throw new APIError('INVALID_ALBUM_RESPONSE');
   }

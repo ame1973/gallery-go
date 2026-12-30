@@ -854,6 +854,23 @@ isolatedTest(
     expect(await searchResult.json()).toMatchObject({
       items: [{ id: targetID, title: displayName }],
     });
+    const editCover = page.getByRole('button', { name: 'Edit cover' });
+    const choice = page.getByRole('combobox', { name: 'Album cover' });
+    const saveCover = page.getByRole('button', { name: 'Save cover' });
+    const arrivalID = current.items.find((item) => item.file_name === 'arrival.png')!.id;
+    await editCover.press('Enter');
+    await choice.selectOption(`image:${arrivalID}`);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(await (await api.get(metadataPath)).json()).toMatchObject({ cover_override_id: null });
+    await editCover.click();
+    await expect(saveCover).toBeDisabled();
+    await choice.selectOption(`image:${arrivalID}`);
+    await saveCover.press('Enter');
+    await expect(editCover).toBeEnabled();
+    expect(await (await request.get(`/api/v2/albums/${targetID}`)).json()).toMatchObject({
+      title: displayName,
+      cover_media_id: arrivalID,
+    });
     const targetReply = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' &&
@@ -889,6 +906,17 @@ isolatedTest(
     await expect(page.getByRole('heading', { name: 'Album', exact: true })).toBeVisible();
     expect(await (await api.get(metadataPath)).json()).toMatchObject({
       source_name: 'Album',
+      display_name: null,
+      cover_override_id: arrivalID,
+    });
+    await editCover.click();
+    await expect(page.getByText('Preferred image: arrival.png')).toBeVisible();
+    await choice.selectOption('auto');
+    await saveCover.press('Enter');
+    await expect(editCover).toBeEnabled();
+    expect(await (await api.get(metadataPath)).json()).toMatchObject({
+      cover_override_id: null,
+      cover_media_id: arrivalID,
       display_name: null,
     });
     const selected = await api.get(`/api/v2/albums/${targetID}/media`);

@@ -2,37 +2,74 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormattedMessage } from 'react-intl';
 import { APIError, type AuthenticatedUser } from '../auth/api';
-import type { Album } from './api';
-import { getAlbumName, saveAlbumName, type NameCommand } from './album-name-api';
+import type { Album, Media } from './api';
+import {
+  getAlbumPreferences,
+  saveAlbumPreference,
+  type PreferenceCommand,
+} from './album-preferences-api';
+import { CoverForm } from './CoverForm';
 import { collectionName as displayName } from './collection-name';
 import { usePersonalCommand } from './use-personal-command';
 
 type Props = {
   user: AuthenticatedUser;
   album: Album;
-  refresh: () => Promise<boolean>;
+  items: Media[] | null;
+  cursor: string | null;
+  refresh: (cover: boolean) => Promise<boolean>;
   onAccessLost: (error: APIError) => void;
 };
 
-export function AlbumNameEditor(props: Props) {
-  const [editing, setEditing] = useState(false);
+export function AlbumPreferences(props: Props) {
+  const [editing, setEditing] = useState<'name' | 'cover' | null>(null);
   if (!editing)
     return (
-      <button type="button" className="button button-secondary" onClick={() => setEditing(true)}>
-        <FormattedMessage id="albumName.edit" />
-      </button>
+      <div className="album-actions">
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => setEditing('name')}
+        >
+          <FormattedMessage id="albumName.edit" />
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={!props.items}
+          onClick={() => setEditing('cover')}
+        >
+          <FormattedMessage id="cover.edit" />
+        </button>
+      </div>
     );
-  return <NameForm {...props} close={() => setEditing(false)} />;
+  return <PreferenceForm {...props} cover={editing === 'cover'} close={() => setEditing(null)} />;
 }
 
-function NameForm({ user, album, refresh, close, onAccessLost }: Props & { close: () => void }) {
+function PreferenceForm({
+  user,
+  album,
+  items,
+  cursor,
+  cover,
+  refresh,
+  close,
+  onAccessLost,
+}: Props & { cover: boolean; close: () => void }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState(album.title);
   const [restore, setRestore] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const metadata = useQuery({
-    queryKey: [user.id, user.scope_id, user.session_id, 'album-name', album.id, album.version],
-    queryFn: ({ signal }) => getAlbumName(user, album, signal),
+    queryKey: [
+      user.id,
+      user.scope_id,
+      user.session_id,
+      'album-preferences',
+      album.id,
+      album.version,
+    ],
+    queryFn: ({ signal }) => getAlbumPreferences(user, album, signal),
     gcTime: 0,
     retry: false,
     networkMode: 'always',
@@ -52,40 +89,64 @@ function NameForm({ user, album, refresh, close, onAccessLost }: Props & { close
   }, [metadata.error, onAccessLost]);
   const reload = () => {
     close();
-    return refresh();
+    return refresh(cover);
   };
-  const { status, busy, blocked, submit, retry } = usePersonalCommand<NameCommand>(
-    user,
-    (actor, command, signal) =>
-      saveAlbumName(actor, command, signal, () => {
-        const current = client.getQueryData<AuthenticatedUser>(['auth', 'me']);
-        const state = client.getQueryState<Album>([actor.id, actor.scope_id, 'album', album.id]);
-        return (
-          current?.role === 'admin' &&
-          current.active &&
-          current.id === actor.id &&
-          current.scope_id === actor.scope_id &&
-          current.session_id === actor.session_id &&
-          state?.status === 'success' &&
-          state.fetchStatus === 'idle' &&
-          state.data?.id === album.id &&
-          state.data.version === album.version
-        );
-      }),
-    reload,
-    onAccessLost,
-  );
+  const { status, conflictCode, busy, blocked, submit, retry } =
+    usePersonalCommand<PreferenceCommand>(
+      user,
+      (actor, command, signal) =>
+        saveAlbumPreference(actor, command, signal, () => {
+          if ('cover' in command && command.cover) {
+            const page = client.getQueryState<{ items: Media[] }>([
+              actor.id,
+              actor.scope_id,
+              'album-media',
+              album.id,
+              cursor,
+            ]);
+            if (
+              page?.status !== 'success' ||
+              page.fetchStatus !== 'idle' ||
+              !page.data?.items.some(
+                (item) =>
+                  item.album_id === album.id &&
+                  item.kind === 'image' &&
+                  item.id === command.cover &&
+                  item.revision === command.revision,
+              )
+            )
+              return false;
+          }
+          const current = client.getQueryData<AuthenticatedUser>(['auth', 'me']);
+          const state = client.getQueryState<Album>([actor.id, actor.scope_id, 'album', album.id]);
+          return (
+            current?.role === 'admin' &&
+            current.active &&
+            current.id === actor.id &&
+            current.scope_id === actor.scope_id &&
+            current.session_id === actor.session_id &&
+            state?.status === 'success' &&
+            state.fetchStatus === 'idle' &&
+            state.data?.id === album.id &&
+            state.data.version === album.version
+          );
+        }),
+      reload,
+      onAccessLost,
+    );
   if (metadata.isError || blocked)
     return (
       <div className="rating-recovery" role="alert">
         <p>
           <FormattedMessage
             id={
-              retry
-                ? 'albumName.uncertain'
-                : status === 'conflict'
-                  ? 'albumName.stale'
-                  : 'albumName.unavailable'
+              conflictCode === 'INVALID_ALBUM_COVER'
+                ? 'cover.rejected'
+                : retry
+                  ? 'albumName.uncertain'
+                  : status === 'conflict'
+                    ? 'albumName.stale'
+                    : 'albumName.unavailable'
             }
           />
         </p>
@@ -104,6 +165,7 @@ function NameForm({ user, album, refresh, close, onAccessLost }: Props & { close
       <FormattedMessage id="collections.cancel" />
     </button>
   );
+  if (cover && !items) return <div>{cancel}</div>;
   if (!metadata.data || metadata.isFetching)
     return (
       <div>
@@ -114,6 +176,26 @@ function NameForm({ user, album, refresh, close, onAccessLost }: Props & { close
       </div>
     );
   const { source, override, etag } = metadata.data;
+  if (cover && items)
+    return (
+      <CoverForm
+        user={user}
+        items={items}
+        preferred={metadata.data.coverPreference}
+        busy={busy}
+        close={close}
+        onAccessLost={onAccessLost}
+        save={(item) =>
+          submit((key) => ({
+            id: album.id,
+            etag,
+            key,
+            cover: item?.id ?? '',
+            revision: item?.revision ?? null,
+          }))
+        }
+      />
+    );
   const { trimmed, invalid } = displayName(draft);
   const disabled = busy || (restore ? override === null : invalid || trimmed === album.title);
   return (

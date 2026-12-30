@@ -387,6 +387,7 @@ Only implemented endpoints are advertised:
   with actor-bound command receipts, same-album cover ownership and retained source
   labels/preferences across scans. Administrators can choose **Edit album name**
   on album details to set or restore the shared title without renaming the folder.
+  **Edit cover** selects an image from the current page or restores automatic selection.
   See [docs/album-metadata.md](docs/album-metadata.md).
 - `GET/PUT /api/v2/admin/libraries/{library_id}/access` and
   `/admin/albums/{album_id}/access`: fail-closed grants and additive restrictions.

@@ -120,7 +120,7 @@ export function usePersonalCommand<C>(
           );
         } else if (
           error instanceof APIError &&
-          ['VERSION_CONFLICT', 'COLLECTION_NAME_TAKEN'].includes(error.code)
+          ['VERSION_CONFLICT', 'COLLECTION_NAME_TAKEN', 'INVALID_ALBUM_COVER'].includes(error.code)
         ) {
           setPending(null);
           setConflictCode(error.code);
